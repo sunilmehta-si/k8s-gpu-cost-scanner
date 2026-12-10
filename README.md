@@ -15,7 +15,7 @@ GPU fleet
   4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
   GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
   Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
-  Recoverable waste $759.74 · 234.4 GPU-hours · 8 findings (4 high, 2 medium, 1 low, 1 info)
+  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
 
 Findings
   HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33

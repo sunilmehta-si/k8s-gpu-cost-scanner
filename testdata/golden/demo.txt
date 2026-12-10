@@ -4,7 +4,7 @@ GPU fleet
   4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
   GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
   Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
-  Recoverable waste $759.74 · 234.4 GPU-hours · 8 findings (4 high, 2 medium, 1 low, 1 info)
+  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
   Idle time in serving pods 21.0 GPU-hours (advice: only scaling to zero or sharing recovers it)
 
 Findings
@@ -70,6 +70,12 @@ Findings
            weighing the model's cold start against the idle hours. Otherwise share the GPU: run
            several small models on one GPU, use MIG slices, or route this model's traffic to a pool
            that serves others.
+  INFO   GPU009 GPU pods unschedulable while GPUs sat free · eval/Job/sweep
+         - 1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours
+         - for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for
+         → The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs
+           the other findings name (idle pods, a model nobody calls, replicas beyond the peak)
+           before adding nodes, or let the workload run on fewer GPUs.
   INFO   GPU007 Work much smaller than the GPU · search/Deployment/embedder
          - GPU activity: average 12.0%, 95th percentile 12.5% over 24.1 hours
          → Try a MIG slice or a smaller GPU type for this workload, or share the GPU with another
@@ -120,6 +126,8 @@ Queries
     max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[86400s]))
   pod_gpu_requests
     sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
+  pod_gpu_unschedulable
+    sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
   pod_owner
     max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller="true"}[86400s]))
   replicaset_owner

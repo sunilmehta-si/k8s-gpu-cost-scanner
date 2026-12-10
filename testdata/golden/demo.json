@@ -37,7 +37,7 @@
     "idle_gpu_hours": 20.99999999999994,
     "findings": {
       "high": 4,
-      "info": 1,
+      "info": 2,
       "low": 1,
       "medium": 2
     }
@@ -490,6 +490,25 @@
       "recommendation": "If the traffic comes in bursts, scale to zero between them (KServe, KEDA or Knative), weighing the model's cold start against the idle hours. Otherwise share the GPU: run several small models on one GPU, use MIG slices, or route this model's traffic to a pool that serves others."
     },
     {
+      "rule": "GPU009",
+      "slug": "unschedulable-while-free",
+      "title": "GPU pods unschedulable while GPUs sat free",
+      "severity": "info",
+      "target": "eval/Job/sweep",
+      "namespace": "eval",
+      "pods": [
+        "sweep-0-q8wzr"
+      ],
+      "evidence": [
+        "1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours",
+        "for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for"
+      ],
+      "waste_gpu_hours": 0,
+      "waste_cost": 0,
+      "priced": false,
+      "recommendation": "The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs the other findings name (idle pods, a model nobody calls, replicas beyond the peak) before adding nodes, or let the workload run on fewer GPUs."
+    },
+    {
       "rule": "GPU007",
       "slug": "oversized-gpu",
       "title": "Work much smaller than the GPU",
@@ -518,6 +537,7 @@
     "node_gpu_allocatable": "max by (node, resource) (kube_node_status_allocatable{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"})",
     "node_labels": "max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[86400s]))",
     "pod_gpu_requests": "sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase=\"Running\"}) == 1)",
+    "pod_gpu_unschedulable": "sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)",
     "pod_owner": "max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller=\"true\"}[86400s]))",
     "replicaset_owner": "max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_replicaset_owner[86400s]))",
     "tei_finished": "sum without (method) (increase(te_request_success[300s]))",

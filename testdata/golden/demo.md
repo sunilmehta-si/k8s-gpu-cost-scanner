@@ -9,7 +9,7 @@
 | Cost of requested GPUs | $1,385.29 (100.0% priced) |
 | **Recoverable waste** | **$759.74** · 234.4 GPU-hours |
 | Idle time in serving pods | 21.0 GPU-hours (advice) |
-| Findings | 8 findings (4 high, 2 medium, 1 low, 1 info) |
+| Findings | 9 findings (4 high, 2 medium, 1 low, 2 info) |
 
 ### Findings
 
@@ -22,6 +22,7 @@
 | medium | GPU003 | Engine asleep while holding GPUs | `rl/Deployment/policy-server` | $11.78 (16.8 GPU-h) |
 | medium | GPU008 | Model idle for hours at a stretch | `support/Deployment/helpdesk-phi4` | $9.10 (13.0 GPU-h) |
 | low | GPU006 | Serving pod busy for a small share of its time | `ml/Deployment/qwen-7b` | 21.0 idle GPU-h |
+| info | GPU009 | GPU pods unschedulable while GPUs sat free | `eval/Job/sweep` | advice |
 | info | GPU007 | Work much smaller than the GPU | `search/Deployment/embedder` | advice |
 
 <details><summary>GPU005 More replicas than the peak load needed: <code>ml/Deployment/llama-70b</code></summary>
@@ -93,6 +94,15 @@
 - finished 1075 requests and generated 236444 tokens
 
 **Fix:** If the traffic comes in bursts, scale to zero between them (KServe, KEDA or Knative), weighing the model's cold start against the idle hours. Otherwise share the GPU: run several small models on one GPU, use MIG slices, or route this model's traffic to a pool that serves others.
+
+</details>
+
+<details><summary>GPU009 GPU pods unschedulable while GPUs sat free: <code>eval/Job/sweep</code></summary>
+
+- 1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours
+- for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for
+
+**Fix:** The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs the other findings name (idle pods, a model nobody calls, replicas beyond the peak) before adding nodes, or let the workload run on fewer GPUs.
 
 </details>
 

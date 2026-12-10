@@ -35,6 +35,13 @@ type Workload struct {
 	TokensPerRequest float64
 }
 
+// Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
+type Waiting struct {
+	Namespace, Job string
+	GPUs           int
+	From, To       time.Duration
+}
+
 // Replica is one pod of a workload: its node, GPU count, and when it ran.
 type Replica struct {
 	Node     string
@@ -50,6 +57,8 @@ type Scenario struct {
 	Scrape    time.Duration
 	Nodes     []Node
 	Workloads []Workload
+	// Unschedulable are pods that ask for GPUs and wait: the scheduler finds no node for them.
+	Unschedulable []Waiting
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -151,7 +160,10 @@ func Demo() Scenario {
 				Activity: flat(0.92),
 			},
 		},
-		Prices: map[string]float64{"h100-80gb": 4.00, "l4": 0.70},
+		// A sweep that asks for four H100s from 10:00 to 16:00 and finds three free, all on gpu-h100-b: the
+		// fourth is the one the idle notebook holds.
+		Unschedulable: []Waiting{{Namespace: "eval", Job: "sweep", GPUs: 4, From: 10 * h, To: 16 * h}},
+		Prices:        map[string]float64{"h100-80gb": 4.00, "l4": 0.70},
 		Expect: []Expectation{
 			// One replica of 4 GPUs too many, all day: 4 × 24 h.
 			{"GPU005", "ml/Deployment/llama-70b", 96, 0.5},
@@ -166,6 +178,7 @@ func Demo() Scenario {
 			// qwen-7b runs a request in one step of eight: 7/8 of its 24 GPU-hours idle.
 			{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
 			{"GPU007", "search/Deployment/embedder", 0, 0},
+			{"GPU009", "eval/Job/sweep", 0, 0},
 		},
 	}
 }
@@ -318,6 +331,17 @@ func (sc Scenario) Generate() *Fleet {
 				}
 			})
 		}
+	}
+	// Pods that wait for a node: Pending, marked unschedulable, their request on no node.
+	for _, u := range sc.Unschedulable {
+		pl := map[string]string{"namespace": u.Namespace, "pod": u.Job + "-0-q8wzr"}
+		from, to := start.Add(u.From), start.Add(u.To)
+		f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "resource", "nvidia_com_gpu", "unit", "integer")).
+			Samples = constant(f, from, to, float64(u.GPUs))
+		f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Pending")).Samples = constant(f, from, to, 1)
+		f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 0)
+		f.add("kube_pod_status_unschedulable", pl).Samples = constant(f, from, to, 1)
+		f.add("kube_pod_owner", copyLabels(pl, "owner_kind", "Job", "owner_name", u.Job, "owner_is_controller", "true")).Samples = constant(f, from, to, 1)
 	}
 	// Node labels name the product too, as GPU Feature Discovery would.
 	for _, s := range f.Series {
