@@ -108,3 +108,32 @@ func read(t *testing.T, parts ...string) string {
 	}
 	return string(b)
 }
+
+// TestVersionReferencesMatchChangelog checks the places that name a release, the CronJob's image, the example
+// workflow's install line and the attestation example, all name the changelog's newest one, so a release cannot
+// leave one behind.
+func TestVersionReferencesMatchChangelog(t *testing.T) {
+	m := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$`).FindStringSubmatch(read(t, "CHANGELOG.md"))
+	if m == nil {
+		t.Fatal("no release heading in CHANGELOG.md")
+	}
+	want := "v" + m[1]
+	for _, c := range []struct {
+		file []string
+		re   string
+	}{
+		{[]string{"deploy", "gpucost.yaml"}, `image: ghcr\.io/sunilmehta-si/k8s-gpu-cost-scanner:(v[0-9.]+)`},
+		{[]string{"examples", "github-actions.yml"}, `cmd/gpucost@(v[0-9.]+)`},
+		{[]string{"docs", "running.md"}, `gh attestation verify gpucost-(v[0-9.]+)-linux-amd64`},
+	} {
+		found := regexp.MustCompile(c.re).FindAllStringSubmatch(read(t, c.file...), -1)
+		if len(found) == 0 {
+			t.Errorf("%s names no release", filepath.Join(c.file...))
+		}
+		for _, f := range found {
+			if f[1] != want {
+				t.Errorf("%s names %s, the changelog's newest release is %s", filepath.Join(c.file...), f[1], want)
+			}
+		}
+	}
+}

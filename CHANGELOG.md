@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
 
 ### Added
 - GPU008, model idle for hours at a stretch: a serving workload that had traffic and then no request running on

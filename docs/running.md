@@ -16,7 +16,7 @@ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 Or download a release archive and check it came from this repository's release workflow:
 
 ```bash
-gh attestation verify gpucost-v0.1.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
+gh attestation verify gpucost-v0.2.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
 ```
 
 ## Against a hosted or multi-tenant Prometheus
