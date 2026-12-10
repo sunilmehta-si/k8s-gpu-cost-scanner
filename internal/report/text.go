@@ -7,6 +7,7 @@ import (
 	"text/tabwriter"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 // TextOptions tune the terminal report.
@@ -163,8 +164,11 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	return b.err
 }
 
-func windowText(r *analyze.Report) string {
-	d := r.Window.Length()
+func windowText(r *analyze.Report) string { return lengthText(r.Window) }
+
+// lengthText is a window's length in days or hours when it is a whole number of them.
+func lengthText(w snapshot.Window) string {
+	d := w.Length()
 	if d%(24*3600e9) == 0 {
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
