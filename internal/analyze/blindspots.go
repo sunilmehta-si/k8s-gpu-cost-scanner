@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/gpu"
 )
 
@@ -94,10 +95,15 @@ func (a *analysis) blindSpots() []BlindSpot {
 }
 
 // optionalSignal reports whether a skipped-signal note is about a source many clusters do not run, which is not
-// worth a blind spot of its own: SGLang beside vLLM, OpenCost, sleep mode or power.
+// worth a blind spot of its own: an inference server other than vLLM, OpenCost, sleep mode or power.
 func optionalSignal(note string) bool {
-	for _, p := range []string{"sglang_", "opencost_", "vllm_awake", "gpu_power_watts", "node_labels"} {
+	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels"} {
 		if strings.HasPrefix(note, p) {
+			return true
+		}
+	}
+	for _, e := range fleet.Engines {
+		if e.Kind != fleet.VLLM && strings.HasPrefix(note, e.Kind+"_") {
 			return true
 		}
 	}

@@ -126,22 +126,70 @@ func combine(kind string, series []prom.Series, sum bool) map[int64]float64 {
 	return out
 }
 
-type engineSignals struct {
-	kind                                           string
-	running, waiting, kv, awake, finished          string
-	generationTokens, promptTokens, requestsFinish string
+// EngineSpec describes one kind of inference server gpucost reads: its name, and the signals that carry its
+// numbers. A signal the server has no metric for is left empty.
+type EngineSpec struct {
+	Kind string
+	// Name is how reports spell the server.
+	Name string
+	// Probe is a metric every scrape of the server has: finding it without a GPU pod's labels means the scrape
+	// does not say which pod it came from.
+	Probe string
+	// Range signals: requests running and waiting, KV cache use, awake or asleep, requests finished per step.
+	Running, Waiting, KV, Awake, Finished string
+	// Instant signals, counted over the window.
+	GenerationTokens, PromptTokens, Requests string
 }
 
-var engineSet = []engineSignals{
-	{VLLM, "vllm_running", "vllm_waiting", "vllm_kv_usage", "vllm_awake", "vllm_finished", "vllm_generation_tokens", "vllm_prompt_tokens", "vllm_requests"},
-	{SGLang, "sglang_running", "sglang_waiting", "sglang_kv_usage", "", "sglang_finished", "sglang_generation_tokens", "sglang_prompt_tokens", "sglang_requests"},
+// Engines lists the inference servers gpucost reads, in the order they are tried.
+var Engines = []EngineSpec{
+	{
+		Kind: VLLM, Name: "vLLM", Probe: "vllm:num_requests_running",
+		Running: "vllm_running", Waiting: "vllm_waiting", KV: "vllm_kv_usage", Awake: "vllm_awake", Finished: "vllm_finished",
+		GenerationTokens: "vllm_generation_tokens", PromptTokens: "vllm_prompt_tokens", Requests: "vllm_requests",
+	},
+	{
+		Kind: SGLang, Name: "SGLang", Probe: "sglang:num_running_reqs",
+		Running: "sglang_running", Waiting: "sglang_waiting", KV: "sglang_kv_usage", Finished: "sglang_finished",
+		GenerationTokens: "sglang_generation_tokens", PromptTokens: "sglang_prompt_tokens", Requests: "sglang_requests",
+	},
 }
 
-// attachEngines joins vLLM and SGLang metrics to the pods that serve them.
+// EngineName is how reports spell an engine kind.
+func EngineName(kind string) string {
+	for _, e := range Engines {
+		if e.Kind == kind {
+			return e.Name
+		}
+	}
+	return kind
+}
+
+// engineNames lists the servers by name, as in "vLLM or SGLang".
+func engineNames() string {
+	out := ""
+	for i, e := range Engines {
+		switch {
+		case i == 0:
+		case i == len(Engines)-1:
+			out += " or "
+		default:
+			out += ", "
+		}
+		out += e.Name
+	}
+	return out
+}
+
+// attachEngines joins each inference server's metrics to the pods that serve them.
 func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
-	for _, set := range engineSet {
+	found := 0
+	for _, set := range Engines {
 		byPod := func(name string) map[PodKey][]prom.Series {
 			out := map[PodKey][]prom.Series{}
+			if name == "" {
+				return out
+			}
 			for _, series := range s.Range[name] {
 				if key, ok := enginePod(series.Labels); ok {
 					out[key] = append(out[key], series)
@@ -149,11 +197,9 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 			return out
 		}
-		running, waiting, kv, finished := byPod(set.running), byPod(set.waiting), byPod(set.kv), byPod(set.finished)
-		var awake map[PodKey][]prom.Series
-		if set.awake != "" {
-			awake = byPod(set.awake)
-		}
+		running, waiting, kv, finished := byPod(set.Running), byPod(set.Waiting), byPod(set.KV), byPod(set.Finished)
+		found += len(s.Range[set.Running])
+		awake := byPod(set.Awake)
 		counts := func(name string) map[PodKey]float64 {
 			out := map[PodKey]float64{}
 			for _, smp := range s.Instant[name] {
@@ -163,25 +209,25 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 			return out
 		}
-		gen, prompt, reqs := counts(set.generationTokens), counts(set.promptTokens), counts(set.requestsFinish)
-		_, haveCounts := s.Instant[set.generationTokens]
+		gen, prompt, reqs := counts(set.GenerationTokens), counts(set.PromptTokens), counts(set.Requests)
+		_, haveCounts := s.Instant[set.GenerationTokens]
 
 		for key, rs := range running {
 			pod := f.Pods[key]
 			if pod == nil {
 				continue
 			}
-			e := &Engine{Kind: set.kind, Steps: make(map[int64]Load, len(pod.held))}
+			e := &Engine{Kind: set.Kind, Steps: make(map[int64]Load, len(pod.held))}
 			for _, series := range rs {
 				if m := series.Labels["model_name"]; m != "" {
 					e.Model = m
 					break
 				}
 			}
-			run := combine(set.kind, rs, true)
-			wait := combine(set.kind, waiting[key], true)
-			use := combine(set.kind, kv[key], false)
-			done := combine(set.kind, finished[key], true)
+			run := combine(set.Kind, rs, true)
+			wait := combine(set.Kind, waiting[key], true)
+			use := combine(set.Kind, kv[key], false)
+			done := combine(set.Kind, finished[key], true)
 			var runV, waitV, kvV []float64
 			for t := range pod.held {
 				l := Load{}
@@ -206,7 +252,7 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			e.Running, e.Waiting, e.KV = Summarize(runV), Summarize(waitV), Summarize(kvV)
 			e.BusyShare = ShareAbove(runV, 0)
 			if a := awake[key]; len(a) > 0 {
-				aw := combine(set.kind, a, false)
+				aw := combine(set.Kind, a, false)
 				var awV []float64
 				for t := range pod.held {
 					if v, ok := aw[t]; ok {
@@ -237,9 +283,9 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			serving++
 		}
 	}
-	if serving == 0 && len(f.Pods) > 0 && len(s.Range["vllm_running"])+len(s.Range["sglang_running"]) > 0 {
-		f.note("vLLM or SGLang metrics were found, but none carry the namespace and pod of a GPU pod: scrape the " +
-			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod")
+	if serving == 0 && len(f.Pods) > 0 && found > 0 {
+		f.note("%s metrics were found, but none carry the namespace and pod of a GPU pod: scrape the "+
+			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod", engineNames())
 	}
 }
 

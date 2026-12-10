@@ -87,11 +87,7 @@ func (a *analysis) asleep() {
 }
 
 func engineName(e *fleet.Engine) string {
-	name := "vLLM"
-	if e.Kind == fleet.SGLang {
-		name = "SGLang"
-	}
-	return name + " (" + modelText(e) + ")"
+	return fleet.EngineName(e.Kind) + " (" + modelText(e) + ")"
 }
 
 func modelText(e *fleet.Engine) string {

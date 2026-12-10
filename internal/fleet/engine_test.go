@@ -1,9 +1,11 @@
 package fleet
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
 )
 
 func TestAttachVLLM(t *testing.T) {
@@ -118,5 +120,40 @@ func TestStepIsIdleOnlyWhenNothingFinished(t *testing.T) {
 	e = Build(s).Pods[PodKey{"ml", "qwen-0"}].Engine
 	if got := e.Steps[ts[1]]; got.HasFinished || !got.Idle() {
 		t.Errorf("without the counter: %+v", got)
+	}
+}
+
+// TestEngineSpecsNameRealSignals checks every signal an engine spec names is in the catalogue with the right
+// kind, and carries the engine's prefix: the analysis tells an optional engine's signals by it.
+func TestEngineSpecsNameRealSignals(t *testing.T) {
+	for _, e := range Engines {
+		if e.Name == "" || e.Probe == "" || EngineName(e.Kind) != e.Name {
+			t.Errorf("%s: name %q, probe %q", e.Kind, e.Name, e.Probe)
+		}
+		check := func(name string, kind signals.Kind) {
+			if name == "" {
+				return
+			}
+			sig, ok := signals.ByName(name)
+			if !ok || sig.Kind != kind || !strings.HasPrefix(name, e.Kind+"_") {
+				t.Errorf("%s: signal %q: found %v, kind %v", e.Kind, name, ok, sig.Kind)
+			}
+		}
+		for _, n := range []string{e.Running, e.Waiting, e.KV, e.Awake, e.Finished} {
+			check(n, signals.Range)
+		}
+		for _, n := range []string{e.GenerationTokens, e.PromptTokens, e.Requests} {
+			check(n, signals.Instant)
+		}
+		probed := false
+		for _, m := range signals.Metrics() {
+			probed = probed || m == e.Probe
+		}
+		if !probed {
+			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
+		}
+	}
+	if got := engineNames(); got != "vLLM or SGLang" {
+		t.Errorf("engineNames() = %q", got)
 	}
 }

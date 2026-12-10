@@ -151,15 +151,15 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			serving[p.Engine.Kind]++
 		}
 	}
-	for _, e := range []struct{ kind, name, metric string }{{fleet.VLLM, "vLLM", "vllm:num_requests_running"}, {fleet.SGLang, "SGLang", "sglang:num_running_reqs"}} {
+	for _, e := range fleet.Engines {
 		switch {
-		case serving[e.kind] > 0:
-			add("ok", fmt.Sprintf("%s: serving metrics for %d GPU pods", e.name, serving[e.kind]), "")
-		case s.Has(e.metric):
-			add("warn", fmt.Sprintf("%s: metrics found, but not labelled with the pod serving them", e.name),
+		case serving[e.Kind] > 0:
+			add("ok", fmt.Sprintf("%s: serving metrics for %d GPU pods", e.Name, serving[e.Kind]), "")
+		case s.Has(e.Probe):
+			add("warn", fmt.Sprintf("%s: metrics found, but not labelled with the pod serving them", e.Name),
 				"Scrape the servers with a PodMonitor or ServiceMonitor so each series carries namespace and pod.")
 		default:
-			add("skip", fmt.Sprintf("%s: not found (fine if you do not run it; model costs and the serving rules need it)", e.name), "")
+			add("skip", fmt.Sprintf("%s: not found (fine if you do not run it; model costs and the serving rules need it)", e.Name), "")
 		}
 	}
 
