@@ -72,3 +72,93 @@ func TestDemoMeetsExpectations(t *testing.T) {
 		t.Errorf("the demo fleet exports everything, yet: %+v", r.BlindSpots)
 	}
 }
+
+// serversSnapshot is the servers fleet as a real Prometheus returned it: the committed recording, or a fresh one
+// from hack/e2e.sh when GPUCOST_E2E_SERVERS_SNAPSHOT names it.
+func serversSnapshot(t *testing.T) *snapshot.Snapshot {
+	t.Helper()
+	path := os.Getenv("GPUCOST_E2E_SERVERS_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "servers.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+// TestServersScenario reads each model server other than vLLM and TEI from what Prometheus returned for its
+// queries: the server is recognised, its requests and tokens are counted, and the idle ones are found.
+func TestServersScenario(t *testing.T) {
+	sc := synth.Servers()
+	s := serversSnapshot(t)
+	f := fleet.Build(s)
+	tb := price.NewTable()
+	for k, v := range sc.Prices {
+		tb.Set(k, v, "demo prices")
+	}
+	r := Run(f, s, price.Resolve(tb, f, s), Options{Now: time.Now()})
+
+	models := map[string]ModelCost{}
+	for _, m := range r.Models {
+		models[m.Workload] = m
+	}
+	for _, want := range []struct {
+		workload, engine, model string
+		output, input           bool
+	}{
+		{"Deployment/sglang-qwen", "sglang", "Qwen/Qwen2.5-7B-Instruct", true, true},
+		{"Deployment/tgi-zephyr", "tgi", "(unnamed)", true, true},
+		{"Deployment/tgi-unused", "tgi", "(unnamed)", false, false},
+		{"Deployment/llamacpp-gemma", "llamacpp", "(unnamed)", true, true},
+		{"Deployment/triton-vision", "triton", "2 models", false, false},
+	} {
+		m, ok := models[want.workload]
+		if !ok {
+			t.Errorf("no model row for %s", want.workload)
+			continue
+		}
+		if m.Engine != want.engine || m.Model != want.model {
+			t.Errorf("%s: read as %s serving %q, want %s serving %q", want.workload, m.Engine, m.Model, want.engine, want.model)
+		}
+		if (m.GenerationTokens > 0) != want.output || (m.PromptTokens > 0) != want.input {
+			t.Errorf("%s: %v output and %v input tokens", want.workload, m.GenerationTokens, m.PromptTokens)
+		}
+	}
+	// What the scenario wrote, to within the window's first and last steps: requests finish at one every 20
+	// seconds for each in flight.
+	if m := models["Deployment/tgi-zephyr"]; m.GenerationTokens > 0 && math.Abs(m.PromptTokens/m.GenerationTokens-3) > 0.01 {
+		t.Errorf("TGI: %v input tokens for %v output, want three times as many", m.PromptTokens, m.GenerationTokens)
+	}
+	if m := models["Deployment/triton-vision"]; m.Requests <= 0 {
+		t.Errorf("Triton: %v requests", m.Requests)
+	}
+	if m := models["Deployment/sglang-qwen"]; m.Requests <= 0 || math.Abs(m.GenerationTokens/m.Requests-250) > 1 {
+		t.Errorf("SGLang: %v output tokens over %v requests, want 250 a request", m.GenerationTokens, m.Requests)
+	}
+
+	found := map[string]Finding{}
+	for _, fd := range r.Findings {
+		found[fd.Rule+" "+fd.Target] = fd
+	}
+	for _, e := range sc.Expect {
+		fd, ok := found[e.Rule+" "+e.Target]
+		if !ok {
+			t.Errorf("missing %s on %s", e.Rule, e.Target)
+			continue
+		}
+		if math.Abs(fd.WasteGPUHours-e.GPUHours) > e.Tolerance {
+			t.Errorf("%s on %s: %.2f GPU-hours, want %.2f ± %.2f", e.Rule, e.Target, fd.WasteGPUHours, e.GPUHours, e.Tolerance)
+		}
+		delete(found, e.Rule+" "+e.Target)
+	}
+	for key, fd := range found {
+		if fd.WasteGPUHours > 0 {
+			t.Errorf("unexpected waste, %s: %.2f GPU-hours", key, fd.WasteGPUHours)
+		}
+	}
+	if len(r.BlindSpots) != 0 {
+		t.Errorf("blind spots: %+v", r.BlindSpots)
+	}
+}
