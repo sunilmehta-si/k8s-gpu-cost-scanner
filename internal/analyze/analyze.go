@@ -26,6 +26,9 @@ const (
 	Info   Severity = "info"
 )
 
+// AtLeast reports whether the severity is min or worse.
+func (s Severity) AtLeast(min Severity) bool { return s.rank() <= min.rank() }
+
 func (s Severity) rank() int {
 	switch s {
 	case High:

@@ -28,6 +28,25 @@ func JSON(w io.Writer, r *analyze.Report) error {
 	return enc.Encode(jsonReport{Schema: Schema, Report: r})
 }
 
+// ReadJSON reads a report written by JSON, as a later run needs it to compare two reports. A file of another
+// schema is refused: its fields may mean something else.
+func ReadJSON(r io.Reader) (*analyze.Report, error) {
+	var in struct {
+		Schema string `json:"schema"`
+		analyze.Report
+	}
+	if err := json.NewDecoder(io.LimitReader(r, 256<<20)).Decode(&in); err != nil {
+		return nil, fmt.Errorf("not a gpucost JSON report: %w", err)
+	}
+	switch {
+	case in.Schema == "":
+		return nil, fmt.Errorf("not a gpucost JSON report: it has no schema field (write one with gpucost scan -o json)")
+	case in.Schema != Schema:
+		return nil, fmt.Errorf("report has schema %q, this gpucost reads %q", in.Schema, Schema)
+	}
+	return &in.Report, nil
+}
+
 // CSV writes one row per finding, for spreadsheets and tickets.
 func CSV(w io.Writer, r *analyze.Report) error {
 	cw := csv.NewWriter(w)

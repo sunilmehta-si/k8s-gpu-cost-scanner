@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/csv"
 	"encoding/json"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -48,5 +50,33 @@ func TestCSV(t *testing.T) {
 	}
 	if rows[1][13] != "offered 192.0 GPU-hours | 75.0% of the node's GPU time no pod requested" {
 		t.Errorf("evidence = %q", rows[1][13])
+	}
+}
+
+func TestReadJSONRoundTrips(t *testing.T) {
+	want := sampleReport()
+	var buf bytes.Buffer
+	if err := JSON(&buf, want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadJSON(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("read back\n%+v\nwant\n%+v", got, want)
+	}
+}
+
+func TestReadJSONRefusesOtherFiles(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"summary": {}}`:                      "no schema field",
+		`{"schema": "gpucost.report/v9"}`:      `reads "gpucost.report/v1"`,
+		`rule,slug,severity`:                   "not a gpucost JSON report",
+		`{"schema": "gpucost.report/v1", "x":`: "not a gpucost JSON report",
+	} {
+		if _, err := ReadJSON(strings.NewReader(in)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("ReadJSON(%s) = %v, want an error with %q", in, err, want)
+		}
 	}
 }

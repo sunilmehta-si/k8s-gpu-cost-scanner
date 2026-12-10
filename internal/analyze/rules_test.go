@@ -64,3 +64,17 @@ func TestFindingsDocIsCurrent(t *testing.T) {
 		t.Error("docs/findings.md is out of date: run go test ./internal/analyze -update-docs")
 	}
 }
+
+func TestSeverityAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		s, min Severity
+		want   bool
+	}{
+		{High, High, true}, {High, Low, true}, {Medium, High, false}, {Low, Medium, false},
+		{Info, Low, false}, {Info, Info, true}, {Low, Low, true},
+	} {
+		if got := c.s.AtLeast(c.min); got != c.want {
+			t.Errorf("%s.AtLeast(%s) = %v", c.s, c.min, got)
+		}
+	}
+}
