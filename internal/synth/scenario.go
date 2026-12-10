@@ -18,11 +18,12 @@ type Node struct {
 type Workload struct {
 	Namespace, Kind, Name string
 	Replicas              []Replica
-	// Serving workloads run vLLM: the model, and how busy each replica is.
+	// Serving workloads run vLLM unless Server says otherwise: the model, and how busy each replica is.
 	Model string
-	// Embeddings, when true, makes the workload a Text Embeddings Inference server instead: Running is then the
-	// requests in flight, from which the requests it answers follow, and it has no model name or KV cache.
-	Embeddings bool
+	// Server is the model server when it is not vLLM: "sglang", "tgi", "llamacpp", "tei" or "triton". Running is
+	// then the requests in flight, from which the requests it answers follow. A Triton server serves Model and
+	// a second, smaller model.
+	Server string
 	// Activity gives a replica's GPU activity at time t.
 	Activity func(t time.Time, rng *rand.Rand) float64
 	// Running gives a serving replica's running requests at time t; nil for workloads that serve nothing.
@@ -143,7 +144,7 @@ func Demo() Scenario {
 			{
 				// A Text Embeddings Inference server doing real but light work on a whole L4. Advice: a smaller
 				// slice may do.
-				Namespace: "search", Kind: "Deployment", Name: "embedder", Embeddings: true,
+				Namespace: "search", Kind: "Deployment", Name: "embedder", Server: "tei",
 				Replicas: []Replica{{"gpu-l4-a", 1, 0, 0}},
 				Activity: flat(0.12), Running: flat(2), TokensPerRequest: 180,
 			},
@@ -181,6 +182,63 @@ func Demo() Scenario {
 			{"GPU009", "eval/Job/sweep", 0, 0},
 		},
 	}
+}
+
+// Servers is a fleet of one node where each model server gpucost reads, other than vLLM and TEI, which the demo
+// covers, does one thing the report must get right. It exists so each server's queries are run against a real
+// Prometheus by the end-to-end test.
+func Servers() Scenario {
+	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
+	}
+	zero := func(time.Time, *rand.Rand) float64 { return 0 }
+	office := func(v float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, _ *rand.Rand) float64 { return officeHours(t, v) }
+	}
+	one := []Replica{{"gpu-l4-c", 1, 0, 0}}
+	return Scenario{
+		Name: "servers", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{{"gpu-l4-c", "NVIDIA L4", 5, 24e9}},
+		Workloads: []Workload{
+			{
+				// SGLang, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "sglang-qwen", Model: "Qwen/Qwen2.5-7B-Instruct", Server: "sglang",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(2, 10), KV: busy(0.2, 0.7), TokensPerRequest: 250,
+			},
+			{
+				// TGI, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "tgi-zephyr", Model: "zephyr", Server: "tgi",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(2, 10), TokensPerRequest: 180,
+			},
+			{
+				// TGI that nobody calls.
+				Namespace: "serve", Kind: "Deployment", Name: "tgi-unused", Model: "falcon", Server: "tgi",
+				Replicas: one, Activity: zero, Running: zero, TokensPerRequest: 180,
+			},
+			{
+				// llama.cpp used from 08:00 to 18:00 UTC and left up the other 14 hours.
+				Namespace: "serve", Kind: "Deployment", Name: "llamacpp-gemma", Model: "gemma", Server: "llamacpp",
+				Replicas: one, Activity: office(0.5), Running: office(2), TokensPerRequest: 120,
+			},
+			{
+				// Triton serving two models, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "triton-vision", Model: "detector", Server: "triton",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(4, 20),
+			},
+		},
+		Prices: map[string]float64{"l4": 0.70},
+		Expect: []Expectation{
+			{"GPU002", "serve/Deployment/tgi-unused", 24, 0.2},
+			{"GPU008", "serve/Deployment/llamacpp-gemma", 13, 0.5},
+		},
+	}
+}
+
+// Scenarios are the fleets the end-to-end test runs, by name.
+func Scenarios() map[string]Scenario {
+	return map[string]Scenario{"demo": Demo(), "servers": Servers()}
 }
 
 // sparse is busy (value v) for 3 minutes of every 24 since midnight, otherwise 0: one sample in eight, whether
@@ -275,7 +333,11 @@ func (sc Scenario) Generate() *Fleet {
 				})
 			}
 
-			if wl.Embeddings {
+			if wl.Server != "" && wl.Server != "tei" {
+				sc.serve(f, wl, pl, from, to, rng)
+				continue
+			}
+			if wl.Server == "tei" {
 				// TEI: a queue gauge, a counter of answered requests by method, and the sum of its histogram of
 				// input lengths. Each request in flight finishes in about 2 seconds.
 				queue := f.add("te_queue_size", pl)
@@ -350,6 +412,94 @@ func (sc Scenario) Generate() *Fleet {
 		}
 	}
 	return f
+}
+
+// serve writes one replica's metrics for a model server other than vLLM and TEI, under the names and labels the
+// server itself exports.
+func (sc Scenario) serve(f *Fleet, wl Workload, pl map[string]string, from, to time.Time, rng *rand.Rand) {
+	// Each request in flight finishes in about 20 seconds.
+	finishedAt := func(t time.Time) float64 { return math.Round(wl.Running(t, rng)) * sc.Scrape.Seconds() / 20 }
+	switch wl.Server {
+	case "sglang":
+		// SGLang labels every series with the model, and its counters also by whether the request streamed.
+		ml := copyLabels(pl, "model_name", wl.Model)
+		run := f.add("sglang:num_running_reqs", ml)
+		queue := f.add("sglang:num_queue_reqs", ml)
+		kv := f.add("sglang:token_usage", ml)
+		counters := map[string][2]*Series{}
+		for _, name := range []string{"sglang:generation_tokens_total", "sglang:prompt_tokens_total", "sglang:num_requests_total"} {
+			counters[name] = [2]*Series{f.add(name, copyLabels(ml, "is_streaming", "true")), f.add(name, copyLabels(ml, "is_streaming", "false"))}
+		}
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			running := math.Round(wl.Running(t, rng))
+			run.Samples = append(run.Samples, Sample{t, running})
+			queue.Samples = append(queue.Samples, Sample{t, 0})
+			kv.Samples = append(kv.Samples, Sample{t, round(wl.KV(t, rng))})
+			done += running * sc.Scrape.Seconds() / 20
+			// Four requests in five stream.
+			for name, per := range map[string]float64{"sglang:generation_tokens_total": wl.TokensPerRequest, "sglang:prompt_tokens_total": wl.TokensPerRequest * 3, "sglang:num_requests_total": 1} {
+				counters[name][0].Samples = append(counters[name][0].Samples, Sample{t, math.Round(done * per * 0.8)})
+				counters[name][1].Samples = append(counters[name][1].Samples, Sample{t, math.Round(done * per * 0.2)})
+			}
+		})
+	case "tgi":
+		// TGI: gauges of the running batch and the queue, a counter of answered requests, and the sums of its
+		// histograms of generated tokens and input lengths. No label names the model.
+		batch := f.add("tgi_batch_current_size", pl)
+		queue := f.add("tgi_queue_size", pl)
+		ok := f.add("tgi_request_success", pl)
+		gen := f.add("tgi_request_generated_tokens_sum", pl)
+		in := f.add("tgi_request_input_length_sum", pl)
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			batch.Samples = append(batch.Samples, Sample{t, math.Round(wl.Running(t, rng))})
+			queue.Samples = append(queue.Samples, Sample{t, 0})
+			done += finishedAt(t)
+			ok.Samples = append(ok.Samples, Sample{t, math.Round(done)})
+			gen.Samples = append(gen.Samples, Sample{t, math.Round(done * wl.TokensPerRequest)})
+			in.Samples = append(in.Samples, Sample{t, math.Round(done * wl.TokensPerRequest * 3)})
+		})
+	case "llamacpp":
+		// llama-server: slots processing and requests deferred, and counters of tokens. It counts no requests.
+		busy := f.add("llamacpp:requests_processing", pl)
+		deferred := f.add("llamacpp:requests_deferred", pl)
+		gen := f.add("llamacpp:tokens_predicted_total", pl)
+		in := f.add("llamacpp:prompt_tokens_total", pl)
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			busy.Samples = append(busy.Samples, Sample{t, math.Round(wl.Running(t, rng))})
+			deferred.Samples = append(deferred.Samples, Sample{t, 0})
+			done += finishedAt(t)
+			gen.Samples = append(gen.Samples, Sample{t, math.Round(done * wl.TokensPerRequest)})
+			in.Samples = append(in.Samples, Sample{t, math.Round(done * wl.TokensPerRequest * 3)})
+		})
+	case "triton":
+		// Triton: a counter of answered requests and a gauge of pending ones for each model and version. Three
+		// requests in four go to the first model.
+		type model struct {
+			ok, pending *Series
+			share       float64
+		}
+		var models []model
+		for _, m := range []struct {
+			name  string
+			share float64
+		}{{wl.Model, 0.75}, {wl.Model + "-preprocess", 0.25}} {
+			ml := copyLabels(pl, "model", m.name, "version", "1")
+			models = append(models, model{f.add("nv_inference_request_success", ml), f.add("nv_inference_pending_request_count", ml), m.share})
+		}
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			done += finishedAt(t)
+			for _, m := range models {
+				m.ok.Samples = append(m.ok.Samples, Sample{t, math.Round(done * m.share)})
+				m.pending.Samples = append(m.pending.Samples, Sample{t, 0})
+			}
+		})
+	default:
+		panic("synth: unknown model server " + wl.Server)
+	}
 }
 
 func podName(wl Workload, rs string, i int) string {
