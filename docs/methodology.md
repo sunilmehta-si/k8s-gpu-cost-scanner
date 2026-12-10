@@ -50,8 +50,9 @@ value. A pod is judged idle only when at least half its GPU time was measured (`
 
 ## Serving engines
 
-vLLM, SGLang, Hugging Face's Text Generation Inference (TGI) and llama.cpp's server export what they are doing: requests running and
-waiting, KV cache use (vLLM and SGLang), and counters of finished requests and generated tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
+vLLM, SGLang, Hugging Face's Text Generation Inference (TGI) and Text Embeddings Inference (TEI), and llama.cpp's
+server export what they are doing: requests running and waiting, KV cache use (vLLM and SGLang), and counters of
+finished requests and tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
 from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `kubernetes_pod_name`).
 
 - vLLM's data-parallel engines (the `engine` label) each run their own batch, so their running and waiting requests
@@ -61,6 +62,9 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
   does not size its replicas. Its token counts are the sums of its per-request histograms.
 - llama.cpp's server (started with `--metrics`) counts tokens and no requests. A step it processed a token in,
   prompt or generated, is a step it worked in, so a server that answers only embeddings is not taken for idle.
+- TEI has no gauge of requests running. Its load is the requests it answered in each step, so its busy share is
+  the share of steps it answered one in: an upper bound on the time it was busy, since one short request marks
+  its whole step. With no KV cache to read, GPU007 judges it on GPU activity alone.
 - A server scraped twice (two jobs, two Prometheus replicas) is collapsed.
 - Token and request counts are `increase()` over the window, which handles counter resets.
 - A pod's **busy share** is the share of the steps it held GPUs with at least one request running.

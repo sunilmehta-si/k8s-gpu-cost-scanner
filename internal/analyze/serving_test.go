@@ -114,3 +114,44 @@ func TestNoTrafficLlamaCpp(t *testing.T) {
 		t.Fatalf("no-traffic = %+v", got)
 	}
 }
+
+// tei adds a Text Embeddings Inference server's series for a pod: the requests it answered in each step.
+func (w *world) tei(ns, pod string, finished func(int) float64, requests, tokens float64) {
+	l := prom.Labels{"namespace": ns, "pod": pod}
+	w.s.Range["tei_finished"] = append(w.s.Range["tei_finished"], prom.Series{Labels: l, Points: w.series(finished)})
+	w.s.Instant["tei_requests"] = append(w.s.Instant["tei_requests"], prom.Sample{Labels: l, Value: requests})
+	w.s.Instant["tei_prompt_tokens"] = append(w.s.Instant["tei_prompt_tokens"], prom.Sample{Labels: l, Value: tokens})
+}
+
+func TestEmbeddingsServer(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	// Answers all day on a GPU it barely loads: advice to use a smaller one, on GPU activity alone.
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.tei("search", "embed-0", constant(30), 330, 90000)
+	w.activity("search", "embed-0", "GPU-1", constant(0.1))
+	// Answers nothing.
+	w.pod("search", "rerank-0", "n1", "rerank", 1, always)
+	w.tei("search", "rerank-0", constant(0), 0, 0)
+	// Answers in 2 of 11 steps, with gaps too short to scale to zero for.
+	w.pod("search", "classify-0", "n1", "classify", 1, always)
+	w.tei("search", "classify-0", func(i int) float64 {
+		if i == 2 || i == 7 {
+			return 5
+		}
+		return 0
+	}, 10, 800)
+	r := w.runWith(func(th *Thresholds) { th.IdleStretch = 6 })
+
+	if got := findings(r, "GPU007"); len(got) != 1 || got[0].Target != "search/Deployment/embed" || strings.Contains(strings.Join(got[0].Evidence, " "), "KV cache") {
+		t.Errorf("oversized = %+v", got)
+	}
+	got := findings(r, "GPU002")
+	if len(got) != 1 || got[0].Target != "search/Deployment/rerank" || !strings.Contains(strings.Join(got[0].Evidence, " "), "TEI (unnamed model) answered 0 requests in the window") {
+		t.Errorf("no-traffic = %+v", got)
+	}
+	got = findings(r, "GPU006")
+	if len(got) != 1 || got[0].Target != "search/Deployment/classify" || !strings.Contains(strings.Join(got[0].Evidence, " "), "answered a request in 18.2% of the steps") {
+		t.Errorf("low duty = %+v", got)
+	}
+}

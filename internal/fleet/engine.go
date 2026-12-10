@@ -14,6 +14,8 @@ const (
 	TGI    = "tgi"
 	// LlamaCpp is llama.cpp's llama-server.
 	LlamaCpp = "llamacpp"
+	// TEI is Hugging Face Text Embeddings Inference.
+	TEI = "tei"
 )
 
 // Load is a serving engine's load at one step.
@@ -171,6 +173,13 @@ var Engines = []EngineSpec{
 		Running: "llamacpp_running", Waiting: "llamacpp_waiting", Finished: "llamacpp_finished",
 		GenerationTokens: "llamacpp_generation_tokens", PromptTokens: "llamacpp_prompt_tokens",
 	},
+	{
+		// Hugging Face Text Embeddings Inference: embeddings, rerankers and classifiers. It has a queue gauge but
+		// none of requests running, and its tokens are all input.
+		Kind: TEI, Name: "TEI", Probe: "te_queue_size",
+		Waiting: "tei_waiting", Finished: "tei_finished",
+		PromptTokens: "tei_prompt_tokens", Requests: "tei_requests",
+	},
 }
 
 // EngineName is how reports spell an engine kind.
@@ -216,6 +225,12 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			return out
 		}
 		running, waiting, kv, finished := byPod(set.Running), byPod(set.Waiting), byPod(set.KV), byPod(set.Finished)
+		// A server with no gauge of running requests is found by the requests it finished per step.
+		primary, gauge := running, set.Running != ""
+		if !gauge {
+			primary = finished
+			found += len(s.Range[set.Finished])
+		}
 		found += len(s.Range[set.Running])
 		awake := byPod(set.Awake)
 		counts := func(name string) map[PodKey]float64 {
@@ -228,9 +243,14 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			return out
 		}
 		gen, prompt, reqs := counts(set.GenerationTokens), counts(set.PromptTokens), counts(set.Requests)
-		_, haveCounts := s.Instant[set.GenerationTokens]
+		haveCounts := false
+		for _, name := range []string{set.GenerationTokens, set.PromptTokens, set.Requests} {
+			if _, ok := s.Instant[name]; ok && name != "" {
+				haveCounts = true
+			}
+		}
 
-		for key, rs := range running {
+		for key, rs := range primary {
 			pod := f.Pods[key]
 			if pod == nil {
 				continue
@@ -242,11 +262,11 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 					break
 				}
 			}
-			run := combine(set.Kind, rs, true)
+			run := combine(set.Kind, running[key], true)
 			wait := combine(set.Kind, waiting[key], true)
 			use := combine(set.Kind, kv[key], false)
 			done := combine(set.Kind, finished[key], true)
-			var runV, waitV, kvV []float64
+			var runV, waitV, kvV, doneV []float64
 			for t := range pod.held {
 				l := Load{}
 				if v, ok := run[t]; ok {
@@ -260,15 +280,23 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 					l.KV, l.HasKV = v, true
 					kvV = append(kvV, v)
 				}
+				_, known := run[t]
 				if v, ok := done[t]; ok {
 					l.Finished, l.HasFinished = v, true
+					doneV = append(doneV, v)
+					known = known || !gauge
 				}
-				if _, ok := run[t]; ok {
+				if known {
 					e.Steps[t] = l
 				}
 			}
 			e.Running, e.Waiting, e.KV = Summarize(runV), Summarize(waitV), Summarize(kvV)
 			e.BusyShare = ShareAbove(runV, 0)
+			if !gauge {
+				// The share of steps the server answered a request in: an upper bound on the time it was
+				// busy, since one short request marks its whole step.
+				e.BusyShare = ShareAbove(doneV, 0)
+			}
 			if a := awake[key]; len(a) > 0 {
 				aw := combine(set.Kind, a, false)
 				var awV []float64
@@ -306,6 +334,28 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 		f.note("%s metrics were found, but none carry the namespace and pod of a GPU pod: scrape the "+
 			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod", engineNames())
 	}
+}
+
+// Measured reports whether the engine reported its load at any step the pod held GPUs.
+func (e *Engine) Measured() bool { return len(e.Steps) > 0 }
+
+// HasGauge reports whether this kind of server has a gauge of the requests it is running. Without one, its load
+// is read from the requests it finished in each step.
+func (e *Engine) HasGauge() bool { return specOf(e.Kind).Running != "" }
+
+// ReportsKV reports whether this kind of server has a gauge of its KV cache use.
+func (e *Engine) ReportsKV() bool { return specOf(e.Kind).KV != "" }
+
+// Generates reports whether this kind of server counts generated tokens; an embeddings server does not.
+func (e *Engine) Generates() bool { return specOf(e.Kind).GenerationTokens != "" }
+
+func specOf(kind string) EngineSpec {
+	for _, e := range Engines {
+		if e.Kind == kind {
+			return e
+		}
+	}
+	return EngineSpec{}
 }
 
 // Timeline returns the engine's load at each step, in time order.

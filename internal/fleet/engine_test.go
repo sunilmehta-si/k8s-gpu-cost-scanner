@@ -153,7 +153,7 @@ func TestEngineSpecsNameRealSignals(t *testing.T) {
 			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
 		}
 	}
-	if got := engineNames(); got != "vLLM, SGLang, TGI or llama.cpp" {
+	if got := engineNames(); got != "vLLM, SGLang, TGI, llama.cpp or TEI" {
 		t.Errorf("engineNames() = %q", got)
 	}
 }
@@ -206,6 +206,30 @@ func TestAttachLlamaCpp(t *testing.T) {
 		t.Errorf("load = %+v %+v", e.Running, e.Waiting)
 	}
 	if !e.Steps[ts[0]].Idle() || e.Steps[ts[2]].Idle() || !e.Steps[ts[3]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+// TEI has no gauge of requests running: the steps it answered a request in are its load.
+func TestAttachTEI(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "search", "pod": "embedder-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "search", "pod": "embedder-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["tei_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 40, 0, 12)}}
+	s.Range["tei_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 6, 0, 0)}}
+	s.Instant["tei_requests"] = []prom.Sample{{Labels: l, Value: 52}}
+	s.Instant["tei_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 18000}}
+	e := Build(s).Pods[PodKey{"search", "embedder-0"}].Engine
+	if e == nil || e.Kind != TEI || e.HasGauge() || e.ReportsKV() || e.Generates() || !e.Measured() {
+		t.Fatalf("engine = %+v", e)
+	}
+	if e.Running.Measured() || e.BusyShare != 0.5 || e.Waiting.Max != 6 {
+		t.Errorf("load = running %+v, busy %v, waiting %+v", e.Running, e.BusyShare, e.Waiting)
+	}
+	if !e.HasCounts || !e.CountsRequests || e.Requests != 52 || e.PromptTokens != 18000 || e.GenerationTokens != 0 {
+		t.Errorf("counts = %+v", e)
+	}
+	if got := e.Timeline(); len(got) != 4 || !e.Steps[ts[0]].Idle() || e.Steps[ts[1]].Idle() {
 		t.Errorf("steps = %+v", e.Steps)
 	}
 }

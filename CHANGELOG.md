@@ -15,6 +15,9 @@
 - llama.cpp's server (`llama-server --metrics`) as a serving engine: busy slots, deferred requests and its token
   counters. It counts no requests, so a step it processed a token in, prompt or generated, is a step it worked
   in, and a server that answers only embeddings is not reported as serving no traffic.
+- Hugging Face Text Embeddings Inference as a serving engine, for embeddings, rerankers and classifiers on GPUs.
+  It has no gauge of requests running, so its load is the requests it answered in each step; GPU002, GPU006 and
+  GPU008 read that, and GPU007 judges it on GPU activity alone.
 
 ## [0.1.0] - 2026-11-12
 

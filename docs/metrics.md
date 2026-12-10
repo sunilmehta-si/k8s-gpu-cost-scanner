@@ -420,6 +420,50 @@ Needs `llamacpp:prompt_tokens_total`:
 increase(llamacpp:prompt_tokens_total[$WINDOW])
 ```
 
+## tei
+
+What each Hugging Face Text Embeddings Inference server did: embeddings, rerankers and classifiers. It has no gauge of requests running, so its busy steps are those it answered a request in.
+
+### `tei_waiting` (range, inputs)
+
+Inputs waiting in Text Embeddings Inference's queue.
+
+Needs `te_queue_size`:
+
+```promql
+te_queue_size
+```
+
+### `tei_finished` (range, requests)
+
+Requests TEI answered in each step. TEI has no gauge of requests running, so this is also how gpucost tells the steps it worked in.
+
+Needs `te_request_success`:
+
+```promql
+sum without (method) (increase(te_request_success[$STEP]))
+```
+
+### `tei_prompt_tokens` (instant, tokens)
+
+Input tokens TEI processed in the window: the sum of its input-length histogram.
+
+Needs `te_request_input_length_sum`:
+
+```promql
+increase(te_request_input_length_sum[$WINDOW])
+```
+
+### `tei_requests` (instant, requests)
+
+Requests TEI answered in the window, single and batch.
+
+Needs `te_request_success`:
+
+```promql
+sum without (method) (increase(te_request_success[$WINDOW]))
+```
+
 ## opencost
 
 GPU prices per node, when you run OpenCost. Optional: prices can come from a file instead.

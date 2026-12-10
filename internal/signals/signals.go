@@ -56,6 +56,7 @@ const (
 	SGLang           = "sglang"
 	TGI              = "tgi"
 	LlamaCpp         = "llamacpp"
+	TEI              = "tei"
 	OpenCost         = "opencost"
 )
 
@@ -280,6 +281,27 @@ var Catalog = []Signal{
 		Name: "llamacpp_prompt_tokens", Kind: Instant, Source: LlamaCpp, Unit: "tokens",
 		Doc:      "Prompt tokens llama.cpp's server processed in the window, without those it reused from its cache.",
 		Variants: []Variant{{Needs: []string{"llamacpp:prompt_tokens_total"}, Query: `increase(llamacpp:prompt_tokens_total[$WINDOW])`}},
+	},
+	{
+		Name: "tei_waiting", Kind: Range, Source: TEI, Unit: "inputs",
+		Doc:      "Inputs waiting in Text Embeddings Inference's queue.",
+		Variants: []Variant{{Needs: []string{"te_queue_size"}, Query: `te_queue_size`}},
+	},
+	{
+		Name: "tei_finished", Kind: Range, Source: TEI, Unit: "requests",
+		Doc: "Requests TEI answered in each step. TEI has no gauge of requests running, so this is also how " +
+			"gpucost tells the steps it worked in.",
+		Variants: []Variant{{Needs: []string{"te_request_success"}, Query: `sum without (method) (increase(te_request_success[$STEP]))`}},
+	},
+	{
+		Name: "tei_prompt_tokens", Kind: Instant, Source: TEI, Unit: "tokens",
+		Doc:      "Input tokens TEI processed in the window: the sum of its input-length histogram.",
+		Variants: []Variant{{Needs: []string{"te_request_input_length_sum"}, Query: `increase(te_request_input_length_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tei_requests", Kind: Instant, Source: TEI, Unit: "requests",
+		Doc:      "Requests TEI answered in the window, single and batch.",
+		Variants: []Variant{{Needs: []string{"te_request_success"}, Query: `sum without (method) (increase(te_request_success[$WINDOW]))`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",
