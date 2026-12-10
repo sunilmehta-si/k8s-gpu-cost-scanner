@@ -115,8 +115,8 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	if bl, al := length(before.Window), length(after.Window); bl != al {
 		r.Notes = append(r.Notes, fmt.Sprintf("the windows differ in length (%s and %s): GPU-hours and costs are compared as they are, not per day", bl, al))
 	}
-	if !after.Window.End.After(before.Window.End) {
-		r.Notes = append(r.Notes, "the second report's window does not end after the first's: give the earlier report first")
+	if after.Window.End.Before(before.Window.End) {
+		r.Notes = append(r.Notes, "the second report's window ends before the first's: give the earlier report first")
 	}
 	if bp != ap {
 		r.Notes = append(r.Notes, "only one of the reports has prices: costs are not compared")

@@ -1,0 +1,132 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+// reports scans the fixture twice into JSON: before judges no pod (it asks for 100 hours on GPUs), so only the
+// node's unrequested GPU is found; after also finds the idle pod.
+func reports(t *testing.T) (before, after string) {
+	t.Helper()
+	dir := t.TempDir()
+	before, after = filepath.Join(dir, "before.json"), filepath.Join(dir, "after.json")
+	for path, extra := range map[string][]string{before: {"--min-hours", "100"}, after: nil} {
+		args := append([]string{"scan", "--snapshot", fixture(t), "--price", "l4=0.70", "-o", "json", "--out", path}, extra...)
+		if code, _, errOut := run(args...); code != 0 {
+			t.Fatalf("scan: exit %d: %s", code, errOut)
+		}
+	}
+	return before, after
+}
+
+func TestDiff(t *testing.T) {
+	before, after := reports(t)
+	code, out, errOut := run("diff", before, after)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"gpucost diff · 4h window ending 2026-11-12 04:00 UTC → 4h window ending 2026-11-12 04:00 UTC",
+		"Recoverable waste  $3.50 → $7.00 (+$3.50) · 5.0 → 10.0 GPU-hours (+5.0)",
+		"New (1)\n  MEDIUM GPU001 GPUs held but never used",
+		"1 finding unchanged.",
+		"different thresholds",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("diff lacks %q\n%s", want, out)
+		}
+	}
+
+	// The other way round the idle pod is resolved.
+	_, out, _ = run("diff", after, before)
+	if !strings.Contains(out, "Resolved (1)\n  MEDIUM GPU001") || !strings.Contains(out, "(-$3.50)") {
+		t.Errorf("reversed diff:\n%s", out)
+	}
+
+	// A report compared with itself changed nothing.
+	_, out, _ = run("diff", after, after)
+	if !strings.Contains(out, "The same 2 findings in both reports, none changed.") || strings.Contains(out, "Notes") {
+		t.Errorf("self diff:\n%s", out)
+	}
+}
+
+func TestDiffFormats(t *testing.T) {
+	before, after := reports(t)
+	code, out, _ := run("diff", "-o", "markdown", before, after)
+	if code != 0 || !strings.Contains(out, "## gpucost diff") || !strings.Contains(out, "| Findings | 1 new · 0 resolved · 0 changed · 1 unchanged |") {
+		t.Errorf("markdown, exit %d:\n%s", code, out)
+	}
+
+	path := filepath.Join(t.TempDir(), "diff.json")
+	code, out, errOut := run("diff", "-o", "json", "--out", path, before, after)
+	if code != 0 || out != "" {
+		t.Fatalf("exit %d, stdout %q: %s", code, out, errOut)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Schema string
+		New    []struct{ Rule, Target string }
+	}
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Schema != "gpucost.diff/v1" || len(got.New) != 1 || got.New[0].Rule != "GPU001" {
+		t.Errorf("json = %+v", got)
+	}
+}
+
+func TestDiffGate(t *testing.T) {
+	before, after := reports(t)
+	for _, c := range []struct {
+		args []string
+		code int
+		why  string
+	}{
+		{[]string{"--fail-on-new", "high"}, 0, ""},
+		{[]string{"--fail-on-new", "medium"}, exitGate, "1 new findings of severity medium or above"},
+		{[]string{"--fail-over-increase", "4.5"}, exitGate, "recoverable waste grew by 5.0 GPU-hours, over the 4.5 limit"},
+		{[]string{"--fail-over-increase", "5"}, 0, ""},
+		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},
+		{[]string{"--min-change", "-1"}, exitUsage, "must not be negative"},
+		{[]string{"-o", "csv"}, exitUsage, "want table, markdown or json"},
+	} {
+		code, out, errOut := run(append(append([]string{"diff"}, c.args...), before, after)...)
+		if code != c.code || !strings.Contains(errOut, c.why) {
+			t.Errorf("%v: exit %d, want %d; stderr %q", c.args, code, c.code, errOut)
+		}
+		if code == exitGate && !strings.Contains(out, "New (1)") {
+			t.Errorf("%v: the comparison must still print", c.args)
+		}
+	}
+	// A gate on new findings does not trip on waste that was fixed.
+	if code, _, errOut := run("diff", "--fail-on-new", "low", "--fail-over-increase", "1", after, before); code != 0 {
+		t.Errorf("reversed: exit %d: %s", code, errOut)
+	}
+}
+
+func TestDiffRefusesWhatIsNotAReport(t *testing.T) {
+	before, after := reports(t)
+	snap := fixture(t)
+	for _, c := range []struct {
+		args []string
+		code int
+		why  string
+	}{
+		{[]string{before}, exitUsage, "want two reports"},
+		{[]string{before, after, after}, exitUsage, "want two reports"},
+		{[]string{before, filepath.Join(t.TempDir(), "missing.json")}, exitError, "no such file"},
+		{[]string{snap, after}, exitError, "not a gpucost JSON report"},
+	} {
+		code, _, errOut := run(append([]string{"diff"}, c.args...)...)
+		if code != c.code || !strings.Contains(errOut, c.why) {
+			t.Errorf("%v: exit %d, want %d; stderr %q", c.args, code, c.code, errOut)
+		}
+	}
+}
