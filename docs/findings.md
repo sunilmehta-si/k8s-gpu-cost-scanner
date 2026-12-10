@@ -12,6 +12,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | [GPU001](#gpu001-idle-gpu) | GPUs held but never used | yes |
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
+| [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
 
@@ -62,6 +63,14 @@ A node offered GPUs that no pod requested.
 **How it is found.** The node's allocatable GPU-hours (kube_node_status_allocatable) minus those its running pods requested, with MIG slices counted as their share of a GPU. These hours belong to no pod, so they never overlap the pod rules.
 
 **Fix.** Let the cluster autoscaler remove the node or shrink its pool, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. Pending pods at the same time mean the free GPUs are fragmented.
+
+## GPU009 unschedulable-while-free
+
+Pods asking for whole GPUs could be scheduled on no node for at least --min-hours pod-hours while the fleet had GPUs no pod requested.
+
+**How it is found.** Reads the GPU requests of pods kube-state-metrics marks unschedulable (kube_pod_status_unschedulable) and, at each step, the GPUs each node had unrequested. The waiting time is split three ways: a node had enough free, so the GPU count was not the obstacle; the fleet had enough in all and no node had, so the free GPUs were in pieces; or fewer were free than the pod asks for. Not counted as waste: GPU004 counts the free GPU-hours. MIG slices are not judged.
+
+**Fix.** By the cause that lasted longest. A node had room: read the pod's scheduling events for the taint, selector, affinity, CPU, memory or quota that kept it off. In pieces: bin-pack GPU pods so whole nodes stay free. Too few free: release the GPUs the other findings name before adding nodes.
 
 ## GPU006 low-duty
 

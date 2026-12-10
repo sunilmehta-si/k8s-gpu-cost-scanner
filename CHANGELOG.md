@@ -9,6 +9,11 @@
   the stretches' times. A step is idle only when the request counter did not move in it either, read step by step
   by the new signals `vllm_finished` and `sglang_finished`, so a request that came and went between two samples
   of the running gauge is not missed. GPU006 no longer reports idle hours GPU008 counted.
+- GPU009, GPU pods unschedulable while GPUs sat free: for pods kube-state-metrics marks unschedulable, the hours
+  a node had enough GPUs free (so something other than the GPU count kept the pod off), the hours the fleet had
+  enough in all and no node did (the free GPUs were in pieces), and the hours fewer were free than the pod asks
+  for, with the fix for the longest. Advice: GPU004 already counts the free GPU-hours. Read by the new signal
+  `pod_gpu_unschedulable`.
 - Hugging Face Text Generation Inference as a serving engine: requests in the batch and in the queue, requests
   answered, and tokens from its per-request histograms' sums. TGI reports no KV cache use, so GPU005 does not size
   its replicas, and no model name, so its models are listed by workload.

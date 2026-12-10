@@ -75,7 +75,7 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from eight rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from nine rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
@@ -87,8 +87,9 @@ The [findings reference](findings.md) has each rule's exact test.
 | 4 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
 | 5 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
 | 6 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
-| 7 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
-| 8 | GPU007 oversized | none: advice |
+| 7 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 8 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 9 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
 
@@ -100,6 +101,15 @@ engine did not report, or spent in sleep mode, ends one, and a stretch in which 
 `--idle-activity` or more is dropped. Each stretch of at least `--idle-stretch` hours (2) is waste, less its first
 30 minutes: an autoscaler waits before it scales to zero, and the model has to load again at the end. Shorter gaps
 stay with GPU006 as advice, since recovering them costs a cold start each.
+
+**Pods that could not be scheduled (GPU009).** kube-state-metrics marks a pod the scheduler could place on no node
+(`kube_pod_status_unschedulable`). For each such pod asking for whole GPUs, and each step it waited, gpucost
+compares what it asks for with the GPUs each node had unrequested. If a node had enough, the GPU count was not the
+obstacle: a taint, a selector, CPU, memory or a quota was. If the fleet had enough in all and no node did, the
+free GPUs were in pieces. If fewer were free than the pod asks for, the fleet was short while some GPUs sat
+unrequested. The finding gives the hours of each and the fix for the longest. It is advice: the free GPU-hours
+are GPU004's, and counting the waiting pod's too would count them twice. A pod that waits on a full fleet is not
+reported, and MIG slices are not judged.
 
 **Replica sizing (GPU005).** At each step, the replicas needed are the KV cache in use across all replicas divided
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
