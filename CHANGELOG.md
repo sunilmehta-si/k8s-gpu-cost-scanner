@@ -39,6 +39,10 @@
   million tokens. Output as a table, Markdown or JSON (schema `gpucost.diff/v1`). `--fail-on-new` and
   `--fail-over-increase` exit 3 when waste got worse, for CI.
 
+### Changed
+- `gpucost doctor` says whether the DCGM exporter reports power, and names the model servers it did not find on
+  one line, not one each.
+
 ### Fixed
 - `gpucost record --redact` replaces the model names in Triton's `model` label too. (Triton is new in this
   release: no released version wrote them to a redacted snapshot.)
