@@ -133,6 +133,14 @@ million: what a million tokens cost at the utilization actually seen, idle time 
 and generated none (embeddings, a reranker, a classifier) is priced per million input tokens instead, and the report
 says so; a model with output is never priced per input token, since its cost is not split between the two.
 
+**Energy** is what the requested GPUs drew, in kilowatt-hours. The DCGM exporter reports each GPU's power with the
+pod that held it; gpucost averages that over the time the pod held the GPU, adds up the pod's GPUs, and multiplies
+by the hours the pod ran. The report gives it per model, workload and namespace, per million tokens in the JSON
+report (`kwh_per_million_tokens`), and says for what share of requested GPU-hours power was reported. It is the
+GPUs' draw alone: not the node's CPUs, memory or fans, not cooling, and not the GPUs no pod requested. MIG slices
+are left out, since the exporter reports the whole GPU's power on each slice. gpucost does not turn energy into
+emissions: that needs the grid's carbon intensity at the site and hour, which Prometheus does not have.
+
 ## Blind spots
 
 A report lists what it could not see and how many GPU-hours that covers: GPU time without activity data (B001),

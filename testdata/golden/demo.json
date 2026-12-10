@@ -32,6 +32,8 @@
     "cost": 1385.2916666666629,
     "priced_share": 1,
     "offered_cost": 1625.6249999999952,
+    "energy_kwh": 124.1180674189811,
+    "powered_share": 1,
     "waste_gpu_hours": 234.41666666666598,
     "waste_cost": 759.7416666666643,
     "idle_gpu_hours": 20.99999999999994,
@@ -63,6 +65,8 @@
       "gpu_hours_per_million_tokens": 7.967064689337785,
       "cost_per_million_input_tokens": 0,
       "gpu_hours_per_million_input_tokens": 0,
+      "energy_kwh": 99.70597002314784,
+      "kwh_per_million_tokens": 2.748664059126627,
       "waste_gpu_hours": 96.33333333333304
     },
     {
@@ -85,6 +89,8 @@
       "gpu_hours_per_million_tokens": 0,
       "cost_per_million_input_tokens": 1.083997770919064,
       "gpu_hours_per_million_input_tokens": 1.5485682441700914,
+      "energy_kwh": 3.179250868055546,
+      "kwh_per_million_tokens": 0.20442713914966218,
       "waste_gpu_hours": 0
     },
     {
@@ -107,6 +113,8 @@
       "gpu_hours_per_million_tokens": 11.149691358024658,
       "cost_per_million_input_tokens": 0,
       "gpu_hours_per_million_input_tokens": 0,
+      "energy_kwh": 4.7564583333333195,
+      "kwh_per_million_tokens": 2.20206404320987,
       "waste_gpu_hours": 13
     },
     {
@@ -129,6 +137,8 @@
       "gpu_hours_per_million_tokens": 0,
       "cost_per_million_input_tokens": 0,
       "gpu_hours_per_million_input_tokens": 0,
+      "energy_kwh": 1.4449999999999956,
+      "kwh_per_million_tokens": 0,
       "waste_gpu_hours": 24.08333333333326
     },
     {
@@ -151,6 +161,8 @@
       "gpu_hours_per_million_tokens": 12.38854595336073,
       "cost_per_million_input_tokens": 0,
       "gpu_hours_per_million_input_tokens": 0,
+      "energy_kwh": 3.612499999999989,
+      "kwh_per_million_tokens": 1.8582818930041096,
       "waste_gpu_hours": 16.833333333333282
     },
     {
@@ -173,6 +185,8 @@
       "gpu_hours_per_million_tokens": 101.85630944767321,
       "cost_per_million_input_tokens": 0,
       "gpu_hours_per_million_input_tokens": 0,
+      "energy_kwh": 2.528749999999992,
+      "kwh_per_million_tokens": 10.694912492005685,
       "waste_gpu_hours": 0
     }
   ],
@@ -187,6 +201,7 @@
       "priced": true,
       "activity": 0.47439267589388684,
       "measured": true,
+      "energy_kwh": 99.70597002314784,
       "waste_gpu_hours": 96.33333333333304
     },
     {
@@ -199,6 +214,7 @@
       "priced": true,
       "activity": 0,
       "measured": true,
+      "energy_kwh": 1.4449999999999956,
       "waste_gpu_hours": 24.08333333333326
     },
     {
@@ -211,6 +227,7 @@
       "priced": true,
       "activity": 0.07681660899653983,
       "measured": true,
+      "energy_kwh": 2.528749999999992,
       "waste_gpu_hours": 0
     },
     {
@@ -223,6 +240,7 @@
       "priced": true,
       "activity": 0,
       "measured": true,
+      "energy_kwh": 1.4449999999999956,
       "waste_gpu_hours": 24.08333333333326
     },
     {
@@ -235,6 +253,7 @@
       "priced": true,
       "activity": 0.15051903114186851,
       "measured": true,
+      "energy_kwh": 3.612499999999989,
       "waste_gpu_hours": 16.833333333333282
     },
     {
@@ -247,6 +266,7 @@
       "priced": true,
       "activity": 0.11979757785467128,
       "measured": true,
+      "energy_kwh": 3.179250868055546,
       "waste_gpu_hours": 0
     },
     {
@@ -259,6 +279,7 @@
       "priced": true,
       "activity": 0.22837370242214483,
       "measured": true,
+      "energy_kwh": 4.7564583333333195,
       "waste_gpu_hours": 13
     },
     {
@@ -271,6 +292,7 @@
       "priced": true,
       "activity": 0.9204575342465753,
       "measured": true,
+      "energy_kwh": 7.445138194444438,
       "waste_gpu_hours": 0
     }
   ],
@@ -283,6 +305,7 @@
       "priced": true,
       "activity": 0.4121091942659416,
       "measured": true,
+      "energy_kwh": 103.67972002314782,
       "waste_gpu_hours": 120.4166666666663,
       "waste_cost": 402.19166666666547
     },
@@ -294,6 +317,7 @@
       "priced": true,
       "activity": 0,
       "measured": true,
+      "energy_kwh": 1.4449999999999956,
       "waste_gpu_hours": 24.08333333333326,
       "waste_cost": 96.33333333333304
     },
@@ -305,6 +329,7 @@
       "priced": true,
       "activity": 0.15051903114186851,
       "measured": true,
+      "energy_kwh": 3.612499999999989,
       "waste_gpu_hours": 16.833333333333282,
       "waste_cost": 11.783333333333298
     },
@@ -316,6 +341,7 @@
       "priced": true,
       "activity": 0.11979757785467128,
       "measured": true,
+      "energy_kwh": 3.179250868055546,
       "waste_gpu_hours": 0,
       "waste_cost": 0
     },
@@ -327,6 +353,7 @@
       "priced": true,
       "activity": 0.22837370242214483,
       "measured": true,
+      "energy_kwh": 4.7564583333333195,
       "waste_gpu_hours": 13,
       "waste_cost": 9.1
     },
@@ -338,6 +365,7 @@
       "priced": true,
       "activity": 0.9204575342465753,
       "measured": true,
+      "energy_kwh": 7.445138194444438,
       "waste_gpu_hours": 0,
       "waste_cost": 0
     }

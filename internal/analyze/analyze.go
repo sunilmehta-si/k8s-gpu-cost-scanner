@@ -129,6 +129,10 @@ type Summary struct {
 	PricedShare float64 `json:"priced_share"`
 	// OfferedCost is what every allocatable GPU-hour cost, requested or not.
 	OfferedCost float64 `json:"offered_cost"`
+	// EnergyKWh is the energy the requested GPUs drew, over the share PoweredShare of their GPU-hours the DCGM
+	// exporter reported power for. GPUs no pod requested draw power too; it is not counted here.
+	EnergyKWh    float64 `json:"energy_kwh"`
+	PoweredShare float64 `json:"powered_share"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`

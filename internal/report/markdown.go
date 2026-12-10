@@ -27,6 +27,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	} else {
 		b.printf("| **Recoverable waste** | **%s GPU-hours** (no prices) |\n", hours(s.WasteGPUHours))
 	}
+	if s.EnergyKWh > 0 {
+		b.printf("| Energy drawn by requested GPUs | %s kWh (power reported for %s of GPU-hours) |\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+	}
 	if s.IdleGPUHours > 0 {
 		b.printf("| Idle time in serving pods | %s GPU-hours (advice) |\n", hours(s.IdleGPUHours))
 	}
@@ -50,21 +53,21 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 
 	if len(r.Models) > 0 {
 		b.printf("### Models\n\n")
-		b.printf("| Model | Workload | Replicas | GPU-hours | Cost | Activity | Busy | Output tokens | Per 1M tokens |\n")
-		b.printf("|---|---|---|---|---|---|---|---|---|\n")
+		b.printf("| Model | Workload | Replicas | GPU-hours | Cost | kWh | Activity | Busy | Output tokens | Per 1M tokens |\n")
+		b.printf("|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, m := range r.Models {
-			b.printf("| `%s` | %s/%s | %.1f (max %d) | %s | %s | %s | %s | %s | %s |\n", cell(m.Model), cell(m.Namespace), cell(m.Workload),
-				m.Replicas, m.MaxReplicas, hours(m.GPUHours), costCell(m.Cost, m.Priced, r.Currency),
+			b.printf("| `%s` | %s/%s | %.1f (max %d) | %s | %s | %s | %s | %s | %s | %s |\n", cell(m.Model), cell(m.Namespace), cell(m.Workload),
+				m.Replicas, m.MaxReplicas, hours(m.GPUHours), costCell(m.Cost, m.Priced, r.Currency), energyCell(m.EnergyKWh),
 				activityCell(m.Activity, m.Measured), pct(m.BusyShare), tokensCell(m), perMillion(m, r.Currency))
 		}
 		b.printf("\n")
 	}
 
 	if len(r.Namespaces) > 1 {
-		b.printf("### Namespaces\n\n| Namespace | Pods | GPU-hours | Cost | Activity | Waste |\n|---|---|---|---|---|---|\n")
+		b.printf("### Namespaces\n\n| Namespace | Pods | GPU-hours | Cost | kWh | Activity | Waste |\n|---|---|---|---|---|---|---|\n")
 		for _, ns := range r.Namespaces {
-			b.printf("| %s | %d | %s | %s | %s | %s GPU-h |\n", cell(ns.Namespace), ns.Pods, hours(ns.GPUHours),
-				costCell(ns.Cost, ns.Priced, r.Currency), activityCell(ns.Activity, ns.Measured), hours(ns.WasteGPUHours))
+			b.printf("| %s | %d | %s | %s | %s | %s | %s GPU-h |\n", cell(ns.Namespace), ns.Pods, hours(ns.GPUHours),
+				costCell(ns.Cost, ns.Priced, r.Currency), energyCell(ns.EnergyKWh), activityCell(ns.Activity, ns.Measured), hours(ns.WasteGPUHours))
 		}
 		b.printf("\n")
 	}

@@ -15,6 +15,7 @@ GPU fleet
   4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
   GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
   Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Energy 124.1 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
   Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
 
 Findings
@@ -34,13 +35,13 @@ Findings
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
 
 Models
-  MODEL                               WORKLOAD                          REPLICAS     GPU-HOURS  COST       ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
-  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b           3.0 (max 3)  289.0      $1,156.00  47.4%     100.0%  36.3M          $31.87
-  (unnamed)                           search/Deployment/embedder        1.0 (max 1)  24.1       $16.86     12.0%     100.0%  15.6M input    $1.08 input
-  microsoft/phi-4                     support/Deployment/helpdesk-phi4  1.0 (max 1)  24.1       $16.86     22.8%     41.5%   2.2M           $7.80
-  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral      1.0 (max 1)  24.1       $16.86     0.0%      0.0%    0              no output
-  rl/policy-8b                        rl/Deployment/policy-server       1.0 (max 1)  24.1       $16.86     15.1%     30.1%   1.9M           $8.67
-  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     7.7%      12.8%   236.4K         $71.30
+  MODEL                               WORKLOAD                          REPLICAS     GPU-HOURS  COST       KWH   ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
+  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b           3.0 (max 3)  289.0      $1,156.00  99.7  47.4%     100.0%  36.3M          $31.87
+  (unnamed)                           search/Deployment/embedder        1.0 (max 1)  24.1       $16.86     3.2   12.0%     100.0%  15.6M input    $1.08 input
+  microsoft/phi-4                     support/Deployment/helpdesk-phi4  1.0 (max 1)  24.1       $16.86     4.8   22.8%     41.5%   2.2M           $7.80
+  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral      1.0 (max 1)  24.1       $16.86     1.4   0.0%      0.0%    0              no output
+  rl/policy-8b                        rl/Deployment/policy-server       1.0 (max 1)  24.1       $16.86     3.6   15.1%     30.1%   1.9M           $8.67
+  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     2.5   7.7%      12.8%   236.4K         $71.30
 ```
 
 That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: four GPU nodes, eight workloads
@@ -67,7 +68,7 @@ rule counts are not counted again. `gpucost explain RULE` and the [findings refe
 each is found and fixed.
 
 It also reports cost per model and per million output tokens at the utilization actually seen, cost and waste per
-workload and per namespace, and its **blind spots**: GPU time it had no activity data or price for, and anything
+workload and per namespace, the energy the GPUs drew in kilowatt-hours, and its **blind spots**: GPU time it had no activity data or price for, and anything
 it could not collect. A blind spot can only hide waste; gpucost never counts a GPU-hour as waste on a guess.
 
 ## Quick start

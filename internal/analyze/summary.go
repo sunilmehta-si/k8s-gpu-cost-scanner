@@ -11,7 +11,7 @@ func (a *analysis) summary() Summary {
 		}
 	}
 	s.Nodes = len(a.f.Nodes)
-	priced, active := 0.0, 0.0
+	priced, active, powered := 0.0, 0.0, 0.0
 	for _, p := range a.pods() {
 		s.Pods++
 		eq, _ := a.f.GPUEquivalents(p)
@@ -19,6 +19,10 @@ func (a *analysis) summary() Summary {
 		if c, ok := a.cost(p.Node, eq); ok {
 			s.Cost += c
 			priced += eq
+		}
+		if kwh, ok := energy(p); ok {
+			s.EnergyKWh += kwh
+			powered += eq
 		}
 		if p.Usage.Activity.Measured() {
 			measured := eq * p.Usage.Coverage
@@ -28,6 +32,7 @@ func (a *analysis) summary() Summary {
 	}
 	if s.RequestedGPUHours > 0 {
 		s.PricedShare = priced / s.RequestedGPUHours
+		s.PoweredShare = powered / s.RequestedGPUHours
 	}
 	if s.MeasuredGPUHours > 0 {
 		s.Activity = active / s.MeasuredGPUHours

@@ -43,6 +43,9 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	} else {
 		b.printf("  No prices: costs are in GPU-hours. Pass --prices or --price, or run OpenCost.\n")
 	}
+	if s.EnergyKWh > 0 {
+		b.printf("  Energy %s kWh drawn by requested GPUs (power reported for %s of their GPU-hours)\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+	}
 	waste := hours(s.WasteGPUHours) + " GPU-hours"
 	if s.PricedShare > 0 {
 		waste = money(s.WasteCost, r.Currency) + " · " + waste
@@ -97,11 +100,11 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	if len(r.Models) > 0 {
 		b.printf("\nModels\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
-		fmt.Fprintf(tw, "  MODEL\tWORKLOAD\tREPLICAS\tGPU-HOURS\tCOST\tACTIVITY\tBUSY\tOUTPUT TOKENS\tPER 1M TOKENS\n")
+		fmt.Fprintf(tw, "  MODEL\tWORKLOAD\tREPLICAS\tGPU-HOURS\tCOST\tKWH\tACTIVITY\tBUSY\tOUTPUT TOKENS\tPER 1M TOKENS\n")
 		for _, m := range r.Models {
-			fmt.Fprintf(tw, "  %s\t%s/%s\t%.1f (max %d)\t%s\t%s\t%s\t%s\t%s\t%s\n",
+			fmt.Fprintf(tw, "  %s\t%s/%s\t%.1f (max %d)\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				truncate(m.Model, 40), m.Namespace, truncate(m.Workload, 36), m.Replicas, m.MaxReplicas, hours(m.GPUHours),
-				costCell(m.Cost, m.Priced, r.Currency), activityCell(m.Activity, m.Measured), pct(m.BusyShare),
+				costCell(m.Cost, m.Priced, r.Currency), energyCell(m.EnergyKWh), activityCell(m.Activity, m.Measured), pct(m.BusyShare),
 				tokensCell(m), perMillion(m, r.Currency))
 		}
 		tw.Flush()
@@ -110,14 +113,14 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	if len(r.Namespaces) > 1 {
 		b.printf("\nNamespaces\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
-		fmt.Fprintf(tw, "  NAMESPACE\tPODS\tGPU-HOURS\tCOST\tACTIVITY\tWASTE\n")
+		fmt.Fprintf(tw, "  NAMESPACE\tPODS\tGPU-HOURS\tCOST\tKWH\tACTIVITY\tWASTE\n")
 		for _, ns := range r.Namespaces {
 			waste := hours(ns.WasteGPUHours) + " GPU-h"
 			if ns.Priced && ns.WasteGPUHours > 0 {
 				waste = money(ns.WasteCost, r.Currency) + " (" + waste + ")"
 			}
-			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s\t%s\n", ns.Namespace, ns.Pods, hours(ns.GPUHours),
-				costCell(ns.Cost, ns.Priced, r.Currency), activityCell(ns.Activity, ns.Measured), waste)
+			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s\t%s\t%s\n", ns.Namespace, ns.Pods, hours(ns.GPUHours),
+				costCell(ns.Cost, ns.Priced, r.Currency), energyCell(ns.EnergyKWh), activityCell(ns.Activity, ns.Measured), waste)
 		}
 		tw.Flush()
 	}
@@ -125,14 +128,14 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	if len(r.Workloads) > 0 {
 		b.printf("\nWorkloads by GPU-hours\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
-		fmt.Fprintf(tw, "  WORKLOAD\tPODS\tGPU-HOURS\tCOST\tACTIVITY\tWASTE GPU-HOURS\n")
+		fmt.Fprintf(tw, "  WORKLOAD\tPODS\tGPU-HOURS\tCOST\tKWH\tACTIVITY\tWASTE GPU-HOURS\n")
 		for i, wl := range r.Workloads {
 			if i == o.MaxWorkloads {
-				fmt.Fprintf(tw, "  … %d more\t\t\t\t\t\n", len(r.Workloads)-i)
+				fmt.Fprintf(tw, "  … %d more\t\t\t\t\t\t\n", len(r.Workloads)-i)
 				break
 			}
-			fmt.Fprintf(tw, "  %s/%s/%s\t%d\t%s\t%s\t%s\t%s\n", wl.Namespace, wl.Kind, truncate(wl.Name, 40), wl.Pods,
-				hours(wl.GPUHours), costCell(wl.Cost, wl.Priced, r.Currency), activityCell(wl.Activity, wl.Measured), hours(wl.WasteGPUHours))
+			fmt.Fprintf(tw, "  %s/%s/%s\t%d\t%s\t%s\t%s\t%s\t%s\n", wl.Namespace, wl.Kind, truncate(wl.Name, 40), wl.Pods,
+				hours(wl.GPUHours), costCell(wl.Cost, wl.Priced, r.Currency), energyCell(wl.EnergyKWh), activityCell(wl.Activity, wl.Measured), hours(wl.WasteGPUHours))
 		}
 		tw.Flush()
 	}
@@ -202,6 +205,14 @@ func costCell(v float64, priced bool, currency string) string {
 		return "unpriced"
 	}
 	return money(v, currency)
+}
+
+// energyCell is an energy in kilowatt-hours, or n/a when the exporter reported no power.
+func energyCell(kwh float64) string {
+	if kwh <= 0 {
+		return "n/a"
+	}
+	return hours(kwh)
 }
 
 func activityCell(v float64, measured bool) string {

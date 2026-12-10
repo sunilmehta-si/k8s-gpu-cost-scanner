@@ -30,7 +30,13 @@
   classifiers. The models table marks the figure `input`, and the JSON report has
   `cost_per_million_input_tokens` and `gpu_hours_per_million_input_tokens`.
 
+- Energy. The summary, and the models, workloads and namespaces tables, give the kilowatt-hours the requested GPUs
+  drew, from the power the DCGM exporter reports for each GPU and the pod holding it. The JSON report adds
+  `kwh_per_million_tokens` for each model.
+
 ### Fixed
+- A pod's power draw, shown in the idle findings, counted a GPU's draw under another pod, or under none, when the
+  GPU changed hands in the window.
 - Metrics that stopped before the window's end were not collected. gpucost asks the server which of its metrics
   exist in the window through the label API, and sent that request as a POST, which Prometheus answers with 405
   Method Not Allowed. Every scan then fell back to asking what exists at the window's end, so a model server

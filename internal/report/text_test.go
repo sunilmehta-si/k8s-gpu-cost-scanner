@@ -75,3 +75,37 @@ func TestModelsTableMarksInputOnlyModels(t *testing.T) {
 		}
 	}
 }
+
+func TestEnergyIsShownWhereTheExporterReportedPower(t *testing.T) {
+	r := sampleReport()
+	render := func() string {
+		var out strings.Builder
+		for _, f := range []func(*bytes.Buffer) error{
+			func(b *bytes.Buffer) error { return Text(b, r, TextOptions{}) },
+			func(b *bytes.Buffer) error { return Markdown(b, r) },
+		} {
+			var buf bytes.Buffer
+			if err := f(&buf); err != nil {
+				t.Fatal(err)
+			}
+			out.WriteString(buf.String())
+		}
+		return out.String()
+	}
+	if got := render(); strings.Contains(got, "kWh drawn") || strings.Contains(got, "Energy drawn") {
+		t.Errorf("a report with no power data has an energy line\n%s", got)
+	}
+	r.Summary.EnergyKWh, r.Summary.PoweredShare = 1234.56, 0.875
+	got := render()
+	for _, want := range []string{
+		"Energy 1,234.6 kWh drawn by requested GPUs (power reported for 87.5% of their GPU-hours)",
+		"| Energy drawn by requested GPUs | 1,234.6 kWh (power reported for 87.5% of GPU-hours) |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q\n%s", want, got)
+		}
+	}
+	if energyCell(0) != "n/a" || energyCell(12.34) != "12.3" {
+		t.Errorf("energyCell = %q and %q", energyCell(0), energyCell(12.34))
+	}
+}

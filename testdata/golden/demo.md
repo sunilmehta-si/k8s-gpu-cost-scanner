@@ -8,6 +8,7 @@
 | GPU activity | 36.4% |
 | Cost of requested GPUs | $1,385.29 (100.0% priced) |
 | **Recoverable waste** | **$759.74** · 234.4 GPU-hours |
+| Energy drawn by requested GPUs | 124.1 kWh (power reported for 100.0% of GPU-hours) |
 | Idle time in serving pods | 21.0 GPU-hours (advice) |
 | Findings | 9 findings (4 high, 2 medium, 1 low, 2 info) |
 
@@ -116,24 +117,24 @@
 
 ### Models
 
-| Model | Workload | Replicas | GPU-hours | Cost | Activity | Busy | Output tokens | Per 1M tokens |
-|---|---|---|---|---|---|---|---|---|
-| `meta-llama/Llama-3.3-70B-Instruct` | ml/Deployment/llama-70b | 3.0 (max 3) | 289.0 | $1,156.00 | 47.4% | 100.0% | 36.3M | $31.87 |
-| `(unnamed)` | search/Deployment/embedder | 1.0 (max 1) | 24.1 | $16.86 | 12.0% | 100.0% | 15.6M input | $1.08 input |
-| `microsoft/phi-4` | support/Deployment/helpdesk-phi4 | 1.0 (max 1) | 24.1 | $16.86 | 22.8% | 41.5% | 2.2M | $7.80 |
-| `mistralai/Mistral-7B-Instruct-v0.3` | ml/Deployment/legacy-mistral | 1.0 (max 1) | 24.1 | $16.86 | 0.0% | 0.0% | 0 | no output |
-| `rl/policy-8b` | rl/Deployment/policy-server | 1.0 (max 1) | 24.1 | $16.86 | 15.1% | 30.1% | 1.9M | $8.67 |
-| `Qwen/Qwen2.5-7B-Instruct` | ml/Deployment/qwen-7b | 1.0 (max 1) | 24.1 | $16.86 | 7.7% | 12.8% | 236.4K | $71.30 |
+| Model | Workload | Replicas | GPU-hours | Cost | kWh | Activity | Busy | Output tokens | Per 1M tokens |
+|---|---|---|---|---|---|---|---|---|---|
+| `meta-llama/Llama-3.3-70B-Instruct` | ml/Deployment/llama-70b | 3.0 (max 3) | 289.0 | $1,156.00 | 99.7 | 47.4% | 100.0% | 36.3M | $31.87 |
+| `(unnamed)` | search/Deployment/embedder | 1.0 (max 1) | 24.1 | $16.86 | 3.2 | 12.0% | 100.0% | 15.6M input | $1.08 input |
+| `microsoft/phi-4` | support/Deployment/helpdesk-phi4 | 1.0 (max 1) | 24.1 | $16.86 | 4.8 | 22.8% | 41.5% | 2.2M | $7.80 |
+| `mistralai/Mistral-7B-Instruct-v0.3` | ml/Deployment/legacy-mistral | 1.0 (max 1) | 24.1 | $16.86 | 1.4 | 0.0% | 0.0% | 0 | no output |
+| `rl/policy-8b` | rl/Deployment/policy-server | 1.0 (max 1) | 24.1 | $16.86 | 3.6 | 15.1% | 30.1% | 1.9M | $8.67 |
+| `Qwen/Qwen2.5-7B-Instruct` | ml/Deployment/qwen-7b | 1.0 (max 1) | 24.1 | $16.86 | 2.5 | 7.7% | 12.8% | 236.4K | $71.30 |
 
 ### Namespaces
 
-| Namespace | Pods | GPU-hours | Cost | Activity | Waste |
-|---|---|---|---|---|---|
-| ml | 5 | 337.2 | $1,189.72 | 41.2% | 120.4 GPU-h |
-| research | 1 | 24.1 | $96.33 | 0.0% | 24.1 GPU-h |
-| rl | 1 | 24.1 | $16.86 | 15.1% | 16.8 GPU-h |
-| search | 1 | 24.1 | $16.86 | 12.0% | 0.0 GPU-h |
-| support | 1 | 24.1 | $16.86 | 22.8% | 13.0 GPU-h |
-| training | 1 | 12.2 | $48.67 | 92.0% | 0.0 GPU-h |
+| Namespace | Pods | GPU-hours | Cost | kWh | Activity | Waste |
+|---|---|---|---|---|---|---|
+| ml | 5 | 337.2 | $1,189.72 | 103.7 | 41.2% | 120.4 GPU-h |
+| research | 1 | 24.1 | $96.33 | 1.4 | 0.0% | 24.1 GPU-h |
+| rl | 1 | 24.1 | $16.86 | 3.6 | 15.1% | 16.8 GPU-h |
+| search | 1 | 24.1 | $16.86 | 3.2 | 12.0% | 0.0 GPU-h |
+| support | 1 | 24.1 | $16.86 | 4.8 | 22.8% | 13.0 GPU-h |
+| training | 1 | 12.2 | $48.67 | 7.4 | 92.0% | 0.0 GPU-h |
 
 <sub>gpucost VERSION · thresholds: idle under 5.0% activity at the 95th percentile, replicas sized to 80.0% KV cache use</sub>
