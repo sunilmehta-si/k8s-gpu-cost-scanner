@@ -20,6 +20,9 @@ type Workload struct {
 	Replicas              []Replica
 	// Serving workloads run vLLM: the model, and how busy each replica is.
 	Model string
+	// Embeddings, when true, makes the workload a Text Embeddings Inference server instead: Running is then the
+	// requests in flight, from which the requests it answers follow, and it has no model name or KV cache.
+	Embeddings bool
 	// Activity gives a replica's GPU activity at time t.
 	Activity func(t time.Time, rng *rand.Rand) float64
 	// Running gives a serving replica's running requests at time t; nil for workloads that serve nothing.
@@ -129,10 +132,11 @@ func Demo() Scenario {
 				KV: flat(0.2), Awake: awakeRL, TokensPerRequest: 500,
 			},
 			{
-				// An embedding service doing real but light work on a whole L4. Advice: a smaller slice may do.
-				Namespace: "search", Kind: "Deployment", Name: "embedder",
+				// A Text Embeddings Inference server doing real but light work on a whole L4. Advice: a smaller
+				// slice may do.
+				Namespace: "search", Kind: "Deployment", Name: "embedder", Embeddings: true,
 				Replicas: []Replica{{"gpu-l4-a", 1, 0, 0}},
-				Activity: flat(0.12),
+				Activity: flat(0.12), Running: flat(2), TokensPerRequest: 180,
 			},
 			{
 				// A notebook left running on an H100 all day.
@@ -258,6 +262,25 @@ func (sc Scenario) Generate() *Fleet {
 				})
 			}
 
+			if wl.Embeddings {
+				// TEI: a queue gauge, a counter of answered requests by method, and the sum of its histogram of
+				// input lengths. Each request in flight finishes in about 2 seconds.
+				queue := f.add("te_queue_size", pl)
+				done := f.add("te_request_success", copyLabels(pl, "method", "single"))
+				batch := f.add("te_request_success", copyLabels(pl, "method", "batch"))
+				tokens := f.add("te_request_input_length_sum", pl)
+				totalDone, totalTokens := 0.0, 0.0
+				f.each(from, to, func(t time.Time, _ int) {
+					finished := math.Round(wl.Running(t, rng)) * sc.Scrape.Seconds() / 2
+					totalDone += finished
+					totalTokens += finished * wl.TokensPerRequest
+					queue.Samples = append(queue.Samples, Sample{t, 0})
+					done.Samples = append(done.Samples, Sample{t, math.Round(totalDone * 0.75)})
+					batch.Samples = append(batch.Samples, Sample{t, math.Round(totalDone * 0.25)})
+					tokens.Samples = append(tokens.Samples, Sample{t, math.Round(totalTokens)})
+				})
+				continue
+			}
 			if wl.Model == "" {
 				continue
 			}
