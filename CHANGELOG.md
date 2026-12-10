@@ -12,6 +12,9 @@
 - Hugging Face Text Generation Inference as a serving engine: requests in the batch and in the queue, requests
   answered, and tokens from its per-request histograms' sums. TGI reports no KV cache use, so GPU005 does not size
   its replicas, and no model name, so its models are listed by workload.
+- llama.cpp's server (`llama-server --metrics`) as a serving engine: busy slots, deferred requests and its token
+  counters. It counts no requests, so a step it processed a token in, prompt or generated, is a step it worked
+  in, and a server that answers only embeddings is not reported as serving no traffic.
 
 ## [0.1.0] - 2026-11-12
 

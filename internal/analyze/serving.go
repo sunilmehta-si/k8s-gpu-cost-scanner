@@ -16,10 +16,15 @@ func (a *analysis) noTraffic() {
 		}
 		var silent bool
 		var ev []string
-		if e.HasCounts {
+		switch {
+		case e.HasCounts && e.CountsRequests:
 			silent = e.Requests == 0 && e.GenerationTokens == 0
 			ev = append(ev, fmt.Sprintf("%s finished 0 requests and generated 0 tokens in the window", engineName(e)))
-		} else {
+		case e.HasCounts:
+			// Prompt tokens count as work: a server answering only embeddings generates none.
+			silent = e.GenerationTokens == 0 && e.PromptTokens == 0 && e.Running.Max == 0
+			ev = append(ev, fmt.Sprintf("%s processed 0 tokens in the window and never had a request running (it counts no requests)", engineName(e)))
+		default:
 			silent = e.Running.Measured() && e.Running.Max == 0
 			ev = append(ev, fmt.Sprintf("%s never had a request running (its request and token counters were not collected)", engineName(e)))
 		}

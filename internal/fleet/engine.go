@@ -12,6 +12,8 @@ const (
 	VLLM   = "vllm"
 	SGLang = "sglang"
 	TGI    = "tgi"
+	// LlamaCpp is llama.cpp's llama-server.
+	LlamaCpp = "llamacpp"
 )
 
 // Load is a serving engine's load at one step.
@@ -22,8 +24,9 @@ type Load struct {
 	HasKV bool
 	// Asleep is true when the engine reported being in sleep mode at that step.
 	Asleep bool
-	// Finished is the requests the engine finished in the step that ends here; HasFinished is false when its
-	// request counter was not collected step by step, as in snapshots recorded before 0.2.0.
+	// Finished is the requests the engine finished in the step that ends here (the tokens it generated, for a
+	// server that counts no requests); HasFinished is false when that counter was not collected step by step,
+	// as in snapshots recorded before 0.2.0.
 	Finished    float64
 	HasFinished bool
 }
@@ -46,11 +49,12 @@ type Engine struct {
 	// AwakeShare is the share of steps the engine was awake; nil when the engine does not report sleep mode.
 	AwakeShare *float64 `json:"awake_share,omitempty"`
 	// GenerationTokens, PromptTokens and Requests are counted over the window; HasCounts is false when the
-	// engine's counters were missing.
+	// engine's counters were missing, and CountsRequests when the server has no counter of requests at all.
 	GenerationTokens float64 `json:"generation_tokens"`
 	PromptTokens     float64 `json:"prompt_tokens"`
 	Requests         float64 `json:"requests"`
 	HasCounts        bool    `json:"has_counts"`
+	CountsRequests   bool    `json:"counts_requests"`
 	// Steps is the load at each step the pod held GPUs, keyed by Unix milliseconds.
 	Steps map[int64]Load `json:"-"`
 }
@@ -159,6 +163,13 @@ var Engines = []EngineSpec{
 		Kind: TGI, Name: "TGI", Probe: "tgi_batch_current_size",
 		Running: "tgi_running", Waiting: "tgi_waiting", Finished: "tgi_finished",
 		GenerationTokens: "tgi_generation_tokens", PromptTokens: "tgi_prompt_tokens", Requests: "tgi_requests",
+	},
+	{
+		// llama.cpp's llama-server counts tokens and not requests: a step it generated a token in is a step it
+		// worked in.
+		Kind: LlamaCpp, Name: "llama.cpp", Probe: "llamacpp:requests_processing",
+		Running: "llamacpp_running", Waiting: "llamacpp_waiting", Finished: "llamacpp_finished",
+		GenerationTokens: "llamacpp_generation_tokens", PromptTokens: "llamacpp_prompt_tokens",
 	},
 }
 
@@ -279,6 +290,7 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 			if haveCounts {
 				e.HasCounts = true
+				e.CountsRequests = set.Requests != ""
 				e.GenerationTokens, e.PromptTokens, e.Requests = gen[key], prompt[key], reqs[key]
 			}
 			pod.Engine = e

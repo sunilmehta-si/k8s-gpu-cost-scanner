@@ -12,6 +12,7 @@ var sourceIntro = map[string]string{
 	VLLM:             "What each vLLM server did. Needed for model costs and the serving rules.",
 	SGLang:           "What each SGLang server did. Needed for model costs and the serving rules.",
 	TGI:              "What each Hugging Face Text Generation Inference server did. It reports no KV cache use, so replicas are not sized for it, and no model name.",
+	LlamaCpp:         "What each llama.cpp server (llama-server --metrics) did. It counts tokens, not requests, and reports no KV cache use and no model name.",
 	OpenCost:         "GPU prices per node, when you run OpenCost. Optional: prices can come from a file instead.",
 }
 
@@ -24,7 +25,7 @@ func WriteMarkdown(w io.Writer) error {
 	b.WriteString("Everything gpucost asks Prometheus for. For each signal the first variant whose metrics the server has is ")
 	b.WriteString("used; `gpucost doctor` says which. `$WINDOW` is the window and `$STEP` the step, in seconds. Range signals ")
 	b.WriteString("are sampled at every step of the window; instant signals are read once at its end.\n")
-	for _, src := range []string{KubeStateMetrics, DCGM, VLLM, SGLang, TGI, OpenCost} {
+	for _, src := range []string{KubeStateMetrics, DCGM, VLLM, SGLang, TGI, LlamaCpp, OpenCost} {
 		fmt.Fprintf(b, "\n## %s\n\n%s\n", src, sourceIntro[src])
 		for _, s := range Catalog {
 			if s.Source != src {

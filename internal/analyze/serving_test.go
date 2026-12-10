@@ -93,3 +93,24 @@ func TestNoTrafficTGI(t *testing.T) {
 		t.Fatalf("no-traffic = %+v", got)
 	}
 }
+
+// llama.cpp counts tokens and no requests: a server that read prompts all day (embeddings) is not silent, one
+// that processed nothing is.
+func TestNoTrafficLlamaCpp(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	for _, pod := range []struct {
+		name   string
+		prompt float64
+	}{{"embed-0", 52000}, {"unused-0", 0}} {
+		w.pod("edge", pod.name, "n1", "", 1, always)
+		l := prom.Labels{"namespace": "edge", "pod": pod.name}
+		w.s.Range["llamacpp_running"] = append(w.s.Range["llamacpp_running"], prom.Series{Labels: l, Points: w.series(constant(0))})
+		w.s.Instant["llamacpp_generation_tokens"] = append(w.s.Instant["llamacpp_generation_tokens"], prom.Sample{Labels: l, Value: 0})
+		w.s.Instant["llamacpp_prompt_tokens"] = append(w.s.Instant["llamacpp_prompt_tokens"], prom.Sample{Labels: l, Value: pod.prompt})
+	}
+	got := findings(w.run(), "GPU002")
+	if len(got) != 1 || got[0].Target != "edge/Pod/unused-0" || !strings.Contains(strings.Join(got[0].Evidence, " "), "llama.cpp (unnamed model) processed 0 tokens") {
+		t.Fatalf("no-traffic = %+v", got)
+	}
+}

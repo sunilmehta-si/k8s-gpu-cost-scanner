@@ -57,7 +57,7 @@ func TestAttachVLLM(t *testing.T) {
 	if e.AwakeShare == nil || *e.AwakeShare != 0.75 {
 		t.Errorf("awake = %v", e.AwakeShare)
 	}
-	if !e.HasCounts || e.GenerationTokens != 1500 || e.Requests != 12 {
+	if !e.HasCounts || !e.CountsRequests || e.GenerationTokens != 1500 || e.Requests != 12 {
 		t.Errorf("counts = %+v", e)
 	}
 	if got := e.Timeline(); len(got) != 4 || got[0] != ts[0] {
@@ -153,7 +153,7 @@ func TestEngineSpecsNameRealSignals(t *testing.T) {
 			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
 		}
 	}
-	if got := engineNames(); got != "vLLM, SGLang or TGI" {
+	if got := engineNames(); got != "vLLM, SGLang, TGI or llama.cpp" {
 		t.Errorf("engineNames() = %q", got)
 	}
 }
@@ -180,6 +180,32 @@ func TestAttachTGI(t *testing.T) {
 	}
 	// The last step had nothing in the batch, yet a request finished in it: not idle.
 	if e.Steps[ts[3]].Idle() || !e.Steps[ts[0]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+func TestAttachLlamaCpp(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "edge", "pod": "gemma-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "edge", "pod": "gemma-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["llamacpp_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 2, 0, 0)}}
+	s.Range["llamacpp_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 1, 0, 0)}}
+	// Tokens generated per step stand in for requests finished: the third step worked though no slot was busy
+	// when it was sampled.
+	s.Range["llamacpp_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 800, 120, 0)}}
+	s.Instant["llamacpp_generation_tokens"] = []prom.Sample{{Labels: l, Value: 920}}
+	s.Instant["llamacpp_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 3100}}
+	e := Build(s).Pods[PodKey{"edge", "gemma-0"}].Engine
+	if e == nil || e.Kind != LlamaCpp || EngineName(e.Kind) != "llama.cpp" {
+		t.Fatalf("engine = %+v", e)
+	}
+	if !e.HasCounts || e.CountsRequests || e.GenerationTokens != 920 || e.PromptTokens != 3100 || e.Requests != 0 {
+		t.Errorf("counts = %+v", e)
+	}
+	if e.Running.Max != 2 || e.Waiting.Max != 1 {
+		t.Errorf("load = %+v %+v", e.Running, e.Waiting)
+	}
+	if !e.Steps[ts[0]].Idle() || e.Steps[ts[2]].Idle() || !e.Steps[ts[3]].Idle() {
 		t.Errorf("steps = %+v", e.Steps)
 	}
 }

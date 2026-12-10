@@ -1,7 +1,7 @@
 # Running gpucost
 
 gpucost needs read access to one Prometheus-compatible server that has kube-state-metrics and the DCGM exporter
-(and vLLM, SGLang, TGI or OpenCost if you run them). It needs no Kubernetes credentials and changes nothing. Run
+(and vLLM, SGLang, TGI, llama.cpp or OpenCost if you run them). It needs no Kubernetes credentials and changes nothing. Run
 `gpucost doctor` first: it says what the server has and what to fix.
 
 ## From a laptop

@@ -366,6 +366,60 @@ Needs `tgi_request_success`:
 increase(tgi_request_success[$WINDOW])
 ```
 
+## llamacpp
+
+What each llama.cpp server (llama-server --metrics) did. It counts tokens, not requests, and reports no KV cache use and no model name.
+
+### `llamacpp_running` (range, requests)
+
+Requests llama.cpp's server is processing: its busy slots.
+
+Needs `llamacpp:requests_processing`:
+
+```promql
+llamacpp:requests_processing
+```
+
+### `llamacpp_waiting` (range, requests)
+
+Requests llama.cpp's server deferred because every slot was busy.
+
+Needs `llamacpp:requests_deferred`:
+
+```promql
+llamacpp:requests_deferred
+```
+
+### `llamacpp_finished` (range, tokens)
+
+Tokens llama.cpp's server processed in each step, prompt and generated. The server counts no requests, so a step in which it processed a token is a step it worked in; prompt tokens count so that a server answering only embeddings is not taken for idle.
+
+Needs `llamacpp:tokens_predicted_total`, `llamacpp:prompt_tokens_total`:
+
+```promql
+increase(llamacpp:tokens_predicted_total[$STEP]) + increase(llamacpp:prompt_tokens_total[$STEP])
+```
+
+### `llamacpp_generation_tokens` (instant, tokens)
+
+Output tokens llama.cpp's server generated in the window.
+
+Needs `llamacpp:tokens_predicted_total`:
+
+```promql
+increase(llamacpp:tokens_predicted_total[$WINDOW])
+```
+
+### `llamacpp_prompt_tokens` (instant, tokens)
+
+Prompt tokens llama.cpp's server processed in the window, without those it reused from its cache.
+
+Needs `llamacpp:prompt_tokens_total`:
+
+```promql
+increase(llamacpp:prompt_tokens_total[$WINDOW])
+```
+
 ## opencost
 
 GPU prices per node, when you run OpenCost. Optional: prices can come from a file instead.

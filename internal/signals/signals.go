@@ -55,6 +55,7 @@ const (
 	VLLM             = "vllm"
 	SGLang           = "sglang"
 	TGI              = "tgi"
+	LlamaCpp         = "llamacpp"
 	OpenCost         = "opencost"
 )
 
@@ -249,6 +250,36 @@ var Catalog = []Signal{
 		Name: "tgi_requests", Kind: Instant, Source: TGI, Unit: "requests",
 		Doc:      "Requests TGI answered in the window.",
 		Variants: []Variant{{Needs: []string{"tgi_request_success"}, Query: `increase(tgi_request_success[$WINDOW])`}},
+	},
+	{
+		Name: "llamacpp_running", Kind: Range, Source: LlamaCpp, Unit: "requests",
+		Doc:      "Requests llama.cpp's server is processing: its busy slots.",
+		Variants: []Variant{{Needs: []string{"llamacpp:requests_processing"}, Query: `llamacpp:requests_processing`}},
+	},
+	{
+		Name: "llamacpp_waiting", Kind: Range, Source: LlamaCpp, Unit: "requests",
+		Doc:      "Requests llama.cpp's server deferred because every slot was busy.",
+		Variants: []Variant{{Needs: []string{"llamacpp:requests_deferred"}, Query: `llamacpp:requests_deferred`}},
+	},
+	{
+		Name: "llamacpp_finished", Kind: Range, Source: LlamaCpp, Unit: "tokens",
+		Doc: "Tokens llama.cpp's server processed in each step, prompt and generated. The server counts no " +
+			"requests, so a step in which it processed a token is a step it worked in; prompt tokens count so " +
+			"that a server answering only embeddings is not taken for idle.",
+		Variants: []Variant{{
+			Needs: []string{"llamacpp:tokens_predicted_total", "llamacpp:prompt_tokens_total"},
+			Query: `increase(llamacpp:tokens_predicted_total[$STEP]) + increase(llamacpp:prompt_tokens_total[$STEP])`,
+		}},
+	},
+	{
+		Name: "llamacpp_generation_tokens", Kind: Instant, Source: LlamaCpp, Unit: "tokens",
+		Doc:      "Output tokens llama.cpp's server generated in the window.",
+		Variants: []Variant{{Needs: []string{"llamacpp:tokens_predicted_total"}, Query: `increase(llamacpp:tokens_predicted_total[$WINDOW])`}},
+	},
+	{
+		Name: "llamacpp_prompt_tokens", Kind: Instant, Source: LlamaCpp, Unit: "tokens",
+		Doc:      "Prompt tokens llama.cpp's server processed in the window, without those it reused from its cache.",
+		Variants: []Variant{{Needs: []string{"llamacpp:prompt_tokens_total"}, Query: `increase(llamacpp:prompt_tokens_total[$WINDOW])`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",

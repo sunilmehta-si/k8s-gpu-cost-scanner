@@ -24,8 +24,11 @@ func (a *analysis) lowDuty() {
 			fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours),
 			fmt.Sprintf("%s had a request running in %s of the steps, at most %g at once", engineName(e), pct(e.BusyShare), e.Running.Max),
 		}
-		if e.HasCounts {
+		switch {
+		case e.HasCounts && e.CountsRequests:
 			ev = append(ev, fmt.Sprintf("finished %.0f requests and generated %.0f tokens", e.Requests, e.GenerationTokens))
+		case e.HasCounts:
+			ev = append(ev, fmt.Sprintf("generated %.0f tokens", e.GenerationTokens))
 		}
 		sev := Info
 		if idle >= a.t.MediumHours {
