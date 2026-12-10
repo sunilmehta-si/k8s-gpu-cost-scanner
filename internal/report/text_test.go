@@ -109,3 +109,29 @@ func TestEnergyIsShownWhereTheExporterReportedPower(t *testing.T) {
 		t.Errorf("energyCell = %q and %q", energyCell(0), energyCell(12.34))
 	}
 }
+
+// A server that counts requests and no tokens, as Triton does, is not shown as having produced nothing.
+func TestModelsTableShowsRequestsWhereThereAreNoTokenCounts(t *testing.T) {
+	r := sampleReport()
+	r.Models = []analyze.ModelCost{
+		{Namespace: "serve", Workload: "Deployment/triton", Model: "2 models", Engine: "triton", GPUHours: 24, Cost: 16.8, Priced: true, Requests: 211300},
+		{Namespace: "serve", Workload: "Deployment/unused", Model: "(unnamed)", Engine: "tgi", GPUHours: 24, Cost: 16.8, Priced: true},
+	}
+	for name, render := range map[string]func(*bytes.Buffer) error{
+		"text":     func(b *bytes.Buffer) error { return Text(b, r, TextOptions{}) },
+		"markdown": func(b *bytes.Buffer) error { return Markdown(b, r) },
+	} {
+		var buf bytes.Buffer
+		if err := render(&buf); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "211.3K requests") || !strings.Contains(got, "no token counts") {
+			t.Errorf("%s: the Triton row lacks its requests\n%s", name, got)
+		}
+		// The server nobody called still reads 0 and no output.
+		if strings.Count(got, "no output") != 1 {
+			t.Errorf("%s: want one row with no output\n%s", name, got)
+		}
+	}
+}

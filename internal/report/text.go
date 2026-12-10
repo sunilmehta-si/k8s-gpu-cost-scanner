@@ -227,9 +227,14 @@ func activityCell(v float64, measured bool) string {
 }
 
 // tokensCell is the model's output tokens, or its input tokens for a model that generates none.
+// tokensCell is a model's output tokens; its input tokens when it generates none; and its requests when its
+// server counts no tokens at all, as Triton does not.
 func tokensCell(m analyze.ModelCost) string {
-	if m.GenerationTokens <= 0 && m.PromptTokens > 0 {
+	switch {
+	case m.GenerationTokens <= 0 && m.PromptTokens > 0:
 		return count(m.PromptTokens) + " input"
+	case m.GenerationTokens <= 0 && m.Requests > 0:
+		return count(m.Requests) + " requests"
 	}
 	return count(m.GenerationTokens)
 }
@@ -240,6 +245,8 @@ func perMillion(m analyze.ModelCost, currency string) string {
 		return money(m.CostPerMillionInputTokens, currency) + " input"
 	case m.GenerationTokens <= 0 && m.GPUHoursPerMillionInputTokens > 0:
 		return grouped(m.GPUHoursPerMillionInputTokens, 2) + " GPU-h input"
+	case m.GenerationTokens <= 0 && m.Requests > 0:
+		return "no token counts"
 	case m.GenerationTokens <= 0:
 		return "no output"
 	case m.CostPerMillionTokens > 0:
