@@ -96,7 +96,7 @@ func (a *analysis) idleStretch() {
 				spans = append(spans, fmt.Sprintf("and %d more", len(stretches)-3))
 				break
 			}
-			spans = append(spans, spanText(s))
+			spans = append(spans, spanText(s, a.f.Window.Start))
 		}
 		ev = append(ev, "idle "+joinList(spans))
 		if measured > 0 {
@@ -232,9 +232,13 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 	a.findings = append(a.findings, fd)
 }
 
-// spanText writes a stretch as its start and end in UTC, with the date once when it ends the day it started.
-func spanText(s stretch) string {
+// spanText writes a stretch as its start and end in UTC, with the date once when it ends the day it started. A
+// stretch that began with the window's first sample is shown from the window's start, not a step before it.
+func spanText(s stretch, windowStart time.Time) string {
 	from, to := time.UnixMilli(s.from).UTC(), time.UnixMilli(s.to).UTC()
+	if from.Before(windowStart) {
+		from = windowStart.UTC()
+	}
 	if from.YearDay() == to.YearDay() && from.Year() == to.Year() {
 		return fmt.Sprintf("%s to %s UTC (%.1f h)", from.Format("Jan 2 15:04"), to.Format("15:04"), s.hours())
 	}

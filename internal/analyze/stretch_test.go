@@ -106,6 +106,18 @@ func TestIdleStretchThreshold(t *testing.T) {
 	}
 }
 
+func TestIdleStretchFromTheWindowsStart(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("ml", "late-0", "n1", "late", 1, always)
+	w.vllm("ml", "late-0", "m", during(5, 10), nil, 9000, 40)
+	got := findings(w.run(), "GPU008")
+	// The first sample stands for the step before the window; the stretch is shown from the window's start.
+	if len(got) != 1 || !strings.Contains(strings.Join(got[0].Evidence, "\n"), "idle Nov 12 00:00 to 04:00 UTC (5.0 h)") {
+		t.Fatalf("idle stretch = %+v", got)
+	}
+}
+
 func TestIdleStretchSkipsAModelWithNoTraffic(t *testing.T) {
 	w := newWorld(t)
 	w.node("n1", "", 1)

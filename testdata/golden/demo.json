@@ -23,23 +23,23 @@
     "medium_hours": 4
   },
   "summary": {
-    "nodes": 3,
-    "pods": 9,
-    "offered_gpu_hours": 481.6666666666652,
-    "requested_gpu_hours": 421.5833333333321,
-    "measured_gpu_hours": 421.5833333333321,
-    "activity": 0.3715530539632338,
-    "cost": 1368.4333333333293,
+    "nodes": 4,
+    "pods": 10,
+    "offered_gpu_hours": 505.74999999999847,
+    "requested_gpu_hours": 445.6666666666654,
+    "measured_gpu_hours": 445.6666666666654,
+    "activity": 0.3638158002991772,
+    "cost": 1385.2916666666629,
     "priced_share": 1,
-    "offered_cost": 1608.7666666666619,
-    "waste_gpu_hours": 221.41666666666598,
-    "waste_cost": 750.6416666666643,
+    "offered_cost": 1625.6249999999952,
+    "waste_gpu_hours": 234.41666666666598,
+    "waste_cost": 759.7416666666643,
     "idle_gpu_hours": 20.99999999999994,
     "findings": {
       "high": 4,
       "info": 1,
       "low": 1,
-      "medium": 1
+      "medium": 2
     }
   },
   "models": [
@@ -62,6 +62,26 @@
       "cost_per_million_tokens": 31.86825875735114,
       "gpu_hours_per_million_tokens": 7.967064689337785,
       "waste_gpu_hours": 96.33333333333304
+    },
+    {
+      "namespace": "support",
+      "workload": "Deployment/helpdesk-phi4",
+      "model": "microsoft/phi-4",
+      "engine": "vllm",
+      "replicas": 1.0034722222222192,
+      "max_replicas": 1,
+      "gpu_hours": 24.08333333333326,
+      "cost": 16.85833333333328,
+      "priced": true,
+      "activity": 0.22837370242214483,
+      "measured": true,
+      "busy_share": 0.41522491349480967,
+      "generation_tokens": 2160000,
+      "prompt_tokens": 6480000,
+      "requests": 7200,
+      "cost_per_million_tokens": 7.804783950617259,
+      "gpu_hours_per_million_tokens": 11.149691358024658,
+      "waste_gpu_hours": 13
     },
     {
       "namespace": "ml",
@@ -198,6 +218,18 @@
       "waste_gpu_hours": 0
     },
     {
+      "namespace": "support",
+      "kind": "Deployment",
+      "name": "helpdesk-phi4",
+      "pods": 1,
+      "gpu_hours": 24.08333333333326,
+      "cost": 16.85833333333328,
+      "priced": true,
+      "activity": 0.22837370242214483,
+      "measured": true,
+      "waste_gpu_hours": 13
+    },
+    {
       "namespace": "training",
       "kind": "Job",
       "name": "finetune-llama",
@@ -254,6 +286,17 @@
       "measured": true,
       "waste_gpu_hours": 0,
       "waste_cost": 0
+    },
+    {
+      "namespace": "support",
+      "pods": 1,
+      "gpu_hours": 24.08333333333326,
+      "cost": 16.85833333333328,
+      "priced": true,
+      "activity": 0.22837370242214483,
+      "measured": true,
+      "waste_gpu_hours": 13,
+      "waste_cost": 9.1
     },
     {
       "namespace": "training",
@@ -370,6 +413,27 @@
       "waste_cost": 11.783333333333298,
       "priced": true,
       "recommendation": "Sleep mode releases GPU memory, not the GPU. If the model sleeps this much, scale the pod to zero and back instead, or run the models that take turns sleeping in one pod so they share the GPU."
+    },
+    {
+      "rule": "GPU008",
+      "slug": "idle-stretch",
+      "title": "Model idle for hours at a stretch",
+      "severity": "medium",
+      "target": "support/Deployment/helpdesk-phi4",
+      "namespace": "support",
+      "pods": [
+        "helpdesk-phi4-7c9d8f-axkqz"
+      ],
+      "evidence": [
+        "vLLM (microsoft/phi-4) had no request running on any replica for 14.0 hours, in 2 stretches of 2.0 hours or more",
+        "idle Oct 31 00:00 to 07:55 UTC (8.0 h), Oct 31 18:00 to Nov 1 00:00 UTC (6.0 h)",
+        "GPU activity averaged 0.0% in those stretches",
+        "counted without the first 30 minutes of each stretch, for the delay before scaling down and the start after"
+      ],
+      "waste_gpu_hours": 13,
+      "waste_cost": 9.1,
+      "priced": true,
+      "recommendation": "Scale the model to zero while nothing calls it and back when a request comes: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the request rate at the gateway, or on a cron trigger when the idle hours are the same every day. The first request after a stretch waits for the model to load, so check that start time is acceptable."
     },
     {
       "rule": "GPU006",

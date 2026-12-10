@@ -4,12 +4,12 @@
 
 | | |
 |---|---|
-| GPU-hours offered / requested | 481.7 / 421.6 (87.5%) |
-| GPU activity | 37.2% |
-| Cost of requested GPUs | $1,368.43 (100.0% priced) |
-| **Recoverable waste** | **$750.64** · 221.4 GPU-hours |
+| GPU-hours offered / requested | 505.7 / 445.7 (88.1%) |
+| GPU activity | 36.4% |
+| Cost of requested GPUs | $1,385.29 (100.0% priced) |
+| **Recoverable waste** | **$759.74** · 234.4 GPU-hours |
 | Idle time in serving pods | 21.0 GPU-hours (advice) |
-| Findings | 7 findings (4 high, 1 medium, 1 low, 1 info) |
+| Findings | 8 findings (4 high, 2 medium, 1 low, 1 info) |
 
 ### Findings
 
@@ -20,6 +20,7 @@
 | high | GPU002 | Model served no traffic | `ml/Deployment/legacy-mistral` | $16.86 (24.1 GPU-h) |
 | high | GPU001 | GPUs held but never used | `research/Pod/notebook-ana` | $96.33 (24.1 GPU-h) |
 | medium | GPU003 | Engine asleep while holding GPUs | `rl/Deployment/policy-server` | $11.78 (16.8 GPU-h) |
+| medium | GPU008 | Model idle for hours at a stretch | `support/Deployment/helpdesk-phi4` | $9.10 (13.0 GPU-h) |
 | low | GPU006 | Serving pod busy for a small share of its time | `ml/Deployment/qwen-7b` | 21.0 idle GPU-h |
 | info | GPU007 | Work much smaller than the GPU | `search/Deployment/embedder` | advice |
 
@@ -74,6 +75,17 @@
 
 </details>
 
+<details><summary>GPU008 Model idle for hours at a stretch: <code>support/Deployment/helpdesk-phi4</code></summary>
+
+- vLLM (microsoft/phi-4) had no request running on any replica for 14.0 hours, in 2 stretches of 2.0 hours or more
+- idle Oct 31 00:00 to 07:55 UTC (8.0 h), Oct 31 18:00 to Nov 1 00:00 UTC (6.0 h)
+- GPU activity averaged 0.0% in those stretches
+- counted without the first 30 minutes of each stretch, for the delay before scaling down and the start after
+
+**Fix:** Scale the model to zero while nothing calls it and back when a request comes: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the request rate at the gateway, or on a cron trigger when the idle hours are the same every day. The first request after a stretch waits for the model to load, so check that start time is acceptable.
+
+</details>
+
 <details><summary>GPU006 Serving pod busy for a small share of its time: <code>ml/Deployment/qwen-7b</code></summary>
 
 - held 1 GPU for 24.1 hours of the window
@@ -97,6 +109,7 @@
 | Model | Workload | Replicas | GPU-hours | Cost | Activity | Busy | Output tokens | Per 1M tokens |
 |---|---|---|---|---|---|---|---|---|
 | `meta-llama/Llama-3.3-70B-Instruct` | ml/Deployment/llama-70b | 3.0 (max 3) | 289.0 | $1,156.00 | 47.4% | 100.0% | 36.3M | $31.87 |
+| `microsoft/phi-4` | support/Deployment/helpdesk-phi4 | 1.0 (max 1) | 24.1 | $16.86 | 22.8% | 41.5% | 2.2M | $7.80 |
 | `mistralai/Mistral-7B-Instruct-v0.3` | ml/Deployment/legacy-mistral | 1.0 (max 1) | 24.1 | $16.86 | 0.0% | 0.0% | 0 | no output |
 | `rl/policy-8b` | rl/Deployment/policy-server | 1.0 (max 1) | 24.1 | $16.86 | 15.1% | 30.1% | 1.9M | $8.67 |
 | `Qwen/Qwen2.5-7B-Instruct` | ml/Deployment/qwen-7b | 1.0 (max 1) | 24.1 | $16.86 | 7.7% | 12.8% | 236.4K | $71.30 |
@@ -109,6 +122,7 @@
 | research | 1 | 24.1 | $96.33 | 0.0% | 24.1 GPU-h |
 | rl | 1 | 24.1 | $16.86 | 15.1% | 16.8 GPU-h |
 | search | 1 | 24.1 | $16.86 | 12.0% | 0.0 GPU-h |
+| support | 1 | 24.1 | $16.86 | 22.8% | 13.0 GPU-h |
 | training | 1 | 12.2 | $48.67 | 91.9% | 0.0 GPU-h |
 
 <sub>gpucost VERSION · thresholds: idle under 5.0% activity at the 95th percentile, replicas sized to 80.0% KV cache use</sub>

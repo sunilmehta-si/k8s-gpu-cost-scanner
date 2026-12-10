@@ -12,10 +12,10 @@ evidence, the GPU-hours and money it wastes, and the fix.
 $ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 
 GPU fleet
-  3 nodes · 9 GPU pods · 481.7 GPU-hours offered · 421.6 requested (87.5%)
-  GPU activity 37.2%, over the 100.0% of requested GPU-hours DCGM measured
-  Cost $1,368.43 for requested GPUs · $1,608.77 for every allocatable GPU (100.0% of GPU-hours priced)
-  Recoverable waste $750.64 · 221.4 GPU-hours · 7 findings (4 high, 1 medium, 1 low, 1 info)
+  4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
+  GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
+  Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Recoverable waste $759.74 · 234.4 GPU-hours · 8 findings (4 high, 2 medium, 1 low, 1 info)
 
 Findings
   HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33
@@ -30,16 +30,19 @@ Findings
   HIGH   GPU002 Model served no traffic · ml/Deployment/legacy-mistral · 24.1 GPU-hours · $16.86
   HIGH   GPU001 GPUs held but never used · research/Pod/notebook-ana · 24.1 GPU-hours · $96.33
   MEDIUM GPU003 Engine asleep while holding GPUs · rl/Deployment/policy-server · 16.8 GPU-hours · $11.78
+  MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4 · 13.0 GPU-hours · $9.10
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
 
 Models
-  MODEL                               WORKLOAD                      REPLICAS     GPU-HOURS  COST       ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
-  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b       3.0 (max 3)  289.0      $1,156.00  47.4%     100.0%  36.3M          $31.87
-  rl/policy-8b                        rl/Deployment/policy-server   1.0 (max 1)  24.1       $16.86     15.1%     30.1%   1.9M           $8.67
-  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b         1.0 (max 1)  24.1       $16.86     7.7%      12.8%   236.4K         $71.30
+  MODEL                               WORKLOAD                          REPLICAS     GPU-HOURS  COST       ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
+  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b           3.0 (max 3)  289.0      $1,156.00  47.4%     100.0%  36.3M          $31.87
+  microsoft/phi-4                     support/Deployment/helpdesk-phi4  1.0 (max 1)  24.1       $16.86     22.8%     41.5%   2.2M           $7.80
+  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral      1.0 (max 1)  24.1       $16.86     0.0%      0.0%    0              no output
+  rl/policy-8b                        rl/Deployment/policy-server       1.0 (max 1)  24.1       $16.86     15.1%     30.1%   1.9M           $8.67
+  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     7.7%      12.8%   236.4K         $71.30
 ```
 
-That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: three GPU nodes, seven workloads
+That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: four GPU nodes, eight workloads
 built to have one problem each, at illustrative prices of $4.00 per H100-hour and $0.70 per L4-hour. CI backfills
 it into a real Prometheus and scans it on every push; the full output in every format is in
 [testdata/golden](testdata/golden).

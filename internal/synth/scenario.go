@@ -61,7 +61,7 @@ type Expectation struct {
 	GPUHours, Tolerance float64
 }
 
-// Demo is the fleet the README and the end-to-end test use: three GPU nodes, one problem of each kind, and models
+// Demo is the fleet the README and the end-to-end test use: four GPU nodes, one problem of each kind, and models
 // that do their job. Times are fixed, so every run produces the same metrics.
 func Demo() Scenario {
 	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -78,6 +78,7 @@ func Demo() Scenario {
 			{"gpu-h100-a", "NVIDIA H100 80GB HBM3", 8, 80e9},
 			{"gpu-h100-b", "NVIDIA H100 80GB HBM3", 8, 80e9},
 			{"gpu-l4-a", "NVIDIA L4", 4, 24e9},
+			{"gpu-l4-b", "NVIDIA L4", 1, 24e9},
 		},
 		Workloads: []Workload{
 			{
@@ -100,6 +101,14 @@ func Demo() Scenario {
 				Namespace: "ml", Kind: "Deployment", Name: "legacy-mistral", Model: "mistralai/Mistral-7B-Instruct-v0.3",
 				Replicas: []Replica{{"gpu-l4-a", 1, 0, 0}},
 				Activity: flat(0.0), Running: flat(0), KV: flat(0), TokensPerRequest: 200,
+			},
+			{
+				// A helpdesk model used from 08:00 to 18:00 UTC and left up the other 14 hours.
+				Namespace: "support", Kind: "Deployment", Name: "helpdesk-phi4", Model: "microsoft/phi-4",
+				Replicas: []Replica{{"gpu-l4-b", 1, 0, 0}},
+				Activity: func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 0.55) },
+				Running:  func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 4) },
+				KV:       func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 0.4) }, TokensPerRequest: 300,
 			},
 			{
 				// An RL policy server asleep 70% of the day, holding its GPU.
@@ -143,6 +152,8 @@ func Demo() Scenario {
 			// One replica of 4 GPUs too many, all day: 4 × 24 h.
 			{"GPU005", "ml/Deployment/llama-70b", 96, 0.5},
 			{"GPU002", "ml/Deployment/legacy-mistral", 24, 0.5},
+			// Idle from 00:00 to 08:00 and from 18:00 to 24:00, less half an hour of each stretch.
+			{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
 			// Asleep 70% of the day on one GPU.
 			{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
 			{"GPU001", "research/Pod/notebook-ana", 24, 0.5},
@@ -159,6 +170,14 @@ func Demo() Scenario {
 // sampled every minute or at a 5-minute step.
 func sparse(t time.Time, v float64) float64 {
 	if (t.Hour()*60+t.Minute())%24 < 3 {
+		return v
+	}
+	return 0
+}
+
+// officeHours is v from 08:00 to 18:00 UTC and 0 for the rest of the day.
+func officeHours(t time.Time, v float64) float64 {
+	if h := t.Hour(); h >= 8 && h < 18 {
 		return v
 	}
 	return 0

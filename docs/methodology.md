@@ -64,7 +64,7 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from seven rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from eight rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
@@ -72,13 +72,23 @@ The [findings reference](findings.md) has each rule's exact test.
 |---|---|---|
 | 1 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
 | 2 | GPU002 no traffic | all the pod's GPU-hours |
-| 3 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 4 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
-| 5 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
-| 6 | GPU006 low duty | none: idle GPU-hours are reported apart |
-| 7 | GPU007 oversized | none: advice |
+| 3 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
+| 4 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
+| 5 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
+| 6 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
+| 7 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 8 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
+
+**Idle stretches (GPU008).** A step is idle for a workload when every replica holding GPUs reported nothing
+running and finished no request since the step before. The second test reads the request counter's increase per
+step, because a gauge sampled once a step misses a request that came and went between two samples; snapshots
+recorded before 0.2.0 lack it, and then the gauge alone decides. Consecutive idle steps make a stretch. A step an
+engine did not report, or spent in sleep mode, ends one, and a stretch in which the GPUs' activity averaged twice
+`--idle-activity` or more is dropped. Each stretch of at least `--idle-stretch` hours (2) is waste, less its first
+30 minutes: an autoscaler waits before it scales to zero, and the model has to load again at the end. Shorter gaps
+stay with GPU006 as advice, since recovering them costs a cold start each.
 
 **Replica sizing (GPU005).** At each step, the replicas needed are the KV cache in use across all replicas divided
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
@@ -126,7 +136,7 @@ collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-
 ## How it is tested
 
 - Each rule and each step above has unit tests on hand-built snapshots.
-- A synthetic fleet (three nodes, seven workloads, one problem each) is backfilled into a real Prometheus 3.15.1
+- A synthetic fleet (four nodes, eight workloads, one problem each) is backfilled into a real Prometheus 3.15.1
   with promtool and scanned by gpucost. Each finding is checked against the answer the scenario was built to have,
   and nothing else may count as waste (`hack/e2e.sh`, run in CI).
 - The recording of that fleet is committed, so the same checks and the golden reports in every format run in
