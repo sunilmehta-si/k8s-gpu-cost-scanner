@@ -89,3 +89,34 @@ func TestEngineOnPodWithoutGPUsIsIgnored(t *testing.T) {
 		t.Errorf("pods = %v", f.Pods)
 	}
 }
+
+// A gauge sampled once a step misses a request that came and went between samples; the per-step counter does
+// not, so a step with nothing running is idle only when nothing finished in it either.
+func TestStepIsIdleOnlyWhenNothingFinished(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "qwen-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 0, 2, 0)}}
+	s.Range["vllm_finished"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "engine": "0"}, Points: points(ts, 0, 3, 5, 0)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "engine": "1"}, Points: points(ts, 0, 1, 0, 0)},
+	}
+	e := Build(s).Pods[PodKey{"ml", "qwen-0"}].Engine
+	var idle []bool
+	for _, at := range e.Timeline() {
+		idle = append(idle, e.Steps[at].Idle())
+	}
+	if len(idle) != 4 || !idle[0] || idle[1] || idle[2] || !idle[3] {
+		t.Errorf("idle steps = %v, want only the first and last", idle)
+	}
+	if got := e.Steps[ts[1]]; got.Finished != 4 || !got.HasFinished {
+		t.Errorf("the engines' finished requests add up: %+v", got)
+	}
+
+	// Without the counter (a snapshot from 0.1.0), the gauge alone decides.
+	delete(s.Range, "vllm_finished")
+	e = Build(s).Pods[PodKey{"ml", "qwen-0"}].Engine
+	if got := e.Steps[ts[1]]; got.HasFinished || !got.Idle() {
+		t.Errorf("without the counter: %+v", got)
+	}
+}

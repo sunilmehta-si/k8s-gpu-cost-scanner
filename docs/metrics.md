@@ -218,6 +218,16 @@ Needs `vllm:request_success_total`:
 sum without (finished_reason) (increase(vllm:request_success_total[$WINDOW]))
 ```
 
+### `vllm_finished` (range, requests)
+
+Requests vLLM finished in each step. A gauge sampled once a step can miss a request that came and went between two samples; this counter cannot, so a step counts as idle only when both say so.
+
+Needs `vllm:request_success_total`:
+
+```promql
+sum without (finished_reason) (increase(vllm:request_success_total[$STEP]))
+```
+
 ## sglang
 
 What each SGLang server did. Needed for model costs and the serving rules.
@@ -280,6 +290,16 @@ Needs `sglang:num_requests_total`:
 
 ```promql
 sum without (is_streaming) (increase(sglang:num_requests_total[$WINDOW]))
+```
+
+### `sglang_finished` (range, requests)
+
+Requests SGLang finished in each step.
+
+Needs `sglang:num_requests_total`:
+
+```promql
+sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))
 ```
 
 ## opencost

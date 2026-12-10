@@ -179,6 +179,12 @@ var Catalog = []Signal{
 		Variants: []Variant{{Needs: []string{"vllm:request_success_total"}, Query: `sum without (finished_reason) (increase(vllm:request_success_total[$WINDOW]))`}},
 	},
 	{
+		Name: "vllm_finished", Kind: Range, Source: VLLM, Unit: "requests",
+		Doc: "Requests vLLM finished in each step. A gauge sampled once a step can miss a request that came and " +
+			"went between two samples; this counter cannot, so a step counts as idle only when both say so.",
+		Variants: []Variant{{Needs: []string{"vllm:request_success_total"}, Query: `sum without (finished_reason) (increase(vllm:request_success_total[$STEP]))`}},
+	},
+	{
 		Name: "sglang_running", Kind: Range, Source: SGLang, Unit: "requests",
 		Doc:      "Requests SGLang is running.",
 		Variants: []Variant{{Needs: []string{"sglang:num_running_reqs"}, Query: `sglang:num_running_reqs`}},
@@ -207,6 +213,11 @@ var Catalog = []Signal{
 		Name: "sglang_requests", Kind: Instant, Source: SGLang, Unit: "requests",
 		Doc:      "Requests SGLang finished in the window.",
 		Variants: []Variant{{Needs: []string{"sglang:num_requests_total"}, Query: `sum without (is_streaming) (increase(sglang:num_requests_total[$WINDOW]))`}},
+	},
+	{
+		Name: "sglang_finished", Kind: Range, Source: SGLang, Unit: "requests",
+		Doc:      "Requests SGLang finished in each step.",
+		Variants: []Variant{{Needs: []string{"sglang:num_requests_total"}, Query: `sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",

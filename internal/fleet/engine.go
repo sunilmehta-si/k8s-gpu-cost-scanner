@@ -21,7 +21,15 @@ type Load struct {
 	HasKV bool
 	// Asleep is true when the engine reported being in sleep mode at that step.
 	Asleep bool
+	// Finished is the requests the engine finished in the step that ends here; HasFinished is false when its
+	// request counter was not collected step by step, as in snapshots recorded before 0.2.0.
+	Finished    float64
+	HasFinished bool
 }
+
+// Idle reports whether the engine did nothing at this step: no request running, and none finished since the
+// step before, when that is known.
+func (l Load) Idle() bool { return l.Running == 0 && (!l.HasFinished || l.Finished == 0) }
 
 // Engine is what a pod's inference server reported about its own work.
 type Engine struct {
@@ -120,13 +128,13 @@ func combine(kind string, series []prom.Series, sum bool) map[int64]float64 {
 
 type engineSignals struct {
 	kind                                           string
-	running, waiting, kv, awake                    string
+	running, waiting, kv, awake, finished          string
 	generationTokens, promptTokens, requestsFinish string
 }
 
 var engineSet = []engineSignals{
-	{VLLM, "vllm_running", "vllm_waiting", "vllm_kv_usage", "vllm_awake", "vllm_generation_tokens", "vllm_prompt_tokens", "vllm_requests"},
-	{SGLang, "sglang_running", "sglang_waiting", "sglang_kv_usage", "", "sglang_generation_tokens", "sglang_prompt_tokens", "sglang_requests"},
+	{VLLM, "vllm_running", "vllm_waiting", "vllm_kv_usage", "vllm_awake", "vllm_finished", "vllm_generation_tokens", "vllm_prompt_tokens", "vllm_requests"},
+	{SGLang, "sglang_running", "sglang_waiting", "sglang_kv_usage", "", "sglang_finished", "sglang_generation_tokens", "sglang_prompt_tokens", "sglang_requests"},
 }
 
 // attachEngines joins vLLM and SGLang metrics to the pods that serve them.
@@ -141,7 +149,7 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 			return out
 		}
-		running, waiting, kv := byPod(set.running), byPod(set.waiting), byPod(set.kv)
+		running, waiting, kv, finished := byPod(set.running), byPod(set.waiting), byPod(set.kv), byPod(set.finished)
 		var awake map[PodKey][]prom.Series
 		if set.awake != "" {
 			awake = byPod(set.awake)
@@ -173,6 +181,7 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			run := combine(set.kind, rs, true)
 			wait := combine(set.kind, waiting[key], true)
 			use := combine(set.kind, kv[key], false)
+			done := combine(set.kind, finished[key], true)
 			var runV, waitV, kvV []float64
 			for t := range pod.held {
 				l := Load{}
@@ -186,6 +195,9 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 				if v, ok := use[t]; ok {
 					l.KV, l.HasKV = v, true
 					kvV = append(kvV, v)
+				}
+				if v, ok := done[t]; ok {
+					l.Finished, l.HasFinished = v, true
 				}
 				if _, ok := run[t]; ok {
 					e.Steps[t] = l
