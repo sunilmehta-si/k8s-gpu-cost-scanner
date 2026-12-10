@@ -75,6 +75,16 @@ var Catalog = []Signal{
 		}},
 	},
 	{
+		Name: "pod_gpu_unschedulable", Kind: Range, Source: KubeStateMetrics, Unit: "GPUs or MIG slices",
+		Doc: "GPUs (or MIG slices) requested by pods the scheduler could place on no node. kube-state-metrics " +
+			"exports kube_pod_status_unschedulable only while some pod is unschedulable, so the signal is skipped " +
+			"on a cluster where none was.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_container_resource_requests", "kube_pod_status_unschedulable"},
+			Query: `sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{` + gpuResources + `})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)`,
+		}},
+	},
+	{
 		Name: "node_gpu_allocatable", Kind: Range, Source: KubeStateMetrics, Unit: "GPUs or MIG slices",
 		Doc: "GPUs (or MIG slices) each node offers to pods.",
 		Variants: []Variant{{

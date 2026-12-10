@@ -18,6 +18,16 @@ Needs `kube_pod_container_resource_requests`, `kube_pod_status_phase`:
 sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
 ```
 
+### `pod_gpu_unschedulable` (range, GPUs or MIG slices)
+
+GPUs (or MIG slices) requested by pods the scheduler could place on no node. kube-state-metrics exports kube_pod_status_unschedulable only while some pod is unschedulable, so the signal is skipped on a cluster where none was.
+
+Needs `kube_pod_container_resource_requests`, `kube_pod_status_unschedulable`:
+
+```promql
+sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
+```
+
 ### `node_gpu_allocatable` (range, GPUs or MIG slices)
 
 GPUs (or MIG slices) each node offers to pods.

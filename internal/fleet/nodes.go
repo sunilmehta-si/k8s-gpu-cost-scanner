@@ -14,7 +14,7 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 	node := func(name string) *Node {
 		n := f.Nodes[name]
 		if n == nil {
-			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}}
+			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}}
 			f.Nodes[name] = n
 		}
 		return n

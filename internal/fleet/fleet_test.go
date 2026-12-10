@@ -105,3 +105,44 @@ func TestWorkloadsFollowReplicaSets(t *testing.T) {
 		}
 	}
 }
+
+func TestUnscheduledPodsAndFreeGPUs(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["node_gpu_allocatable"] = []prom.Series{
+		{Labels: prom.Labels{"node": "a", "resource": "nvidia_com_gpu"}, Points: points(ts, 4, 4, 4, 4, 4)},
+		{Labels: prom.Labels{"node": "b", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, nan, nan)},
+		// MIG slices are not whole GPUs: they are left out of the free count.
+		{Labels: prom.Labels{"node": "a", "resource": "nvidia_com_mig_1g_10gb"}, Points: points(ts, 7, 7, 7, 7, 7)},
+	}
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "big", "node": "a", "resource": "nvidia_com_gpu"}, Points: points(ts, 3, 3, nan, nan, 4)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "slice", "node": "a", "resource": "nvidia_com_mig_1g_10gb"}, Points: points(ts, 1, 1, 1, 1, 1)},
+	}
+	s.Range["pod_gpu_unschedulable"] = []prom.Series{
+		// Two containers of one pod arrive as one series per resource; a second scrape job adds nothing new here.
+		{Labels: prom.Labels{"namespace": "ml", "pod": "train-0", "resource": "nvidia_com_gpu"}, Points: points(ts, nan, 4, 4, 4, nan)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "wants-slice", "resource": "nvidia_com_mig_1g_10gb"}, Points: points(ts, 1, 1, 1, 1, 1)},
+	}
+	s.Instant["pod_owner"] = []prom.Sample{{Labels: prom.Labels{"namespace": "ml", "pod": "train-0", "owner_kind": "Job", "owner_name": "train"}}}
+	f := Build(s)
+
+	if len(f.Unscheduled) != 1 {
+		t.Fatalf("unscheduled = %+v", f.Unscheduled)
+	}
+	u := f.Unscheduled[0]
+	if u.Key != (PodKey{"ml", "train-0"}) || u.GPUs != 4 || u.Hours != 0.75 || u.Workload.String() != "ml/Job/train" || len(u.Steps) != 3 {
+		t.Errorf("unscheduled pod = %+v", u)
+	}
+	for i, want := range []map[string]float64{{"a": 1, "b": 2}, {"a": 1, "b": 2}, {"a": 4, "b": 2}, {"a": 4}, {"a": 0}} {
+		got := f.FreeGPUs(ts[i])
+		if len(got) != len(want) {
+			t.Errorf("step %d: free = %v, want %v", i, got, want)
+			continue
+		}
+		for node, n := range want {
+			if got[node] != n {
+				t.Errorf("step %d: free = %v, want %v", i, got, want)
+			}
+		}
+	}
+}

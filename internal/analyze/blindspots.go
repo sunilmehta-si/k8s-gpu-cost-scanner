@@ -95,9 +95,10 @@ func (a *analysis) blindSpots() []BlindSpot {
 }
 
 // optionalSignal reports whether a skipped-signal note is about a source many clusters do not run, which is not
-// worth a blind spot of its own: an inference server other than vLLM, OpenCost, sleep mode or power.
+// worth a blind spot of its own: an inference server other than vLLM, OpenCost, sleep mode or power; or about
+// unschedulable pods, whose metric exists only while there is one.
 func optionalSignal(note string) bool {
-	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels"} {
+	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable"} {
 		if strings.HasPrefix(note, p) {
 			return true
 		}

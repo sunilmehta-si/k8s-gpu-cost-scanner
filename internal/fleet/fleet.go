@@ -55,6 +55,8 @@ type Pod struct {
 	Engine *Engine `json:"engine,omitempty"`
 	// held marks the steps (by Unix milliseconds) the pod held GPUs, to line other series up against.
 	held map[int64]float64
+	// whole is the whole GPUs (nvidia.com/gpu) the pod requested at each step.
+	whole map[int64]float64
 }
 
 // GPUs is the most whole GPUs the pod requested; MIG slices are not counted here.
@@ -85,6 +87,20 @@ type Node struct {
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
 	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
 	SlotShare float64 `json:"slot_share"`
+	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
+	whole map[int64]float64
+}
+
+// Unscheduled is a pod that asked for whole GPUs and that the scheduler could place on no node for some of the
+// window.
+type Unscheduled struct {
+	Key      PodKey   `json:"key"`
+	Workload Workload `json:"workload"`
+	// GPUs is the most whole GPUs the pod asked for; Hours how long it was unschedulable.
+	GPUs  float64 `json:"gpus"`
+	Hours float64 `json:"hours"`
+	// Steps is the GPUs it asked for at each step it was unschedulable, keyed by Unix milliseconds.
+	Steps map[int64]float64 `json:"-"`
 }
 
 // Fleet is everything the snapshot says about the cluster's GPUs.
@@ -92,6 +108,8 @@ type Fleet struct {
 	Window snapshot.Window
 	Pods   map[PodKey]*Pod
 	Nodes  map[string]*Node
+	// Unscheduled are the pods that asked for whole GPUs and were unschedulable, in name order.
+	Unscheduled []*Unscheduled
 	// GPUs are the GPUs and MIG instances the DCGM exporter reported.
 	GPUs []*GPU
 	// Notes say what the fleet could not be built from, for the report's blind spots.
@@ -110,7 +128,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		p := f.Pods[key]
 		if p == nil {
-			p = &Pod{Key: key, held: map[int64]float64{}}
+			p = &Pod{Key: key, held: map[int64]float64{}, whole: map[int64]float64{}}
 			f.Pods[key] = p
 		}
 		if n := series.Labels["node"]; n != "" {
@@ -133,6 +151,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 				p.RunningHours += stepHours
 			}
 			p.held[pt.T] += pt.V
+			if res == wholeGPU {
+				p.whole[pt.T] += pt.V
+			}
 			ts := time.UnixMilli(pt.T).UTC()
 			if p.FirstSeen.IsZero() || ts.Before(p.FirstSeen) {
 				p.FirstSeen = ts
@@ -163,7 +184,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		n := f.Nodes[name]
 		if n == nil {
-			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}}
+			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}}
 			f.Nodes[name] = n
 		}
 		res := series.Labels["resource"]
@@ -171,12 +192,46 @@ func Build(s *snapshot.Snapshot) *Fleet {
 			if pt.V <= 0 || isNaN(pt.V) {
 				continue
 			}
+			if res == wholeGPU {
+				n.whole[pt.T] = pt.V
+			}
 			n.OfferedHours[res] += pt.V * stepHours
 			if pt.V > n.Offered[res] {
 				n.Offered[res] = pt.V
 			}
 		}
 	}
+
+	waiting := map[PodKey]*Unscheduled{}
+	for _, series := range s.Range["pod_gpu_unschedulable"] {
+		key := PodKey{series.Labels["namespace"], series.Labels["pod"]}
+		if key.Namespace == "" || key.Name == "" || series.Labels["resource"] != wholeGPU {
+			continue
+		}
+		u := waiting[key]
+		if u == nil {
+			u = &Unscheduled{Key: key, Steps: map[int64]float64{}}
+			waiting[key] = u
+		}
+		for _, pt := range series.Points {
+			if pt.V <= 0 || isNaN(pt.V) {
+				continue
+			}
+			if _, seen := u.Steps[pt.T]; !seen {
+				u.Hours += stepHours
+			}
+			u.Steps[pt.T] += pt.V
+			if u.Steps[pt.T] > u.GPUs {
+				u.GPUs = u.Steps[pt.T]
+			}
+		}
+	}
+	for _, u := range waiting {
+		if u.Hours > 0 {
+			f.Unscheduled = append(f.Unscheduled, u)
+		}
+	}
+	sort.Slice(f.Unscheduled, func(i, j int) bool { return f.Unscheduled[i].Key.String() < f.Unscheduled[j].Key.String() })
 
 	f.resolveWorkloads(s)
 	f.attachDCGM(s)
@@ -195,19 +250,53 @@ func (f *Fleet) resolveWorkloads(s *snapshot.Snapshot) {
 	for _, smp := range s.Instant["pod_owner"] {
 		podOwner[PodKey{smp.Labels["namespace"], smp.Labels["pod"]}] = smp.Labels
 	}
-	for key, p := range f.Pods {
-		p.Workload = Workload{Namespace: key.Namespace, Kind: "Pod", Name: key.Name}
+	resolve := func(key PodKey) Workload {
+		w := Workload{Namespace: key.Namespace, Kind: "Pod", Name: key.Name}
 		o, ok := podOwner[key]
 		if !ok || o["owner_kind"] == "" || o["owner_kind"] == "<none>" {
-			continue
+			return w
 		}
-		p.Workload.Kind, p.Workload.Name = o["owner_kind"], o["owner_name"]
+		w.Kind, w.Name = o["owner_kind"], o["owner_name"]
 		if o["owner_kind"] == "ReplicaSet" {
 			if up, ok := rsOwner[PodKey{key.Namespace, o["owner_name"]}]; ok && up["owner_kind"] != "" && up["owner_kind"] != "<none>" {
-				p.Workload.Kind, p.Workload.Name = up["owner_kind"], up["owner_name"]
+				w.Kind, w.Name = up["owner_kind"], up["owner_name"]
+			}
+		}
+		return w
+	}
+	for key, p := range f.Pods {
+		p.Workload = resolve(key)
+	}
+	for _, u := range f.Unscheduled {
+		u.Workload = resolve(u.Key)
+	}
+}
+
+// wholeGPU is the resource name of a whole GPU, as kube-state-metrics spells it.
+const wholeGPU = "nvidia_com_gpu"
+
+// FreeGPUs returns, for each node that offered whole GPUs at time t (Unix milliseconds), how many of them no
+// running pod had requested. MIG slices are not counted.
+func (f *Fleet) FreeGPUs(t int64) map[string]float64 {
+	free := map[string]float64{}
+	for name, n := range f.Nodes {
+		if v, ok := n.whole[t]; ok {
+			free[name] = v
+		}
+	}
+	for _, p := range f.Pods {
+		if v := p.whole[t]; v > 0 {
+			if _, ok := free[p.Node]; ok {
+				free[p.Node] -= v
 			}
 		}
 	}
+	for name, v := range free {
+		if v < 0 {
+			free[name] = 0
+		}
+	}
+	return free
 }
 
 // SortedPods returns the pods in a stable order.
