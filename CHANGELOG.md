@@ -37,6 +37,9 @@
 ### Fixed
 - A pod's power draw, shown in the idle findings, counted a GPU's draw under another pod, or under none, when the
   GPU changed hands in the window.
+- A fleet that serves models with a server other than vLLM was shown a collection gap for each vLLM signal it
+  does not have. A model server's missing signals are now a blind spot only for a server the fleet runs, and a
+  fleet with no model server at all is told so once.
 - Metrics that stopped before the window's end were not collected. gpucost asks the server which of its metrics
   exist in the window through the label API, and sent that request as a POST, which Prometheus answers with 405
   Method Not Allowed. Every scan then fell back to asking what exists at the window's end, so a model server

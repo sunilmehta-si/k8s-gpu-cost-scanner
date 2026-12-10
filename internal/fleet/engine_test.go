@@ -153,8 +153,8 @@ func TestEngineSpecsNameRealSignals(t *testing.T) {
 			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
 		}
 	}
-	if got := engineNames(); got != "vLLM, SGLang, TGI, llama.cpp, TEI or Triton" {
-		t.Errorf("engineNames() = %q", got)
+	if got := EngineNames(); got != "vLLM, SGLang, TGI, llama.cpp, TEI or Triton" {
+		t.Errorf("EngineNames() = %q", got)
 	}
 }
 

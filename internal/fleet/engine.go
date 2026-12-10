@@ -205,8 +205,8 @@ func EngineName(kind string) string {
 	return kind
 }
 
-// engineNames lists the servers by name, as in "vLLM or SGLang".
-func engineNames() string {
+// EngineNames lists the servers by name, as in "vLLM or SGLang".
+func EngineNames() string {
 	out := ""
 	for i, e := range Engines {
 		switch {
@@ -366,7 +366,7 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 	}
 	if serving == 0 && len(f.Pods) > 0 && found > 0 {
 		f.note("%s metrics were found, but none carry the namespace and pod of a GPU pod: scrape the "+
-			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod", engineNames())
+			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod", EngineNames())
 	}
 }
 

@@ -81,12 +81,34 @@ func (a *analysis) blindSpots() []BlindSpot {
 			GPUHours: assumedMIG, Share: share(assumedMIG),
 		})
 	}
+	// A model server's signals are a gap only for a server the fleet runs. With none found at all, that is one
+	// blind spot, not one for every signal of every server.
+	running := map[string]bool{}
+	for _, p := range a.f.Pods {
+		if p.Engine != nil {
+			running[p.Engine.Kind] = true
+		}
+	}
 	notes := append(append([]string{}, a.f.Notes...), a.s.Notes...)
+	serverless := false
 	for _, n := range notes {
-		if strings.Contains(n, "skipped") && optionalSignal(n) {
-			continue
+		if strings.Contains(n, "skipped") {
+			if optionalSignal(n) {
+				continue
+			}
+			if kind := serverOf(n); kind != "" && !running[kind] {
+				serverless = serverless || len(running) == 0
+				continue
+			}
 		}
 		out = append(out, BlindSpot{Code: "B005", Title: "Collection gap", Detail: n})
+	}
+	if serverless {
+		out = append(out, BlindSpot{
+			Code: "B005", Title: "Collection gap",
+			Detail: "no model server metrics: Prometheus has none from " + fleet.EngineNames() + ", so the serving " +
+				"rules had nothing to read and no model is priced; fine for a fleet that serves no models",
+		})
 	}
 	if out == nil {
 		out = []BlindSpot{}
@@ -95,20 +117,25 @@ func (a *analysis) blindSpots() []BlindSpot {
 }
 
 // optionalSignal reports whether a skipped-signal note is about a source many clusters do not run, which is not
-// worth a blind spot of its own: an inference server other than vLLM, OpenCost, sleep mode or power; or about
-// unschedulable pods, whose metric exists only while there is one.
+// worth a blind spot of its own: OpenCost, sleep mode or power; or about unschedulable pods, whose metric exists
+// only while there is one.
 func optionalSignal(note string) bool {
 	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable"} {
 		if strings.HasPrefix(note, p) {
 			return true
 		}
 	}
+	return false
+}
+
+// serverOf names the model server a signal's note is about, or "" for a signal of no model server.
+func serverOf(note string) string {
 	for _, e := range fleet.Engines {
-		if e.Kind != fleet.VLLM && strings.HasPrefix(note, e.Kind+"_") {
-			return true
+		if strings.HasPrefix(note, e.Kind+"_") {
+			return e.Kind
 		}
 	}
-	return false
+	return ""
 }
 
 func keys(m map[string]bool) []string {

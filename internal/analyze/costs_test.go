@@ -67,9 +67,34 @@ func TestBlindSpots(t *testing.T) {
 	if _, ok := codes["B003"]; !ok {
 		t.Error("unknown product not reported")
 	}
+	// No model server at all is said once, not for each signal of each server.
 	joined := strings.Join(gaps, "\n")
-	if !strings.Contains(joined, "vllm_running") || strings.Contains(joined, "sglang_running") || !strings.Contains(joined, "GPU activity") {
+	if strings.Contains(joined, "vllm_running") || strings.Contains(joined, "sglang_running") ||
+		strings.Count(joined, "no model server metrics") != 1 || !strings.Contains(joined, "GPU activity") {
 		t.Errorf("collection gaps = %s", joined)
+	}
+}
+
+// A fleet that serves with one model server is not told about the others it does not run, vLLM included; a
+// signal missing from the server it does run is still a gap.
+func TestBlindSpotsNameOnlyTheServersInUse(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.activity("search", "embed-0", "GPU-a", constant(0.5))
+	w.tei("search", "embed-0", constant(30), 330, 4e6)
+	w.s.Note("vllm_running: skipped, the server has none of vllm:num_requests_running")
+	w.s.Note("vllm_kv_usage: skipped, the server has none of vllm:kv_cache_usage_perc")
+	w.s.Note("triton_requests: skipped, the server has none of nv_inference_request_success")
+	w.s.Note("tei_prompt_tokens: skipped, the server has none of te_request_input_length_sum")
+	var gaps []string
+	for _, b := range w.run().BlindSpots {
+		if b.Code == "B005" {
+			gaps = append(gaps, b.Detail)
+		}
+	}
+	if len(gaps) != 1 || !strings.HasPrefix(gaps[0], "tei_prompt_tokens") {
+		t.Errorf("collection gaps = %q", gaps)
 	}
 }
 
