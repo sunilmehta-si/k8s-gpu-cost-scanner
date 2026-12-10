@@ -116,7 +116,9 @@ model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_co
 default. A node with no price is reported in GPU-hours and named as a blind spot. See [pricing](pricing.md).
 
 **Cost per million tokens** is a model's cost over the window divided by the output tokens it generated, times a
-million: what a million tokens cost at the utilization actually seen, idle time included.
+million: what a million tokens cost at the utilization actually seen, idle time included. A model that read tokens
+and generated none (embeddings, a reranker, a classifier) is priced per million input tokens instead, and the report
+says so; a model with output is never priced per input token, since its cost is not split between the two.
 
 ## Blind spots
 

@@ -18,6 +18,9 @@
 - Hugging Face Text Embeddings Inference as a serving engine, for embeddings, rerankers and classifiers on GPUs.
   It has no gauge of requests running, so its load is the requests it answered in each step; GPU002, GPU006 and
   GPU008 read that, and GPU007 judges it on GPU activity alone.
+- Cost per million input tokens for a model that reads tokens and generates none: embeddings, rerankers and
+  classifiers. The models table marks the figure `input`, and the JSON report has
+  `cost_per_million_input_tokens` and `gpu_hours_per_million_input_tokens`.
 
 ## [0.1.0] - 2026-11-12
 

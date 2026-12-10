@@ -109,7 +109,7 @@
 | Model | Workload | Replicas | GPU-hours | Cost | Activity | Busy | Output tokens | Per 1M tokens |
 |---|---|---|---|---|---|---|---|---|
 | `meta-llama/Llama-3.3-70B-Instruct` | ml/Deployment/llama-70b | 3.0 (max 3) | 289.0 | $1,156.00 | 47.4% | 100.0% | 36.3M | $31.87 |
-| `(unnamed)` | search/Deployment/embedder | 1.0 (max 1) | 24.1 | $16.86 | 12.0% | 100.0% | 0 | no output |
+| `(unnamed)` | search/Deployment/embedder | 1.0 (max 1) | 24.1 | $16.86 | 12.0% | 100.0% | 15.6M input | $1.08 input |
 | `microsoft/phi-4` | support/Deployment/helpdesk-phi4 | 1.0 (max 1) | 24.1 | $16.86 | 22.8% | 41.5% | 2.2M | $7.80 |
 | `mistralai/Mistral-7B-Instruct-v0.3` | ml/Deployment/legacy-mistral | 1.0 (max 1) | 24.1 | $16.86 | 0.0% | 0.0% | 0 | no output |
 | `rl/policy-8b` | rl/Deployment/policy-server | 1.0 (max 1) | 24.1 | $16.86 | 15.1% | 30.1% | 1.9M | $8.67 |

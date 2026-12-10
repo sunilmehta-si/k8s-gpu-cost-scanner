@@ -30,6 +30,11 @@ type ModelCost struct {
 	// generated none or had no price. GPUHoursPerMillionTokens is the same in GPU-hours.
 	CostPerMillionTokens     float64 `json:"cost_per_million_tokens"`
 	GPUHoursPerMillionTokens float64 `json:"gpu_hours_per_million_tokens"`
+	// CostPerMillionInputTokens and GPUHoursPerMillionInputTokens are the same per million input tokens, for a
+	// model that read tokens and generated none: embeddings, rerankers and classifiers. They stay zero for a
+	// model with output, whose cost is not split between its input and its output.
+	CostPerMillionInputTokens     float64 `json:"cost_per_million_input_tokens"`
+	GPUHoursPerMillionInputTokens float64 `json:"gpu_hours_per_million_input_tokens"`
 	// WasteGPUHours are this model's GPU-hours the findings counted as waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 }
@@ -133,10 +138,16 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 		if m.gpuHours > 0 {
 			mc.BusyShare = m.busyHours / m.gpuHours
 		}
-		if mc.GenerationTokens > 0 {
+		switch {
+		case mc.GenerationTokens > 0:
 			mc.GPUHoursPerMillionTokens = m.gpuHours / mc.GenerationTokens * 1e6
 			if m.priced {
 				mc.CostPerMillionTokens = m.cost / mc.GenerationTokens * 1e6
+			}
+		case mc.PromptTokens > 0:
+			mc.GPUHoursPerMillionInputTokens = m.gpuHours / mc.PromptTokens * 1e6
+			if m.priced {
+				mc.CostPerMillionInputTokens = m.cost / mc.PromptTokens * 1e6
 			}
 		}
 		outM = append(outM, mc)

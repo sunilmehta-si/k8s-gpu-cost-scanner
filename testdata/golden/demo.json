@@ -61,6 +61,8 @@
       "requests": 103640.96664350243,
       "cost_per_million_tokens": 31.86825875735114,
       "gpu_hours_per_million_tokens": 7.967064689337785,
+      "cost_per_million_input_tokens": 0,
+      "gpu_hours_per_million_input_tokens": 0,
       "waste_gpu_hours": 96.33333333333304
     },
     {
@@ -81,6 +83,8 @@
       "requests": 86400,
       "cost_per_million_tokens": 0,
       "gpu_hours_per_million_tokens": 0,
+      "cost_per_million_input_tokens": 1.083997770919064,
+      "gpu_hours_per_million_input_tokens": 1.5485682441700914,
       "waste_gpu_hours": 0
     },
     {
@@ -101,6 +105,8 @@
       "requests": 7200,
       "cost_per_million_tokens": 7.804783950617259,
       "gpu_hours_per_million_tokens": 11.149691358024658,
+      "cost_per_million_input_tokens": 0,
+      "gpu_hours_per_million_input_tokens": 0,
       "waste_gpu_hours": 13
     },
     {
@@ -121,6 +127,8 @@
       "requests": 0,
       "cost_per_million_tokens": 0,
       "gpu_hours_per_million_tokens": 0,
+      "cost_per_million_input_tokens": 0,
+      "gpu_hours_per_million_input_tokens": 0,
       "waste_gpu_hours": 24.08333333333326
     },
     {
@@ -141,6 +149,8 @@
       "requests": 3888,
       "cost_per_million_tokens": 8.67198216735251,
       "gpu_hours_per_million_tokens": 12.38854595336073,
+      "cost_per_million_input_tokens": 0,
+      "gpu_hours_per_million_input_tokens": 0,
       "waste_gpu_hours": 16.833333333333282
     },
     {
@@ -161,6 +171,8 @@
       "requests": 1074.7463516330783,
       "cost_per_million_tokens": 71.29941661337124,
       "gpu_hours_per_million_tokens": 101.85630944767321,
+      "cost_per_million_input_tokens": 0,
+      "gpu_hours_per_million_input_tokens": 0,
       "waste_gpu_hours": 0
     }
   ],

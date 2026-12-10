@@ -7,6 +7,7 @@ import (
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/price"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 )
 
 func TestModelCosts(t *testing.T) {
@@ -69,5 +70,29 @@ func TestBlindSpots(t *testing.T) {
 	joined := strings.Join(gaps, "\n")
 	if !strings.Contains(joined, "vllm_running") || strings.Contains(joined, "sglang_running") || !strings.Contains(joined, "GPU activity") {
 		t.Errorf("collection gaps = %s", joined)
+	}
+}
+
+// A model that reads tokens and generates none is priced per million input tokens; one with output is not, since
+// its cost is not split between the two.
+func TestInputOnlyModelIsPricedPerInputToken(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.tei("search", "embed-0", constant(30), 330, 4e6)
+	w.pod("ml", "chat-0", "n1", "chat", 1, always)
+	w.vllm("ml", "chat-0", "m", constant(2), nil, 2e6, 500)
+	w.s.Instant["vllm_prompt_tokens"] = append(w.s.Instant["vllm_prompt_tokens"], prom.Sample{Labels: prom.Labels{"namespace": "ml", "pod": "chat-0"}, Value: 8e6})
+	r := w.run()
+	byWorkload := map[string]ModelCost{}
+	for _, m := range r.Models {
+		byWorkload[m.Workload] = m
+	}
+	// 11 GPU-hours at 2 an hour over 4M input tokens.
+	if m := byWorkload["Deployment/embed"]; m.Engine != "tei" || !near(m.CostPerMillionInputTokens, 5.5) || !near(m.GPUHoursPerMillionInputTokens, 2.75) || m.CostPerMillionTokens != 0 {
+		t.Errorf("embeddings model = %+v", m)
+	}
+	if m := byWorkload["Deployment/chat"]; !near(m.CostPerMillionTokens, 11) || m.CostPerMillionInputTokens != 0 || m.PromptTokens != 8e6 {
+		t.Errorf("chat model = %+v", m)
 	}
 }

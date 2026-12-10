@@ -102,7 +102,7 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			fmt.Fprintf(tw, "  %s\t%s/%s\t%.1f (max %d)\t%s\t%s\t%s\t%s\t%s\t%s\n",
 				truncate(m.Model, 40), m.Namespace, truncate(m.Workload, 36), m.Replicas, m.MaxReplicas, hours(m.GPUHours),
 				costCell(m.Cost, m.Priced, r.Currency), activityCell(m.Activity, m.Measured), pct(m.BusyShare),
-				count(m.GenerationTokens), perMillion(m, r.Currency))
+				tokensCell(m), perMillion(m, r.Currency))
 		}
 		tw.Flush()
 	}
@@ -211,8 +211,20 @@ func activityCell(v float64, measured bool) string {
 	return pct(v)
 }
 
+// tokensCell is the model's output tokens, or its input tokens for a model that generates none.
+func tokensCell(m analyze.ModelCost) string {
+	if m.GenerationTokens <= 0 && m.PromptTokens > 0 {
+		return count(m.PromptTokens) + " input"
+	}
+	return count(m.GenerationTokens)
+}
+
 func perMillion(m analyze.ModelCost, currency string) string {
 	switch {
+	case m.GenerationTokens <= 0 && m.CostPerMillionInputTokens > 0:
+		return money(m.CostPerMillionInputTokens, currency) + " input"
+	case m.GenerationTokens <= 0 && m.GPUHoursPerMillionInputTokens > 0:
+		return grouped(m.GPUHoursPerMillionInputTokens, 2) + " GPU-h input"
 	case m.GenerationTokens <= 0:
 		return "no output"
 	case m.CostPerMillionTokens > 0:
