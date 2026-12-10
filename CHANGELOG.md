@@ -30,6 +30,14 @@
   classifiers. The models table marks the figure `input`, and the JSON report has
   `cost_per_million_input_tokens` and `gpu_hours_per_million_input_tokens`.
 
+### Fixed
+- Metrics that stopped before the window's end were not collected. gpucost asks the server which of its metrics
+  exist in the window through the label API, and sent that request as a POST, which Prometheus answers with 405
+  Method Not Allowed. Every scan then fell back to asking what exists at the window's end, so a model server
+  removed, or a pod deleted, before the scan ended was left out of the report. The label API is now read with
+  GET, and a scan that still has to fall back (a server that does not filter label values by matcher) says so as
+  a blind spot.
+
 ## [0.1.0] - 2026-11-12
 
 The first release: find the GPUs a Kubernetes inference cluster pays for and does not use, and what each model

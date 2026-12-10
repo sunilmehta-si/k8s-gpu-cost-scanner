@@ -34,20 +34,24 @@ type Options struct {
 	Progress func(signal string, err error)
 }
 
-// Discover returns the metric names from the catalogue that the server had at any time in the window.
-func Discover(ctx context.Context, q Querier, w snapshot.Window) ([]string, error) {
+// Discover returns the metric names from the catalogue that the server had at any time in the window. The
+// second result is a note, empty unless the server could not be asked that and was asked what it has at the
+// window's end instead.
+func Discover(ctx context.Context, q Querier, w snapshot.Window) ([]string, string, error) {
 	wanted := signals.Metrics()
 	matcher := fmt.Sprintf(`{__name__=~"%s"}`, strings.Join(wanted, "|"))
 	names, _, err := q.LabelValues(ctx, "__name__", []string{matcher}, w.Start, w.End)
 	if err == nil {
-		return names, nil
+		return names, "", nil
 	}
 	// Some Prometheus-compatible servers do not filter label values by match[]. Fall back to asking at the end
 	// of the window, which misses a metric that stopped before it.
 	samples, _, qerr := q.Query(ctx, fmt.Sprintf(`group by (__name__) (%s)`, matcher), w.End)
 	if qerr != nil {
-		return nil, fmt.Errorf("discover metrics: %w (label values: %v)", qerr, err)
+		return nil, "", fmt.Errorf("discover metrics: %w (label values: %v)", qerr, err)
 	}
+	note := fmt.Sprintf("metric discovery: the server did not list its metric names for the window (%v), so it was "+
+		"asked which it has at the window's end; a metric that stopped before then was not collected", err)
 	var out []string
 	for _, s := range samples {
 		if n := s.Labels["__name__"]; n != "" {
@@ -55,19 +59,22 @@ func Discover(ctx context.Context, q Querier, w snapshot.Window) ([]string, erro
 		}
 	}
 	sort.Strings(out)
-	return out, nil
+	return out, note, nil
 }
 
 // Collect discovers which metrics exist, picks each signal's variant and runs the queries. A signal whose metrics
 // are missing, or whose query fails, is recorded as a note and the rest are still collected; only failing to
 // reach the server at all is an error.
 func Collect(ctx context.Context, q Querier, w snapshot.Window, opts Options) (*snapshot.Snapshot, error) {
-	present, err := Discover(ctx, q, w)
+	present, note, err := Discover(ctx, q, w)
 	if err != nil {
 		return nil, err
 	}
 	snap := snapshot.New(opts.Tool, opts.Source, w)
 	snap.Present = present
+	if note != "" {
+		snap.Note("%s", note)
+	}
 	have := map[string]bool{}
 	for _, m := range present {
 		have[m] = true

@@ -268,15 +268,16 @@ func (c *Client) QueryRange(ctx context.Context, query string, start, end time.T
 
 func (c *Client) do(ctx context.Context, path string, form url.Values) (*apiData, []string, error) {
 	var d apiData
-	warnings, err := c.doRaw(ctx, path, form, &d)
+	warnings, err := c.doRaw(ctx, http.MethodPost, path, form, &d)
 	if err != nil {
 		return nil, warnings, err
 	}
 	return &d, warnings, nil
 }
 
-// doRaw posts the form and decodes the response's data field into out, retrying transient failures.
-func (c *Client) doRaw(ctx context.Context, path string, form url.Values, out any) ([]string, error) {
+// doRaw sends the form and decodes the response's data field into out, retrying transient failures. Queries are
+// posted; the label API is read with GET, the only method Prometheus takes for it.
+func (c *Client) doRaw(ctx context.Context, method, path string, form url.Values, out any) ([]string, error) {
 	var lastErr error
 	wait := c.backoff
 	for attempt := 0; attempt <= c.retries; attempt++ {
@@ -288,7 +289,7 @@ func (c *Client) doRaw(ctx context.Context, path string, form url.Values, out an
 			}
 			wait *= 2
 		}
-		warnings, err := c.once(ctx, path, form, out)
+		warnings, err := c.once(ctx, method, path, form, out)
 		if err == nil {
 			return warnings, nil
 		}
@@ -304,15 +305,30 @@ func (c *Client) doRaw(ctx context.Context, path string, form url.Values, out an
 	return nil, lastErr
 }
 
-func (c *Client) once(ctx context.Context, path string, form url.Values, out any) ([]string, error) {
+func (c *Client) once(ctx context.Context, method, path string, form url.Values, out any) ([]string, error) {
 	u := *c.base
 	u.Path = strings.TrimRight(u.Path, "/") + path
-	// POST keeps long queries out of URLs, request logs and proxies' length limits.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), strings.NewReader(form.Encode()))
+	var body io.Reader
+	if method == http.MethodGet {
+		// Any query the base URL carries is kept, and the form added to it.
+		q := u.Query()
+		for k, vs := range form {
+			for _, v := range vs {
+				q.Add(k, v)
+			}
+		}
+		u.RawQuery = q.Encode()
+	} else {
+		// POST keeps long queries out of URLs, request logs and proxies' length limits.
+		body = strings.NewReader(form.Encode())
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	}
 	req.Header.Set("Accept", "application/json")
 	if c.token != nil {
 		tok, err := c.token()
@@ -331,13 +347,13 @@ func (c *Client) once(ctx context.Context, path string, form url.Values, out any
 		return nil, fmt.Errorf("prometheus: %w", scrubURLError(err))
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 512<<20))
 	if err != nil {
 		return nil, fmt.Errorf("prometheus: read response: %w", err)
 	}
 	var r apiResponse
-	if err := json.Unmarshal(body, &r); err != nil {
-		msg := strings.TrimSpace(string(body))
+	if err := json.Unmarshal(raw, &r); err != nil {
+		msg := strings.TrimSpace(string(raw))
 		if len(msg) > 200 {
 			msg = msg[:200] + "…"
 		}
@@ -416,7 +432,9 @@ func (c *Client) LabelValues(ctx context.Context, label string, matchers []strin
 		form.Add("match[]", m)
 	}
 	var out []string
-	warnings, err := c.doRaw(ctx, "/api/v1/label/"+url.PathEscape(label)+"/values", form, &out)
+	// Prometheus serves label values to GET alone: a POST is answered 405, which sent every discovery to its
+	// fallback before 0.2.0.
+	warnings, err := c.doRaw(ctx, http.MethodGet, "/api/v1/label/"+url.PathEscape(label)+"/values", form, &out)
 	if err != nil {
 		return nil, warnings, err
 	}
