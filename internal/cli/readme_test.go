@@ -137,3 +137,28 @@ func TestVersionReferencesMatchChangelog(t *testing.T) {
 		}
 	}
 }
+
+// TestExampleWorkflowUsesFlagsThatExist checks every flag the example workflow passes to gpucost is one the
+// command has, and that its actions are pinned to a commit.
+func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
+	wf := read(t, "examples", "github-actions.yml")
+	for _, cmd := range []string{"scan", "diff"} {
+		_, _, help := run(cmd, "-h")
+		block := regexp.MustCompile(`(?s)gpucost `+cmd+` .*?\n\s*\n|gpucost `+cmd+` [^\n]*`).FindAllString(wf, -1)
+		if len(block) == 0 {
+			t.Errorf("the example workflow does not run gpucost %s", cmd)
+		}
+		for _, b := range block {
+			for _, f := range regexp.MustCompile(`(?:^|\s)-{1,2}([a-z][a-z-]*)`).FindAllStringSubmatch(b, -1) {
+				if !strings.Contains(help, "  -"+f[1]+" ") && !strings.Contains(help, "  -"+f[1]+"\n") {
+					t.Errorf("gpucost %s has no flag --%s, which the example workflow passes", cmd, f[1])
+				}
+			}
+		}
+	}
+	for _, m := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(wf, -1) {
+		if !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(m[1]) {
+			t.Errorf("the example workflow uses %s, not pinned to a commit", m[1])
+		}
+	}
+}
