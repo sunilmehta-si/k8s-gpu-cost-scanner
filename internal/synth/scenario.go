@@ -236,9 +236,46 @@ func Servers() Scenario {
 	}
 }
 
+// DemoLater is the demo fleet a week on, after its owners acted on three findings: the notebook is gone, the
+// model nobody called is removed, and the 70B model runs two replicas, not three. Nobody removed a node, so the
+// GPUs they freed now sit unrequested on gpu-h100-b and gpu-l4-a, and the fleet wastes what it did before. It is
+// what gpucost diff is shown on.
+func DemoLater() Scenario {
+	sc := Demo()
+	sc.Name = "demo-later"
+	sc.End = sc.End.Add(7 * 24 * time.Hour)
+	var kept []Workload
+	for _, wl := range sc.Workloads {
+		switch wl.Name {
+		case "notebook-ana", "legacy-mistral":
+			continue
+		case "llama-70b":
+			// The two replicas left take the third's requests: half as much again each.
+			wl.Replicas = wl.Replicas[:2]
+			running, kv := wl.Running, wl.KV
+			wl.Running = func(t time.Time, rng *rand.Rand) float64 { return 1.5 * running(t, rng) }
+			wl.KV = func(t time.Time, rng *rand.Rand) float64 { return 1.5 * kv(t, rng) }
+		}
+		kept = append(kept, wl)
+	}
+	sc.Workloads = kept
+	sc.Unschedulable = nil
+	sc.Expect = []Expectation{
+		{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
+		{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
+		// gpu-h100-b: 8 GPUs × 24 h offered, and only the fine-tune's 2 × 6 requested.
+		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6, 0.5},
+		// gpu-l4-a: the GPU the removed model held, all day.
+		{"GPU004", "node/gpu-l4-a", 24, 0.5},
+		{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
+		{"GPU007", "search/Deployment/embedder", 0, 0},
+	}
+	return sc
+}
+
 // Scenarios are the fleets the end-to-end test runs, by name.
 func Scenarios() map[string]Scenario {
-	return map[string]Scenario{"demo": Demo(), "servers": Servers()}
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers()}
 }
 
 // sparse is busy (value v) for 3 minutes of every 24 since midnight, otherwise 0: one sample in eight, whether
