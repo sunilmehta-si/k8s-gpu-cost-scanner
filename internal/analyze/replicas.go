@@ -3,9 +3,6 @@ package analyze
 import (
 	"fmt"
 	"math"
-	"sort"
-
-	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 )
 
 // overprovisioned flags serving workloads that ran more replicas than their busiest moment needed. At each step,
@@ -13,33 +10,9 @@ import (
 // peak need is the most needed at any step. Replicas beyond that peak, at any time, were never needed. A workload
 // that queued requests at any point is left alone: it may have needed every replica it had.
 func (a *analysis) overprovisioned() {
-	type group struct {
-		name string
-		ns   string
-		pods []*fleet.Pod
-	}
-	groups := map[string]*group{}
-	for _, p := range a.pods() {
-		if p.Engine == nil || p.Workload.Kind == "Pod" {
-			continue
-		}
-		key := p.Workload.String()
-		g := groups[key]
-		if g == nil {
-			g = &group{name: key, ns: p.Workload.Namespace}
-			groups[key] = g
-		}
-		g.pods = append(g.pods, p)
-	}
-	names := make([]string, 0, len(groups))
-	for n := range groups {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-
 	stepHours := a.f.Window.StepHours()
-	for _, name := range names {
-		g := groups[name]
+	for _, g := range a.servingGroups(false) {
+		name := g.name
 		if len(g.pods) < 2 {
 			continue
 		}

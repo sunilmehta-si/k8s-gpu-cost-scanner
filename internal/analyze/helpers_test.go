@@ -93,6 +93,13 @@ func (w *world) vllm(ns, pod, model string, running, kv func(int) float64, gener
 	w.s.Instant["vllm_requests"] = append(w.s.Instant["vllm_requests"], prom.Sample{Labels: l, Value: requests})
 }
 
+// finished adds the requests a pod's vLLM finished in each step.
+func (w *world) finished(ns, pod string, vals func(int) float64) {
+	w.s.Range["vllm_finished"] = append(w.s.Range["vllm_finished"], prom.Series{
+		Labels: prom.Labels{"namespace": ns, "pod": pod, "engine": "0"}, Points: w.series(vals),
+	})
+}
+
 func always(int) bool { return true }
 
 // run analyses the world with a flat price of 2 per GPU-hour and the default thresholds.

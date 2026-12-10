@@ -8,6 +8,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 |---|---|---|
 | [GPU003](#gpu003-engine-asleep) | Engine asleep while holding GPUs | yes |
 | [GPU002](#gpu002-no-traffic) | Model served no traffic | yes |
+| [GPU008](#gpu008-idle-stretch) | Model idle for hours at a stretch | yes |
 | [GPU001](#gpu001-idle-gpu) | GPUs held but never used | yes |
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
@@ -29,6 +30,14 @@ A vLLM or SGLang pod held GPUs for at least --min-hours and finished no request 
 **How it is found.** Reads increase() of the engine's request and generation-token counters over the window. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
 
 **Fix.** Scale it to zero while nothing calls it (KServe minReplicas: 0, KEDA minReplicaCount: 0, Knative) or remove it. First check clients are not failing to reach it: a broken route also shows as no traffic.
+
+## GPU008 idle-stretch
+
+A serving workload had traffic in the window, and then no request running on any replica for --idle-stretch (2) hours or more in a row while its pods kept their GPUs.
+
+**How it is found.** A step is idle when every replica reported nothing running and finished no request since the step before (the request counter's increase per step, so a request between two samples is not missed). Steps an engine did not report or spent in sleep mode end a stretch, and a stretch in which the GPUs stayed busy is dropped. Waste is each stretch's GPU-hours less its first 30 minutes, for the delay before scaling down and the start after.
+
+**Fix.** Scale to zero while nothing calls the model: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the gateway's request rate, or on a cron trigger when the idle hours repeat daily. Check the model's load time is an acceptable wait for the first request.
 
 ## GPU001 idle-gpu
 
@@ -58,7 +67,7 @@ A node offered GPUs that no pod requested.
 
 A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps.
 
-**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
+**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
 
 **Fix.** Scale to zero between bursts if the model's cold start is acceptable; otherwise share the GPU: several small models per GPU, MIG slices, or one pool serving several models.
 

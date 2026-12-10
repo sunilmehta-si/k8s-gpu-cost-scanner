@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Added
+- GPU008, model idle for hours at a stretch: a serving workload that had traffic and then no request running on
+  any replica for `--idle-stretch` hours (2) or more in a row, while its pods kept their GPUs. Each stretch counts
+  as waste less its first 30 minutes, for the delay before scaling down and the start after; the evidence gives
+  the stretches' times. A step is idle only when the request counter did not move in it either, read step by step
+  by the new signals `vllm_finished` and `sglang_finished`, so a request that came and went between two samples
+  of the running gauge is not missed. GPU006 no longer reports idle hours GPU008 counted.
+
 ## [0.1.0] - 2026-11-12
 
 The first release: find the GPUs a Kubernetes inference cluster pays for and does not use, and what each model

@@ -15,7 +15,11 @@ func (a *analysis) lowDuty() {
 			continue
 		}
 		eq, _ := a.f.GPUEquivalents(p)
-		idle := eq * (1 - e.BusyShare)
+		// Hours the idle-stretch rule already counted as waste are not reported as idle again.
+		idle := eq*(1-e.BusyShare) - a.stretched[p.Key]
+		if idle <= 0 {
+			continue
+		}
 		ev := []string{
 			fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours),
 			fmt.Sprintf("%s had a request running in %s of the steps, at most %g at once", engineName(e), pct(e.BusyShare), e.Running.Max),

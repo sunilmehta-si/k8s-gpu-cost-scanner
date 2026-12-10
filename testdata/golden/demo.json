@@ -17,6 +17,8 @@
     "kv_target": 0.8,
     "oversized": 0.3,
     "min_stranded_hours": 1,
+    "idle_stretch_hours": 2,
+    "stretch_grace_hours": 0.5,
     "high_hours": 24,
     "medium_hours": 4
   },

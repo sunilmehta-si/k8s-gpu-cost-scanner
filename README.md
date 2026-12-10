@@ -48,6 +48,7 @@ it into a real Prometheus and scans it on every push; the full output in every f
 
 | Rule | Finding | Counted as waste |
 |---|---|---|
+| GPU008 | **Model idle for hours at a stretch**: had traffic, then no request on any replica for 2 hours or more | the stretches, less 30 minutes each |
 | GPU001 | **GPUs held but never used**: activity under 5% at the 95th percentile for the pod's whole time | all its GPU-hours |
 | GPU002 | **Model served no traffic**: no request finished, no token generated | all its GPU-hours |
 | GPU003 | **Engine asleep while holding GPUs**: vLLM sleep mode frees memory, not the GPU | the time asleep |
@@ -107,7 +108,7 @@ flowchart LR
   C --> S[snapshot]
   S -->|optional: record, redact, share| S
   S --> F[fleet: pods, GPUs, engines, nodes]
-  F --> A[analyse: 7 rules, waste counted once]
+  F --> A[analyse: 8 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
   A --> R[report: table, Markdown, JSON, CSV]
 ```
