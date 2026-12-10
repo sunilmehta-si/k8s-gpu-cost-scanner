@@ -34,7 +34,7 @@ body:
     id: setup
     attributes:
       label: Exporters and versions
-      description: kube-state-metrics, DCGM exporter, vLLM or SGLang, OpenCost; and the Prometheus-compatible server (Prometheus, Thanos, Mimir...).
+      description: kube-state-metrics, DCGM exporter, the model server (vLLM, SGLang, TGI, llama.cpp, TEI, Triton), OpenCost; and the Prometheus-compatible server (Prometheus, Thanos, Mimir...).
   - type: textarea
     id: snapshot
     attributes:

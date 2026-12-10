@@ -30,8 +30,9 @@ const (
 const usage = `gpucost finds the GPUs a Kubernetes inference cluster pays for and does not use,
 and what each model costs per hour and per million tokens.
 
-It reads kube-state-metrics, the NVIDIA DCGM exporter, vLLM or SGLang, and optionally
-OpenCost from Prometheus. It never talks to the Kubernetes API and changes nothing.
+It reads kube-state-metrics, the NVIDIA DCGM exporter, the model servers' own metrics
+(vLLM, SGLang, TGI, llama.cpp, TEI or Triton) and optionally OpenCost from Prometheus.
+It never talks to the Kubernetes API and changes nothing.
 
 Usage:
   gpucost scan    --prometheus URL [flags]   analyse a window and report waste and cost

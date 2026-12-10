@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
@@ -146,5 +148,21 @@ func TestRedactedSnapshotAnalysesTheSame(t *testing.T) {
 	}
 	if strings.Contains(redacted, "legacy-mistral") || strings.Contains(redacted, "notebook-ana") {
 		t.Error("names leaked through redaction")
+	}
+}
+
+// The help text names every model server gpucost reads, as do the README's opening and its table of what it needs.
+func TestHelpAndReadmeNameEveryModelServer(t *testing.T) {
+	readme, err := os.ReadFile(filepath.Join("..", "..", "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range fleet.Engines {
+		if !strings.Contains(usage, e.Name) {
+			t.Errorf("gpucost help does not name %s", e.Name)
+		}
+		if strings.Count(string(readme), e.Name) < 2 {
+			t.Errorf("README names %s fewer than twice", e.Name)
+		}
 	}
 }
