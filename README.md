@@ -79,12 +79,13 @@ go install github.com/sunilmehta-si/k8s-gpu-cost-scanner/cmd/gpucost@latest
 gpucost doctor --prometheus http://localhost:9090        # what the cluster exports, and what to fix
 gpucost scan   --prometheus http://localhost:9090 --price h100-80gb=4.10 --price l4=0.71
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o markdown --out report.md
+gpucost diff   last-week.json this-week.json             # two JSON reports: what is new, fixed, changed
 ```
 
 Release archives for Linux, macOS and Windows (amd64 and arm64) and a container image are built by the release
 workflow, with provenance you can check with `gh attestation verify`. [Running gpucost](docs/running.md) covers
 Thanos, Mimir, Grafana Cloud and managed Prometheus, an in-cluster CronJob, a scheduled CI job with a budget gate,
-and recording a window to analyse offline or share redacted.
+comparing one week's report with the next, and recording a window to analyse offline or share redacted.
 
 ## What it needs
 

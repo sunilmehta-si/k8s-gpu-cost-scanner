@@ -38,6 +38,42 @@ func TestReadmeExampleIsRealOutput(t *testing.T) {
 	}
 }
 
+// TestRunningDocDiffExampleIsRealOutput checks every line of the comparison shown in docs/running.md is a line of
+// the golden comparison of the two demo fleets, and that what the text says about it is what it shows.
+func TestRunningDocDiffExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	goldenText := read(t, "testdata", "golden", "demo.diff.txt")
+	golden := map[string]bool{}
+	for _, l := range strings.Split(goldenText, "\n") {
+		golden[l] = true
+	}
+	start := strings.Index(doc, "```text\n$ gpucost diff")
+	if start < 0 {
+		t.Fatal("no example comparison in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	n := 0
+	for _, l := range strings.Split(doc[start+8:start+8+end], "\n") {
+		if l == "" || strings.HasPrefix(l, "$ ") {
+			continue
+		}
+		n++
+		if !golden[l] {
+			t.Errorf("docs/running.md example line is not in testdata/golden/demo.diff.txt:\n%q", l)
+		}
+	}
+	if n < 10 {
+		t.Errorf("only %d example lines checked", n)
+	}
+	// "Three findings are resolved [of waste], 144.5 fewer GPU-hours are requested, and the fleet wastes exactly
+	// what it did."
+	for _, want := range []string{"(-144.5)", "GPU-hours (0.0)\n", "Resolved (4)", "  INFO   GPU009"} {
+		if !strings.Contains(goldenText, want) {
+			t.Errorf("the golden comparison lacks %q, which docs/running.md describes", want)
+		}
+	}
+}
+
 // TestReadmeRulesTable checks the README names every rule with its title and says whether it counts as waste.
 func TestReadmeRulesTable(t *testing.T) {
 	readme := read(t, "README.md")

@@ -52,6 +52,56 @@ passes the limit, apart from errors (1) and usage mistakes (2). `--step-summary`
 file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
 that does both.
 
+## Week over week
+
+`gpucost diff` compares two JSON reports of the same fleet, the earlier first: the waste that is new, the waste that
+was fixed, each finding whose GPU-hours moved, and each model's cost per million tokens before and after. Keep
+each scan's JSON and compare it with the one before:
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o json --out this-week.json
+gpucost diff last-week.json this-week.json
+```
+
+This is the demo fleet and the same fleet a week on, after its owners culled the idle notebook, removed the model
+nobody called and took the 70B model from three replicas to two:
+
+```text
+$ gpucost diff last-week.json this-week.json
+gpucost diff · 1d window ending 2026-11-01 00:00 UTC → 1d window ending 2026-11-08 00:00 UTC
+
+  Recoverable waste  $759.74 → $759.74 ($0.00) · 234.4 → 234.4 GPU-hours (0.0)
+  Requested GPUs     445.7 → 301.2 GPU-hours (-144.5) · cost $1,385.29 → $886.77 (-$498.52)
+  GPU activity       36.4% → 38.7% (+2.3 points)
+  Energy             124.1 → 88.0 kWh (-36.1)
+
+New (1)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-l4-a · 24.1 GPU-hours · $16.86
+
+Resolved (4)
+  HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33
+  HIGH   GPU002 Model served no traffic · ml/Deployment/legacy-mistral · 24.1 GPU-hours · $16.86
+  HIGH   GPU001 GPUs held but never used · research/Pod/notebook-ana · 24.1 GPU-hours · $96.33
+  INFO   GPU009 GPU pods unschedulable while GPUs sat free · eval/Job/sweep
+
+Changed (1)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 60.1 → 180.5 GPU-hours (+120.4) · +$481.67
+
+4 findings unchanged.
+```
+
+Three findings of waste are resolved and the sweep no longer waits for GPUs; 144.5 fewer GPU-hours are requested;
+and the fleet wastes exactly what it did. Nobody removed a node, so the GPUs that were freed now show as GPUs no
+pod requested. A finding is the same
+finding when its rule and target are; `--min-change` sets how many GPU-hours one must move by to be listed as
+changed (0.1 by default).
+
+`-o markdown` writes the comparison for a pull request or a job summary and `-o json` for scripts (schema
+`gpucost.diff/v1`). In CI, `--fail-on-new SEVERITY` exits 3 when a new finding is that severe or worse, and
+`--fail-over-increase GPU-HOURS` when recoverable waste grew by more than that: a gate on what got worse, which
+does not fail every week for the waste already known. The comparison says when the two reports are hard to
+compare: windows of different length, another gpucost version or other thresholds, or prices in only one.
+
 ## Offline, and shared
 
 `gpucost record` saves a window's raw metrics; `gpucost scan --snapshot` analyses it later, anywhere, with
@@ -75,3 +125,4 @@ windows ask Prometheus for more; four queries run at a time.
 
 `-o table` (the default) for a terminal, `-o markdown` for a pull request, wiki or job summary, `-o json` for scripts
 and dashboards (schema `gpucost.report/v1`), `-o csv` for one row per finding. `--out FILE` writes to a file.
+`gpucost diff` reads the JSON back.

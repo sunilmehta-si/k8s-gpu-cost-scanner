@@ -34,6 +34,11 @@
   drew, from the power the DCGM exporter reports for each GPU and the pod holding it. The JSON report adds
   `kwh_per_million_tokens` for each model.
 
+- `gpucost diff BEFORE.json AFTER.json` compares two JSON reports of the same fleet: findings that are new,
+  resolved and changed, the fleet's waste, cost, activity and energy before and after, and each model's cost per
+  million tokens. Output as a table, Markdown or JSON (schema `gpucost.diff/v1`). `--fail-on-new` and
+  `--fail-over-increase` exit 3 when waste got worse, for CI.
+
 ### Fixed
 - A pod's power draw, shown in the idle findings, counted a GPU's draw under another pod, or under none, when the
   GPU changed hands in the window.
