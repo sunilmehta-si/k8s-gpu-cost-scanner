@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # End-to-end test: backfill each synthetic fleet into a real Prometheus, record it with gpucost, and check the
-# report against the committed one. The demo fleet is the one in the README; the servers fleet runs the queries
-# of the model servers the demo has none of.
+# report against the committed one. The demo fleet is the one in the README; demo-later is the same fleet a week
+# on, for gpucost diff; the servers fleet runs the queries of the model servers the demo has none of.
 #
 #   hack/e2e.sh            run the test
 #   hack/e2e.sh --update   also rewrite the recordings in testdata/ from this run
@@ -20,7 +20,6 @@ prom_sha256() {
   esac
 }
 PORT=${PORT:-19090}
-END=2026-11-01T00:00:00Z
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work="$root/.e2e"
@@ -67,7 +66,7 @@ record() {
   curl -fs "http://127.0.0.1:$PORT/-/ready" > /dev/null || { echo "e2e: Prometheus did not become ready" >&2; exit 1; }
 
   echo "e2e: $name: recording the window with gpucost"
-  go run ./cmd/gpucost record --prometheus "http://127.0.0.1:$PORT" --end "$END" --window 24h --step 5m \
+  go run ./cmd/gpucost record --prometheus "http://127.0.0.1:$PORT" --end "$(go run ./hack/synthfleet --end "$name")" --window 24h --step 5m \
     -o "$work/$name.snapshot.json.gz" --verbose
   kill "$prom"
   wait "$prom" 2>/dev/null || true
@@ -77,17 +76,21 @@ record() {
 prom=
 trap '[[ -z "$prom" ]] || kill "$prom" 2>/dev/null || true' EXIT
 record demo
+record demo-later
 record servers
 
 if [[ "${1:-}" == "--update" ]]; then
   # An intended change to the queries or a scenario: commit these recordings and the reports they give.
   cp "$work/demo.snapshot.json.gz" testdata/demo.snapshot.json.gz
+  cp "$work/demo-later.snapshot.json.gz" testdata/demo-later.snapshot.json.gz
   cp "$work/servers.snapshot.json.gz" testdata/servers.snapshot.json.gz
-  go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
+  GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
+    go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
   echo "e2e: updated the recordings in testdata/ and testdata/golden; review the diff"
 fi
 
 echo "e2e: comparing the reports with the committed ones"
-GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" \
+GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
+  GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" \
   go test -count=1 -run 'TestDemo|TestServers' ./internal/analyze ./internal/cli
 echo "e2e: passed"

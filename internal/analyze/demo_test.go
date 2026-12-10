@@ -31,8 +31,33 @@ func demoSnapshot(t *testing.T) *snapshot.Snapshot {
 // TestDemoMeetsExpectations checks every finding the synthetic fleet was built to produce, and that nothing else
 // is counted as waste.
 func TestDemoMeetsExpectations(t *testing.T) {
-	sc := synth.Demo()
-	s := demoSnapshot(t)
+	r := meetsExpectations(t, synth.Demo(), demoSnapshot(t))
+	// The fine-tune ran hard and finished: no finding names it.
+	for _, fd := range r.Findings {
+		if fd.Namespace == "training" {
+			t.Errorf("the finished fine-tune was flagged: %+v", fd)
+		}
+	}
+}
+
+// TestDemoLaterMeetsExpectations does the same for the fleet a week on: the three fixed findings are gone, and
+// the GPUs they freed show as unrequested on the node nobody removed.
+func TestDemoLaterMeetsExpectations(t *testing.T) {
+	path := os.Getenv("GPUCOST_E2E_LATER_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "demo-later.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meetsExpectations(t, synth.DemoLater(), s)
+}
+
+// meetsExpectations scans a scenario's recording and checks its findings against the scenario's list: each is
+// there with its GPU-hours, nothing else is, and there are no blind spots.
+func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *Report {
+	t.Helper()
 	f := fleet.Build(s)
 	tb := price.NewTable()
 	for k, v := range sc.Prices {
@@ -62,15 +87,10 @@ func TestDemoMeetsExpectations(t *testing.T) {
 	for key, fd := range found {
 		t.Errorf("unexpected finding %s: %.2f GPU-hours", key, fd.WasteGPUHours)
 	}
-	// The fine-tune ran hard and finished: no finding names it.
-	for _, fd := range r.Findings {
-		if fd.Namespace == "training" {
-			t.Errorf("the finished fine-tune was flagged: %+v", fd)
-		}
-	}
 	if len(r.BlindSpots) != 0 {
-		t.Errorf("the demo fleet exports everything, yet: %+v", r.BlindSpots)
+		t.Errorf("the fleet exports everything, yet: %+v", r.BlindSpots)
 	}
+	return r
 }
 
 // serversSnapshot is the servers fleet as a real Prometheus returned it: the committed recording, or a fresh one
