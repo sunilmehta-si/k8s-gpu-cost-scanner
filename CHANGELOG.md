@@ -40,6 +40,8 @@
   `--fail-over-increase` exit 3 when waste got worse, for CI.
 
 ### Fixed
+- `gpucost record --redact` replaces the model names in Triton's `model` label too. (Triton is new in this
+  release: no released version wrote them to a redacted snapshot.)
 - A pod's power draw, shown in the idle findings, counted a GPU's draw under another pod, or under none, when the
   GPU changed hands in the window.
 - A fleet that serves models with a server other than vLLM was shown a collection gap for each vLLM signal it
