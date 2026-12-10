@@ -153,7 +153,33 @@ func TestEngineSpecsNameRealSignals(t *testing.T) {
 			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
 		}
 	}
-	if got := engineNames(); got != "vLLM or SGLang" {
+	if got := engineNames(); got != "vLLM, SGLang or TGI" {
 		t.Errorf("engineNames() = %q", got)
+	}
+}
+
+func TestAttachTGI(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "zephyr-0", "job": "tgi"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "zephyr-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["tgi_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 4, 2, 0)}}
+	s.Range["tgi_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 3, 0, 0)}}
+	s.Range["tgi_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 10, 6, 1)}}
+	s.Instant["tgi_generation_tokens"] = []prom.Sample{{Labels: l, Value: 4200}}
+	s.Instant["tgi_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 9000}}
+	s.Instant["tgi_requests"] = []prom.Sample{{Labels: l, Value: 17}}
+	e := Build(s).Pods[PodKey{"ml", "zephyr-0"}].Engine
+	if e == nil || e.Kind != TGI || e.Model != "" {
+		t.Fatalf("engine = %+v", e)
+	}
+	if e.Running.Max != 4 || e.Waiting.Max != 3 || e.BusyShare != 0.5 || e.KV.Measured() {
+		t.Errorf("load = running %+v, waiting %+v, busy %v, kv %+v", e.Running, e.Waiting, e.BusyShare, e.KV)
+	}
+	if !e.HasCounts || e.GenerationTokens != 4200 || e.PromptTokens != 9000 || e.Requests != 17 {
+		t.Errorf("counts = %+v", e)
+	}
+	// The last step had nothing in the batch, yet a request finished in it: not idle.
+	if e.Steps[ts[3]].Idle() || !e.Steps[ts[0]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
 	}
 }

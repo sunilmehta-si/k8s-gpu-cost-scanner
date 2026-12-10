@@ -9,6 +9,9 @@
   the stretches' times. A step is idle only when the request counter did not move in it either, read step by step
   by the new signals `vllm_finished` and `sglang_finished`, so a request that came and went between two samples
   of the running gauge is not missed. GPU006 no longer reports idle hours GPU008 counted.
+- Hugging Face Text Generation Inference as a serving engine: requests in the batch and in the queue, requests
+  answered, and tokens from its per-request histograms' sums. TGI reports no KV cache use, so GPU005 does not size
+  its replicas, and no model name, so its models are listed by workload.
 
 ## [0.1.0] - 2026-11-12
 

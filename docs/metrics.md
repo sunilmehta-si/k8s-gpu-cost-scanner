@@ -302,6 +302,70 @@ Needs `sglang:num_requests_total`:
 sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))
 ```
 
+## tgi
+
+What each Hugging Face Text Generation Inference server did. It reports no KV cache use, so replicas are not sized for it, and no model name.
+
+### `tgi_running` (range, requests)
+
+Requests in the batch Text Generation Inference is generating for.
+
+Needs `tgi_batch_current_size`:
+
+```promql
+tgi_batch_current_size
+```
+
+### `tgi_waiting` (range, requests)
+
+Requests waiting in TGI's queue.
+
+Needs `tgi_queue_size`:
+
+```promql
+tgi_queue_size
+```
+
+### `tgi_finished` (range, requests)
+
+Requests TGI answered in each step.
+
+Needs `tgi_request_success`:
+
+```promql
+increase(tgi_request_success[$STEP])
+```
+
+### `tgi_generation_tokens` (instant, tokens)
+
+Output tokens TGI generated in the window: the sum of its generated-tokens-per-request histogram.
+
+Needs `tgi_request_generated_tokens_sum`:
+
+```promql
+increase(tgi_request_generated_tokens_sum[$WINDOW])
+```
+
+### `tgi_prompt_tokens` (instant, tokens)
+
+Prompt tokens TGI processed in the window: the sum of its input-length-per-request histogram.
+
+Needs `tgi_request_input_length_sum`:
+
+```promql
+increase(tgi_request_input_length_sum[$WINDOW])
+```
+
+### `tgi_requests` (instant, requests)
+
+Requests TGI answered in the window.
+
+Needs `tgi_request_success`:
+
+```promql
+increase(tgi_request_success[$WINDOW])
+```
+
 ## opencost
 
 GPU prices per node, when you run OpenCost. Optional: prices can come from a file instead.

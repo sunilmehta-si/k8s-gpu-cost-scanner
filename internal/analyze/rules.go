@@ -25,7 +25,7 @@ var Rules = []RuleDoc{
 		"Reads vllm:engine_sleep_state{sleep_state=\"awake\"} at each step the pod held GPUs. Waste is the pod's GPU-hours times the share of time asleep. Skipped when the GPU stayed busy anyway (average activity at least twice the idle threshold), since another engine in the pod may be using it.",
 		"Sleep mode frees GPU memory, not the GPU. Scale the pod to zero and back instead, or run the models that take turns in one pod so they share the GPU."},
 	{"GPU002", "no-traffic", "Model served no traffic", true,
-		"A vLLM or SGLang pod held GPUs for at least --min-hours and finished no request and generated no token in the window.",
+		"A serving pod (vLLM, SGLang or TGI) held GPUs for at least --min-hours and finished no request and generated no token in the window.",
 		"Reads increase() of the engine's request and generation-token counters over the window. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.",
 		"Scale it to zero while nothing calls it (KServe minReplicas: 0, KEDA minReplicaCount: 0, Knative) or remove it. First check clients are not failing to reach it: a broken route also shows as no traffic."},
 	{"GPU008", "idle-stretch", "Model idle for hours at a stretch", true,

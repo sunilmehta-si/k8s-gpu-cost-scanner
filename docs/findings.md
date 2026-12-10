@@ -25,7 +25,7 @@ A vLLM engine spent a tenth of its time or more in sleep mode while its pod kept
 
 ## GPU002 no-traffic
 
-A vLLM or SGLang pod held GPUs for at least --min-hours and finished no request and generated no token in the window.
+A serving pod (vLLM, SGLang or TGI) held GPUs for at least --min-hours and finished no request and generated no token in the window.
 
 **How it is found.** Reads increase() of the engine's request and generation-token counters over the window. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
 

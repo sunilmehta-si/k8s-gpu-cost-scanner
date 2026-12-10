@@ -54,6 +54,7 @@ const (
 	DCGM             = "dcgm-exporter"
 	VLLM             = "vllm"
 	SGLang           = "sglang"
+	TGI              = "tgi"
 	OpenCost         = "opencost"
 )
 
@@ -218,6 +219,36 @@ var Catalog = []Signal{
 		Name: "sglang_finished", Kind: Range, Source: SGLang, Unit: "requests",
 		Doc:      "Requests SGLang finished in each step.",
 		Variants: []Variant{{Needs: []string{"sglang:num_requests_total"}, Query: `sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))`}},
+	},
+	{
+		Name: "tgi_running", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests in the batch Text Generation Inference is generating for.",
+		Variants: []Variant{{Needs: []string{"tgi_batch_current_size"}, Query: `tgi_batch_current_size`}},
+	},
+	{
+		Name: "tgi_waiting", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests waiting in TGI's queue.",
+		Variants: []Variant{{Needs: []string{"tgi_queue_size"}, Query: `tgi_queue_size`}},
+	},
+	{
+		Name: "tgi_finished", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests TGI answered in each step.",
+		Variants: []Variant{{Needs: []string{"tgi_request_success"}, Query: `increase(tgi_request_success[$STEP])`}},
+	},
+	{
+		Name: "tgi_generation_tokens", Kind: Instant, Source: TGI, Unit: "tokens",
+		Doc:      "Output tokens TGI generated in the window: the sum of its generated-tokens-per-request histogram.",
+		Variants: []Variant{{Needs: []string{"tgi_request_generated_tokens_sum"}, Query: `increase(tgi_request_generated_tokens_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tgi_prompt_tokens", Kind: Instant, Source: TGI, Unit: "tokens",
+		Doc:      "Prompt tokens TGI processed in the window: the sum of its input-length-per-request histogram.",
+		Variants: []Variant{{Needs: []string{"tgi_request_input_length_sum"}, Query: `increase(tgi_request_input_length_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tgi_requests", Kind: Instant, Source: TGI, Unit: "requests",
+		Doc:      "Requests TGI answered in the window.",
+		Variants: []Variant{{Needs: []string{"tgi_request_success"}, Query: `increase(tgi_request_success[$WINDOW])`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",

@@ -78,3 +78,18 @@ func TestAsleepButGPUBusyIsNotFlagged(t *testing.T) {
 		t.Errorf("flagged a sleeping engine whose GPU another engine kept busy: %+v", got)
 	}
 }
+
+// A TGI pod nobody calls is found like a vLLM one, and named by its engine.
+func TestNoTrafficTGI(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("ml", "zephyr-0", "n1", "zephyr", 1, always)
+	l := prom.Labels{"namespace": "ml", "pod": "zephyr-0"}
+	w.s.Range["tgi_running"] = []prom.Series{{Labels: l, Points: w.series(constant(0))}}
+	w.s.Instant["tgi_generation_tokens"] = []prom.Sample{{Labels: l, Value: 0}}
+	w.s.Instant["tgi_requests"] = []prom.Sample{{Labels: l, Value: 0}}
+	got := findings(w.run(), "GPU002")
+	if len(got) != 1 || !strings.Contains(strings.Join(got[0].Evidence, " "), "TGI (unnamed model) finished 0 requests and generated 0 tokens") {
+		t.Fatalf("no-traffic = %+v", got)
+	}
+}

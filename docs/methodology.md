@@ -50,13 +50,15 @@ value. A pod is judged idle only when at least half its GPU time was measured (`
 
 ## Serving engines
 
-vLLM and SGLang export what they are doing: requests running and waiting, KV cache use, and counters of finished
-requests and generated tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
+vLLM, SGLang and Hugging Face's Text Generation Inference (TGI) export what they are doing: requests running and
+waiting, KV cache use (not TGI), and counters of finished requests and generated tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
 from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `kubernetes_pod_name`).
 
 - vLLM's data-parallel engines (the `engine` label) each run their own batch, so their running and waiting requests
   add up; their KV cache use is averaged.
 - SGLang repeats the scheduler's numbers on every tensor-parallel rank, so its ranks are not added.
+- TGI names no model in its metrics, so its models are listed by workload, and has no KV cache gauge, so GPU005
+  does not size its replicas. Its token counts are the sums of its per-request histograms.
 - A server scraped twice (two jobs, two Prometheus replicas) is collapsed.
 - Token and request counts are `increase()` over the window, which handles counter resets.
 - A pod's **busy share** is the share of the steps it held GPUs with at least one request running.

@@ -11,6 +11,7 @@ import (
 const (
 	VLLM   = "vllm"
 	SGLang = "sglang"
+	TGI    = "tgi"
 )
 
 // Load is a serving engine's load at one step.
@@ -152,6 +153,12 @@ var Engines = []EngineSpec{
 		Kind: SGLang, Name: "SGLang", Probe: "sglang:num_running_reqs",
 		Running: "sglang_running", Waiting: "sglang_waiting", KV: "sglang_kv_usage", Finished: "sglang_finished",
 		GenerationTokens: "sglang_generation_tokens", PromptTokens: "sglang_prompt_tokens", Requests: "sglang_requests",
+	},
+	{
+		// Hugging Face Text Generation Inference: no KV cache gauge and no model label.
+		Kind: TGI, Name: "TGI", Probe: "tgi_batch_current_size",
+		Running: "tgi_running", Waiting: "tgi_waiting", Finished: "tgi_finished",
+		GenerationTokens: "tgi_generation_tokens", PromptTokens: "tgi_prompt_tokens", Requests: "tgi_requests",
 	},
 }
 
