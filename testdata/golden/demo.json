@@ -423,6 +423,7 @@
     "pod_owner": "max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller=\"true\"}[86400s]))",
     "replicaset_owner": "max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_replicaset_owner[86400s]))",
     "vllm_awake": "vllm:engine_sleep_state{sleep_state=\"awake\"}",
+    "vllm_finished": "sum without (finished_reason) (increase(vllm:request_success_total[300s]))",
     "vllm_generation_tokens": "increase(vllm:generation_tokens_total[86400s])",
     "vllm_kv_usage": "vllm:kv_cache_usage_perc",
     "vllm_prompt_tokens": "increase(vllm:prompt_tokens_total[86400s])",
