@@ -153,7 +153,7 @@ func TestEngineSpecsNameRealSignals(t *testing.T) {
 			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
 		}
 	}
-	if got := engineNames(); got != "vLLM, SGLang, TGI, llama.cpp or TEI" {
+	if got := engineNames(); got != "vLLM, SGLang, TGI, llama.cpp, TEI or Triton" {
 		t.Errorf("engineNames() = %q", got)
 	}
 }
@@ -231,5 +231,51 @@ func TestAttachTEI(t *testing.T) {
 	}
 	if got := e.Timeline(); len(got) != 4 || !e.Steps[ts[0]].Idle() || e.Steps[ts[1]].Idle() {
 		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+// Triton serves several models from one pod, each with its own series: the pod's load is all of them together.
+func TestAttachTriton(t *testing.T) {
+	s, ts := newSnap(t)
+	l := func(model string) prom.Labels {
+		out := prom.Labels{"namespace": "vision", "pod": "triton-0"}
+		if model != "" {
+			out["model"] = model
+		}
+		return out
+	}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2)}}
+	// The queries sum the models away for the per-step series.
+	s.Range["triton_finished"] = []prom.Series{{Labels: l(""), Points: points(ts, 90, 0, 0, 40)}}
+	s.Range["triton_waiting"] = []prom.Series{{Labels: l(""), Points: points(ts, 4, 0, 0, 0)}}
+	s.Instant["triton_requests"] = []prom.Sample{
+		{Labels: l("detector"), Value: 100}, {Labels: l("ocr"), Value: 30}, {Labels: l("unused"), Value: 0},
+	}
+	e := Build(s).Pods[PodKey{"vision", "triton-0"}].Engine
+	if e == nil || e.Kind != Triton || e.Model != "3 models" || e.HasGauge() || e.Generates() {
+		t.Fatalf("engine = %+v", e)
+	}
+	if !e.HasCounts || !e.CountsRequests || e.Requests != 130 || e.BusyShare != 0.5 || e.Waiting.Max != 4 {
+		t.Errorf("engine = %+v", e)
+	}
+
+	// One model: it is named.
+	s.Instant["triton_requests"] = s.Instant["triton_requests"][:1]
+	if e := Build(s).Pods[PodKey{"vision", "triton-0"}].Engine; e.Model != "detector" {
+		t.Errorf("model = %q", e.Model)
+	}
+}
+
+// Triton with its vLLM backend exports both servers' metrics from one pod: vLLM's are the ones read.
+func TestVLLMBehindTritonIsReadAsVLLM(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "triton-vllm-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "model_name": "llama"}, Points: points(ts, 1, 2, 3, 1)}}
+	s.Range["triton_finished"] = []prom.Series{{Labels: l, Points: points(ts, 5, 5, 5, 5)}}
+	s.Instant["triton_requests"] = []prom.Sample{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "model": "vllm_model"}, Value: 20}}
+	e := Build(s).Pods[PodKey{"ml", "triton-vllm-0"}].Engine
+	if e == nil || e.Kind != VLLM || e.Model != "llama" || e.Running.Max != 3 {
+		t.Fatalf("engine = %+v", e)
 	}
 }

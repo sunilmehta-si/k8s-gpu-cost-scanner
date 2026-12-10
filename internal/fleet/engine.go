@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"fmt"
 	"sort"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -16,6 +17,8 @@ const (
 	LlamaCpp = "llamacpp"
 	// TEI is Hugging Face Text Embeddings Inference.
 	TEI = "tei"
+	// Triton is NVIDIA Triton Inference Server.
+	Triton = "triton"
 )
 
 // Load is a serving engine's load at one step.
@@ -146,6 +149,8 @@ type EngineSpec struct {
 	Running, Waiting, KV, Awake, Finished string
 	// Instant signals, counted over the window.
 	GenerationTokens, PromptTokens, Requests string
+	// ModelLabel is the label that names the model on the server's series; model_name when empty.
+	ModelLabel string
 }
 
 // Engines lists the inference servers gpucost reads, in the order they are tried.
@@ -179,6 +184,14 @@ var Engines = []EngineSpec{
 		Kind: TEI, Name: "TEI", Probe: "te_queue_size",
 		Waiting: "tei_waiting", Finished: "tei_finished",
 		PromptTokens: "tei_prompt_tokens", Requests: "tei_requests",
+	},
+	{
+		// NVIDIA Triton Inference Server: one server, often several models, each with its own series. It counts
+		// requests and no tokens. With its vLLM backend it also exports vLLM's metrics, and the pod is then read
+		// as vLLM, which comes first.
+		Kind: Triton, Name: "Triton", Probe: "nv_inference_request_success", ModelLabel: "model",
+		Waiting: "triton_waiting", Finished: "triton_finished",
+		Requests: "triton_requests",
 	},
 }
 
@@ -250,18 +263,39 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 		}
 
-		for key, rs := range primary {
+		modelLabel := set.ModelLabel
+		if modelLabel == "" {
+			modelLabel = "model_name"
+		}
+		// The models each pod's series name: on the load series, or on the request counts of a server that
+		// has one series per model.
+		models := map[PodKey]map[string]bool{}
+		name := func(l prom.Labels) {
+			key, ok := enginePod(l)
+			if m := l[modelLabel]; ok && m != "" {
+				if models[key] == nil {
+					models[key] = map[string]bool{}
+				}
+				models[key][m] = true
+			}
+		}
+		for _, rs := range primary {
+			for _, series := range rs {
+				name(series.Labels)
+			}
+		}
+		for _, smp := range s.Instant[set.Requests] {
+			name(smp.Labels)
+		}
+
+		for key := range primary {
 			pod := f.Pods[key]
-			if pod == nil {
+			// A pod an earlier server in the list already claimed keeps it: Triton with its vLLM backend
+			// exports both servers' metrics, and vLLM's say more.
+			if pod == nil || pod.Engine != nil {
 				continue
 			}
-			e := &Engine{Kind: set.Kind, Steps: make(map[int64]Load, len(pod.held))}
-			for _, series := range rs {
-				if m := series.Labels["model_name"]; m != "" {
-					e.Model = m
-					break
-				}
-			}
+			e := &Engine{Kind: set.Kind, Steps: make(map[int64]Load, len(pod.held)), Model: modelText(models[key])}
 			run := combine(set.Kind, running[key], true)
 			wait := combine(set.Kind, waiting[key], true)
 			use := combine(set.Kind, kv[key], false)
@@ -334,6 +368,19 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 		f.note("%s metrics were found, but none carry the namespace and pod of a GPU pod: scrape the "+
 			"servers with a PodMonitor or ServiceMonitor so their series are labelled with their pod", engineNames())
 	}
+}
+
+// modelText names the models a pod's series carry: the one model, or how many when the server holds several.
+func modelText(names map[string]bool) string {
+	switch len(names) {
+	case 0:
+		return ""
+	case 1:
+		for n := range names {
+			return n
+		}
+	}
+	return fmt.Sprintf("%d models", len(names))
 }
 
 // Measured reports whether the engine reported its load at any step the pod held GPUs.

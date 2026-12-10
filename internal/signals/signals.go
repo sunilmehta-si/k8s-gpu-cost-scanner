@@ -57,6 +57,7 @@ const (
 	TGI              = "tgi"
 	LlamaCpp         = "llamacpp"
 	TEI              = "tei"
+	Triton           = "triton"
 	OpenCost         = "opencost"
 )
 
@@ -302,6 +303,22 @@ var Catalog = []Signal{
 		Name: "tei_requests", Kind: Instant, Source: TEI, Unit: "requests",
 		Doc:      "Requests TEI answered in the window, single and batch.",
 		Variants: []Variant{{Needs: []string{"te_request_success"}, Query: `sum without (method) (increase(te_request_success[$WINDOW]))`}},
+	},
+	{
+		Name: "triton_waiting", Kind: Range, Source: Triton, Unit: "requests",
+		Doc:      "Requests waiting for a model instance in Triton Inference Server, over all its models.",
+		Variants: []Variant{{Needs: []string{"nv_inference_pending_request_count"}, Query: `sum without (model, version) (nv_inference_pending_request_count)`}},
+	},
+	{
+		Name: "triton_finished", Kind: Range, Source: Triton, Unit: "requests",
+		Doc: "Requests Triton answered in each step, over all its models. Triton has no gauge of requests " +
+			"running, so this is also how gpucost tells the steps it worked in.",
+		Variants: []Variant{{Needs: []string{"nv_inference_request_success"}, Query: `sum without (model, version) (increase(nv_inference_request_success[$STEP]))`}},
+	},
+	{
+		Name: "triton_requests", Kind: Instant, Source: Triton, Unit: "requests",
+		Doc:      "Requests Triton answered in the window, for each model it serves.",
+		Variants: []Variant{{Needs: []string{"nv_inference_request_success"}, Query: `sum without (version) (increase(nv_inference_request_success[$WINDOW]))`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",

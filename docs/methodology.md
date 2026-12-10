@@ -50,8 +50,8 @@ value. A pod is judged idle only when at least half its GPU time was measured (`
 
 ## Serving engines
 
-vLLM, SGLang, Hugging Face's Text Generation Inference (TGI) and Text Embeddings Inference (TEI), and llama.cpp's
-server export what they are doing: requests running and waiting, KV cache use (vLLM and SGLang), and counters of
+vLLM, SGLang, Hugging Face's Text Generation Inference (TGI) and Text Embeddings Inference (TEI), llama.cpp's
+server and NVIDIA's Triton Inference Server export what they are doing: requests running and waiting, KV cache use (vLLM and SGLang), and counters of
 finished requests and tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
 from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `kubernetes_pod_name`).
 
@@ -65,6 +65,9 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 - TEI has no gauge of requests running. Its load is the requests it answered in each step, so its busy share is
   the share of steps it answered one in: an upper bound on the time it was busy, since one short request marks
   its whole step. With no KV cache to read, GPU007 judges it on GPU activity alone.
+- Triton has one series per model and often serves several from one pod. A pod's load is all its models together,
+  and it is listed under the one model's name or as "3 models". It counts requests and no tokens, so it has a cost
+  and no cost per token. With its vLLM backend it exports vLLM's metrics too, and the pod is read as vLLM.
 - A server scraped twice (two jobs, two Prometheus replicas) is collapsed.
 - Token and request counts are `increase()` over the window, which handles counter resets.
 - A pod's **busy share** is the share of the steps it held GPUs with at least one request running.

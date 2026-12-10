@@ -18,6 +18,9 @@
 - Hugging Face Text Embeddings Inference as a serving engine, for embeddings, rerankers and classifiers on GPUs.
   It has no gauge of requests running, so its load is the requests it answered in each step; GPU002, GPU006 and
   GPU008 read that, and GPU007 judges it on GPU activity alone.
+- NVIDIA Triton Inference Server as a serving engine: requests answered and pending, over all the models a pod
+  serves. The pod is listed under its one model's name, or as "3 models". A Triton pod that also exports vLLM's
+  metrics (the vLLM backend) is read as vLLM.
 - Cost per million input tokens for a model that reads tokens and generates none: embeddings, rerankers and
   classifiers. The models table marks the figure `input`, and the JSON report has
   `cost_per_million_input_tokens` and `gpu_hours_per_million_input_tokens`.

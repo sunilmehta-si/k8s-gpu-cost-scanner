@@ -464,6 +464,40 @@ Needs `te_request_success`:
 sum without (method) (increase(te_request_success[$WINDOW]))
 ```
 
+## triton
+
+What each NVIDIA Triton Inference Server did, over all the models it serves. It counts requests, not tokens, and has no gauge of requests running.
+
+### `triton_waiting` (range, requests)
+
+Requests waiting for a model instance in Triton Inference Server, over all its models.
+
+Needs `nv_inference_pending_request_count`:
+
+```promql
+sum without (model, version) (nv_inference_pending_request_count)
+```
+
+### `triton_finished` (range, requests)
+
+Requests Triton answered in each step, over all its models. Triton has no gauge of requests running, so this is also how gpucost tells the steps it worked in.
+
+Needs `nv_inference_request_success`:
+
+```promql
+sum without (model, version) (increase(nv_inference_request_success[$STEP]))
+```
+
+### `triton_requests` (instant, requests)
+
+Requests Triton answered in the window, for each model it serves.
+
+Needs `nv_inference_request_success`:
+
+```promql
+sum without (version) (increase(nv_inference_request_success[$WINDOW]))
+```
+
 ## opencost
 
 GPU prices per node, when you run OpenCost. Optional: prices can come from a file instead.

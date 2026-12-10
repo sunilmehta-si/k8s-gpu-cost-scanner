@@ -25,7 +25,7 @@ A vLLM engine spent a tenth of its time or more in sleep mode while its pod kept
 
 ## GPU002 no-traffic
 
-A serving pod (vLLM, SGLang, TGI, llama.cpp or TEI) held GPUs for at least --min-hours and finished no request and generated no token in the window.
+A serving pod (vLLM, SGLang, TGI, TEI, llama.cpp or Triton) held GPUs for at least --min-hours and finished no request and generated no token in the window.
 
 **How it is found.** Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
 
@@ -65,7 +65,7 @@ A node offered GPUs that no pod requested.
 
 ## GPU006 low-duty
 
-A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI), the steps it answered a request in count.
+A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI, Triton), the steps it answered a request in count.
 
 **How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
 

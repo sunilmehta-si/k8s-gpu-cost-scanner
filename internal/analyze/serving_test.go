@@ -155,3 +155,18 @@ func TestEmbeddingsServer(t *testing.T) {
 		t.Errorf("low duty = %+v", got)
 	}
 }
+
+// A Triton pod with several models and no request for any of them.
+func TestNoTrafficTriton(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("vision", "triton-0", "n1", "triton", 1, always)
+	w.s.Range["triton_finished"] = []prom.Series{{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0"}, Points: w.series(constant(0))}}
+	for _, m := range []string{"detector", "ocr"} {
+		w.s.Instant["triton_requests"] = append(w.s.Instant["triton_requests"], prom.Sample{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0", "model": m}})
+	}
+	got := findings(w.run(), "GPU002")
+	if len(got) != 1 || !strings.Contains(strings.Join(got[0].Evidence, " "), "Triton (2 models) answered 0 requests in the window") {
+		t.Fatalf("no-traffic = %+v", got)
+	}
+}

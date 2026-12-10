@@ -4,8 +4,8 @@ Find the GPUs a Kubernetes inference cluster pays for and does not use, and what
 million tokens.
 
 `gpucost` reads the metrics your cluster already exports from Prometheus: kube-state-metrics for which pods held
-GPUs, NVIDIA's DCGM exporter for how busy each GPU was, vLLM, SGLang, TGI, llama.cpp or TEI for what each model server did, and OpenCost
-for prices if you run it. It never talks to the Kubernetes API and changes nothing. Every finding comes with its
+GPUs, NVIDIA's DCGM exporter for how busy each GPU was, the model servers' own metrics (vLLM, SGLang, TGI, TEI, llama.cpp
+or Triton) for what each did, and OpenCost for prices if you run it. It never talks to the Kubernetes API and changes nothing. Every finding comes with its
 evidence, the GPU-hours and money it wastes, and the fix.
 
 ```text
@@ -90,7 +90,7 @@ and recording a window to analyse offline or share redacted.
 |---|---|---|
 | kube-state-metrics | which pods held GPUs, on which node, for which workload | nothing to analyse |
 | DCGM exporter, with pod mapping | how busy each GPU was | no idle GPU can be found |
-| vLLM, SGLang, TGI, llama.cpp or TEI `/metrics`, scraped by a PodMonitor | traffic, KV cache, tokens | no model costs or serving rules |
+| vLLM, SGLang, TGI, TEI, llama.cpp or Triton metrics, scraped by a PodMonitor | traffic, KV cache, tokens | no model costs or serving rules |
 | OpenCost (optional) | GPU prices per node | give prices with `--prices` or `--price` |
 
 The DCGM exporter renamed its fields and changed their units in 4.9.0; gpucost reads both naming schemes and converts
