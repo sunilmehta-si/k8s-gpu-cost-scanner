@@ -7,6 +7,7 @@ import (
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/price"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 )
 
 func TestModelCosts(t *testing.T) {
@@ -66,8 +67,57 @@ func TestBlindSpots(t *testing.T) {
 	if _, ok := codes["B003"]; !ok {
 		t.Error("unknown product not reported")
 	}
+	// No model server at all is said once, not for each signal of each server.
 	joined := strings.Join(gaps, "\n")
-	if !strings.Contains(joined, "vllm_running") || strings.Contains(joined, "sglang_running") || !strings.Contains(joined, "GPU activity") {
+	if strings.Contains(joined, "vllm_running") || strings.Contains(joined, "sglang_running") ||
+		strings.Count(joined, "no model server metrics") != 1 || !strings.Contains(joined, "GPU activity") {
 		t.Errorf("collection gaps = %s", joined)
+	}
+}
+
+// A fleet that serves with one model server is not told about the others it does not run, vLLM included; a
+// signal missing from the server it does run is still a gap.
+func TestBlindSpotsNameOnlyTheServersInUse(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.activity("search", "embed-0", "GPU-a", constant(0.5))
+	w.tei("search", "embed-0", constant(30), 330, 4e6)
+	w.s.Note("vllm_running: skipped, the server has none of vllm:num_requests_running")
+	w.s.Note("vllm_kv_usage: skipped, the server has none of vllm:kv_cache_usage_perc")
+	w.s.Note("triton_requests: skipped, the server has none of nv_inference_request_success")
+	w.s.Note("tei_prompt_tokens: skipped, the server has none of te_request_input_length_sum")
+	var gaps []string
+	for _, b := range w.run().BlindSpots {
+		if b.Code == "B005" {
+			gaps = append(gaps, b.Detail)
+		}
+	}
+	if len(gaps) != 1 || !strings.HasPrefix(gaps[0], "tei_prompt_tokens") {
+		t.Errorf("collection gaps = %q", gaps)
+	}
+}
+
+// A model that reads tokens and generates none is priced per million input tokens; one with output is not, since
+// its cost is not split between the two.
+func TestInputOnlyModelIsPricedPerInputToken(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.tei("search", "embed-0", constant(30), 330, 4e6)
+	w.pod("ml", "chat-0", "n1", "chat", 1, always)
+	w.vllm("ml", "chat-0", "m", constant(2), nil, 2e6, 500)
+	w.s.Instant["vllm_prompt_tokens"] = append(w.s.Instant["vllm_prompt_tokens"], prom.Sample{Labels: prom.Labels{"namespace": "ml", "pod": "chat-0"}, Value: 8e6})
+	r := w.run()
+	byWorkload := map[string]ModelCost{}
+	for _, m := range r.Models {
+		byWorkload[m.Workload] = m
+	}
+	// 11 GPU-hours at 2 an hour over 4M input tokens.
+	if m := byWorkload["Deployment/embed"]; m.Engine != "tei" || !near(m.CostPerMillionInputTokens, 5.5) || !near(m.GPUHoursPerMillionInputTokens, 2.75) || m.CostPerMillionTokens != 0 {
+		t.Errorf("embeddings model = %+v", m)
+	}
+	if m := byWorkload["Deployment/chat"]; !near(m.CostPerMillionTokens, 11) || m.CostPerMillionInputTokens != 0 || m.PromptTokens != 8e6 {
+		t.Errorf("chat model = %+v", m)
 	}
 }

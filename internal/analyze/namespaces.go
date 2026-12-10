@@ -11,6 +11,8 @@ type NamespaceCost struct {
 	Priced    bool    `json:"priced"`
 	Activity  float64 `json:"activity"`
 	Measured  bool    `json:"measured"`
+	// EnergyKWh is the energy the namespace's GPUs drew, where the DCGM exporter reported their power.
+	EnergyKWh float64 `json:"energy_kwh"`
 	// WasteGPUHours and WasteCost are the namespace's pods' GPU-hours the findings counted as waste. Node-level
 	// waste, GPUs no pod requested, belongs to no namespace and is not shared out.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
@@ -38,6 +40,8 @@ func (a *analysis) namespaces() []NamespaceCost {
 			measured[ns.Namespace] += m
 			active[ns.Namespace] += m * p.Usage.Activity.Avg
 		}
+		kwh, _ := energy(p)
+		ns.EnergyKWh += kwh
 		if w := a.claimed[p.Key]; w > 0 {
 			ns.WasteGPUHours += w
 			wc, _ := a.cost(p.Node, w)

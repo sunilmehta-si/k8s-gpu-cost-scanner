@@ -30,13 +30,15 @@ const (
 const usage = `gpucost finds the GPUs a Kubernetes inference cluster pays for and does not use,
 and what each model costs per hour and per million tokens.
 
-It reads kube-state-metrics, the NVIDIA DCGM exporter, vLLM or SGLang, and optionally
-OpenCost from Prometheus. It never talks to the Kubernetes API and changes nothing.
+It reads kube-state-metrics, the NVIDIA DCGM exporter, the model servers' own metrics
+(vLLM, SGLang, TGI, llama.cpp, TEI or Triton) and optionally OpenCost from Prometheus.
+It never talks to the Kubernetes API and changes nothing.
 
 Usage:
   gpucost scan    --prometheus URL [flags]   analyse a window and report waste and cost
   gpucost scan    --snapshot FILE  [flags]   analyse a recorded window again, offline
   gpucost record  --prometheus URL -o FILE   save a window's raw metrics for later
+  gpucost diff    BEFORE.json AFTER.json     compare two JSON reports: new, resolved, changed
   gpucost doctor  --prometheus URL           check the cluster exports what gpucost needs
   gpucost explain [RULE]                     what a finding means and how to fix it
   gpucost version                            print the version
@@ -57,6 +59,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = runScan(ctx, rest, stdout, stderr)
 	case "record":
 		err = runRecord(ctx, rest, stdout, stderr)
+	case "diff":
+		err = runDiff(rest, stdout, stderr)
 	case "doctor":
 		err = runDoctor(ctx, rest, stdout, stderr)
 	case "explain":
@@ -218,6 +222,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	fs.Float64Var(&th.IdleActivity, "idle-activity", th.IdleActivity, "a GPU is idle when its 95th-percentile activity is below this share")
 	fs.Float64Var(&th.MinHours, "min-hours", th.MinHours, "judge only pods that held GPUs at least this many hours")
 	fs.Float64Var(&th.KVTarget, "kv-target", th.KVTarget, "KV cache share one replica may fill at peak, for sizing replicas")
+	fs.Float64Var(&th.IdleStretch, "idle-stretch", th.IdleStretch, "a model with no request for this many `hours` in a row could have scaled to zero; 0 turns the rule off")
 	fs.Float64Var(&th.LowDuty, "low-duty", th.LowDuty, "a serving pod is mostly idle when busy for less than this share of its time")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -349,6 +354,9 @@ func checkThresholds(t analyze.Thresholds) error {
 	}
 	if t.MinHours < 0 {
 		return usagef("--min-hours must not be negative")
+	}
+	if t.IdleStretch < 0 {
+		return usagef("--idle-stretch must not be negative")
 	}
 	return nil
 }

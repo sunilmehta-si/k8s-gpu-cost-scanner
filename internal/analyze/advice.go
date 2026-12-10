@@ -8,20 +8,29 @@ import "fmt"
 func (a *analysis) lowDuty() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || p.RunningHours < a.t.MinHours || e.BusyShare >= a.t.LowDuty || !e.Running.Measured() {
+		if e == nil || p.RunningHours < a.t.MinHours || e.BusyShare >= a.t.LowDuty || !e.Measured() {
 			continue
 		}
 		if a.unclaimed(p) <= 0 {
 			continue
 		}
 		eq, _ := a.f.GPUEquivalents(p)
-		idle := eq * (1 - e.BusyShare)
-		ev := []string{
-			fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours),
-			fmt.Sprintf("%s had a request running in %s of the steps, at most %g at once", engineName(e), pct(e.BusyShare), e.Running.Max),
+		// Hours the idle-stretch rule already counted as waste are not reported as idle again.
+		idle := eq*(1-e.BusyShare) - a.stretched[p.Key]
+		if idle <= 0 {
+			continue
 		}
-		if e.HasCounts {
+		ev := []string{fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours)}
+		if e.HasGauge() {
+			ev = append(ev, fmt.Sprintf("%s had a request running in %s of the steps, at most %g at once", engineName(e), pct(e.BusyShare), e.Running.Max))
+		} else {
+			ev = append(ev, fmt.Sprintf("%s answered a request in %s of the steps", engineName(e), pct(e.BusyShare)))
+		}
+		switch {
+		case e.HasCounts && e.CountsRequests:
 			ev = append(ev, fmt.Sprintf("finished %.0f requests and generated %.0f tokens", e.Requests, e.GenerationTokens))
+		case e.HasCounts:
+			ev = append(ev, fmt.Sprintf("generated %.0f tokens", e.GenerationTokens))
 		}
 		sev := Info
 		if idle >= a.t.MediumHours {
@@ -50,13 +59,14 @@ func (a *analysis) oversized() {
 		if a.claimed[p.Key] > 0 || u.Activity.P95 < a.t.IdleActivity || u.Activity.P95 >= a.t.Oversized {
 			continue
 		}
-		if e := p.Engine; e != nil && (!e.KV.Measured() || e.KV.Max >= a.t.Oversized || e.BusyShare < a.t.LowDuty) {
+		// A server with no KV cache gauge is judged on its GPU activity alone, like a pod that serves nothing.
+		if e := p.Engine; e != nil && (e.BusyShare < a.t.LowDuty || (e.ReportsKV() && (!e.KV.Measured() || e.KV.Max >= a.t.Oversized))) {
 			continue
 		}
 		ev := []string{
 			fmt.Sprintf("GPU activity: average %s, 95th percentile %s over %.1f hours", pct(u.Activity.Avg), pct(u.Activity.P95), p.RunningHours),
 		}
-		if e := p.Engine; e != nil {
+		if e := p.Engine; e != nil && e.ReportsKV() {
 			ev = append(ev, fmt.Sprintf("%s KV cache use peaked at %s", engineName(e), pct(e.KV.Max)))
 		}
 		a.findings = append(a.findings, Finding{

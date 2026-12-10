@@ -8,9 +8,11 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 |---|---|---|
 | [GPU003](#gpu003-engine-asleep) | Engine asleep while holding GPUs | yes |
 | [GPU002](#gpu002-no-traffic) | Model served no traffic | yes |
+| [GPU008](#gpu008-idle-stretch) | Model idle for hours at a stretch | yes |
 | [GPU001](#gpu001-idle-gpu) | GPUs held but never used | yes |
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
+| [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
 
@@ -24,11 +26,19 @@ A vLLM engine spent a tenth of its time or more in sleep mode while its pod kept
 
 ## GPU002 no-traffic
 
-A vLLM or SGLang pod held GPUs for at least --min-hours and finished no request and generated no token in the window.
+A serving pod (vLLM, SGLang, TGI, TEI, llama.cpp or Triton) held GPUs for at least --min-hours and finished no request and generated no token in the window.
 
-**How it is found.** Reads increase() of the engine's request and generation-token counters over the window. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
+**How it is found.** Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
 
 **Fix.** Scale it to zero while nothing calls it (KServe minReplicas: 0, KEDA minReplicaCount: 0, Knative) or remove it. First check clients are not failing to reach it: a broken route also shows as no traffic.
+
+## GPU008 idle-stretch
+
+A serving workload had traffic in the window, and then no request running on any replica for --idle-stretch (2) hours or more in a row while its pods kept their GPUs.
+
+**How it is found.** A step is idle when every replica reported nothing running and finished no request since the step before (the request counter's increase per step, so a request between two samples is not missed). Steps an engine did not report or spent in sleep mode end a stretch, and a stretch in which the GPUs stayed busy is dropped. Waste is each stretch's GPU-hours less its first 30 minutes, for the delay before scaling down and the start after.
+
+**Fix.** Scale to zero while nothing calls the model: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the gateway's request rate, or on a cron trigger when the idle hours repeat daily. Check the model's load time is an acceptable wait for the first request.
 
 ## GPU001 idle-gpu
 
@@ -54,17 +64,25 @@ A node offered GPUs that no pod requested.
 
 **Fix.** Let the cluster autoscaler remove the node or shrink its pool, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. Pending pods at the same time mean the free GPUs are fragmented.
 
+## GPU009 unschedulable-while-free
+
+Pods asking for whole GPUs could be scheduled on no node for at least --min-hours pod-hours while the fleet had GPUs no pod requested.
+
+**How it is found.** Reads the GPU requests of pods kube-state-metrics marks unschedulable (kube_pod_status_unschedulable) and, at each step, the GPUs each node had unrequested. The waiting time is split three ways: a node had enough free, so the GPU count was not the obstacle; the fleet had enough in all and no node had, so the free GPUs were in pieces; or fewer were free than the pod asks for. Not counted as waste: GPU004 counts the free GPU-hours. MIG slices are not judged.
+
+**Fix.** By the cause that lasted longest. A node had room: read the pod's scheduling events for the taint, selector, affinity, CPU, memory or quota that kept it off. In pieces: bin-pack GPU pods so whole nodes stay free. Too few free: release the GPUs the other findings name before adding nodes.
+
 ## GPU006 low-duty
 
-A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps.
+A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI, Triton), the steps it answered a request in count.
 
-**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
+**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
 
 **Fix.** Scale to zero between bursts if the model's cold start is acceptable; otherwise share the GPU: several small models per GPU, MIG slices, or one pool serving several models.
 
 ## GPU007 oversized-gpu
 
-A pod did real work, but its GPU activity and, for serving pods, its KV cache use both peaked under 30%.
+A pod did real work, but its GPU activity and, for servers that report it, its KV cache use both peaked under 30%.
 
 **How it is found.** Advice only. GPU memory is not used to size the GPU, since vLLM and SGLang reserve most of it whatever the model needs.
 

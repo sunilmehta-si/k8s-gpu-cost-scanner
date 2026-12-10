@@ -32,7 +32,8 @@ type Usage struct {
 	Coverage float64 `json:"coverage"`
 	// MemoryPeak is the highest memory use of any of the pod's GPUs, as a share of capacity.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
-	// PowerWatts is the pod's GPUs' summed average power draw.
+	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it. Zero
+	// when the exporter reported none, and for MIG slices, whose share of the GPU's power is not known.
 	PowerWatts float64 `json:"power_watts,omitempty"`
 	// GPUs is how many GPU series the exporter mapped to the pod.
 	GPUs int `json:"gpus"`
@@ -100,6 +101,22 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	power := map[string]float64{}
 	for _, smp := range s.Instant["gpu_power_watts"] {
 		power[gpuID(smp.Labels)] = smp.Value
+	}
+	// A pod's power is that of the GPUs it held, each averaged over the time it was the pod's: one sample for each
+	// pair of GPU and pod, so a GPU that changed hands is shared out rightly. A second scrape of the same pair is
+	// not added. MIG instances are left out: the exporter reports the whole GPU's power on each.
+	pairPower := map[PodKey]map[string]float64{}
+	for _, smp := range s.Instant["gpu_power_watts"] {
+		key, ok := podOf(smp.Labels)
+		if !ok || f.Pods[key] == nil || isNaN(smp.Value) || smp.Labels["GPU_I_ID"] != "" {
+			continue
+		}
+		if pairPower[key] == nil {
+			pairPower[key] = map[string]float64{}
+		}
+		if id := gpuID(smp.Labels); smp.Value > pairPower[key][id] {
+			pairPower[key][id] = smp.Value
+		}
 	}
 	memPeak := map[string]float64{}
 	for _, series := range s.Range["gpu_memory_used_bytes"] {
@@ -199,9 +216,11 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if held := len(pod.held); held > 0 {
 			u.Coverage = float64(len(steps)) / float64(held)
 		}
+		for _, w := range pairPower[key] {
+			u.PowerWatts += w
+		}
 		for _, g := range gpusOf[key] {
 			u.GPUs++
-			u.PowerWatts += g.PowerWatts
 			if g.MemoryPeak > u.MemoryPeak {
 				u.MemoryPeak = g.MemoryPeak
 			}

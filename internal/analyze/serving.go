@@ -16,12 +16,23 @@ func (a *analysis) noTraffic() {
 		}
 		var silent bool
 		var ev []string
-		if e.HasCounts {
+		switch {
+		case e.HasCounts && e.CountsRequests:
 			silent = e.Requests == 0 && e.GenerationTokens == 0
 			ev = append(ev, fmt.Sprintf("%s finished 0 requests and generated 0 tokens in the window", engineName(e)))
-		} else {
+			if !e.Generates() {
+				ev[len(ev)-1] = fmt.Sprintf("%s answered 0 requests in the window", engineName(e))
+			}
+		case e.HasCounts:
+			// Prompt tokens count as work: a server answering only embeddings generates none.
+			silent = e.GenerationTokens == 0 && e.PromptTokens == 0 && e.Running.Max == 0
+			ev = append(ev, fmt.Sprintf("%s processed 0 tokens in the window and never had a request running (it counts no requests)", engineName(e)))
+		case e.HasGauge():
 			silent = e.Running.Measured() && e.Running.Max == 0
 			ev = append(ev, fmt.Sprintf("%s never had a request running (its request and token counters were not collected)", engineName(e)))
+		default:
+			silent = e.Measured() && e.BusyShare == 0
+			ev = append(ev, fmt.Sprintf("%s answered no request in any step (its counters over the window were not collected)", engineName(e)))
 		}
 		if !silent {
 			continue
@@ -87,11 +98,7 @@ func (a *analysis) asleep() {
 }
 
 func engineName(e *fleet.Engine) string {
-	name := "vLLM"
-	if e.Kind == fleet.SGLang {
-		name = "SGLang"
-	}
-	return name + " (" + modelText(e) + ")"
+	return fleet.EngineName(e.Kind) + " (" + modelText(e) + ")"
 }
 
 func modelText(e *fleet.Engine) string {

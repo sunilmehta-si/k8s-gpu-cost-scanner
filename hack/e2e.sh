@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# End-to-end test: backfill the synthetic fleet into a real Prometheus, record it with gpucost, and check the
-# report against the committed one.
+# End-to-end test: backfill each synthetic fleet into a real Prometheus, record it with gpucost, and check the
+# report against the committed one. The demo fleet is the one in the README; demo-later is the same fleet a week
+# on, for gpucost diff; the servers fleet runs the queries of the model servers the demo has none of.
 #
 #   hack/e2e.sh            run the test
-#   hack/e2e.sh --update   also rewrite testdata/demo.snapshot.json.gz from this run
+#   hack/e2e.sh --update   also rewrite the recordings in testdata/ from this run
 #
 # Needs Go and curl. Downloads Prometheus (version and checksums pinned below) into .e2e/.
 set -euo pipefail
@@ -19,7 +20,6 @@ prom_sha256() {
   esac
 }
 PORT=${PORT:-19090}
-END=2026-11-01T00:00:00Z
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 work="$root/.e2e"
@@ -46,34 +46,51 @@ if [[ ! -x "$dir/prometheus" ]]; then
   tar -xzf "$tarball" -C "$work"
 fi
 
-echo "e2e: generating the synthetic fleet"
-rm -rf -- "${work:?}/data"
-go run ./hack/synthfleet > "$work/demo.om"
-"$dir/promtool" tsdb create-blocks-from openmetrics "$work/demo.om" "$work/data" > /dev/null
+# record backfills one scenario into a fresh Prometheus and records the window to .e2e/<scenario>.snapshot.json.gz.
+record() {
+  local name=$1
+  echo "e2e: $name: generating the synthetic fleet"
+  rm -rf -- "${work:?}/data"
+  go run ./hack/synthfleet "$name" > "$work/$name.om"
+  "$dir/promtool" tsdb create-blocks-from openmetrics "$work/$name.om" "$work/data" > /dev/null
 
-echo "e2e: starting Prometheus $PROM_VERSION on 127.0.0.1:$PORT"
-# The data is from a fixed date in the past: keep it, whatever today is.
-"$dir/prometheus" --config.file=hack/prometheus.yml --storage.tsdb.path="$work/data" \
-  --storage.tsdb.retention.time=100y --web.listen-address="127.0.0.1:$PORT" --log.level=warn &
-prom=$!
-trap 'kill $prom 2>/dev/null || true' EXIT
-for _ in $(seq 1 60); do
-  curl -fs "http://127.0.0.1:$PORT/-/ready" > /dev/null 2>&1 && break
-  sleep 1
-done
-curl -fs "http://127.0.0.1:$PORT/-/ready" > /dev/null || { echo "e2e: Prometheus did not become ready" >&2; exit 1; }
+  echo "e2e: $name: starting Prometheus $PROM_VERSION on 127.0.0.1:$PORT"
+  # The data is from a fixed date in the past: keep it, whatever today is.
+  "$dir/prometheus" --config.file=hack/prometheus.yml --storage.tsdb.path="$work/data" \
+    --storage.tsdb.retention.time=100y --web.listen-address="127.0.0.1:$PORT" --log.level=warn &
+  prom=$!
+  for _ in $(seq 1 60); do
+    curl -fs "http://127.0.0.1:$PORT/-/ready" > /dev/null 2>&1 && break
+    sleep 1
+  done
+  curl -fs "http://127.0.0.1:$PORT/-/ready" > /dev/null || { echo "e2e: Prometheus did not become ready" >&2; exit 1; }
 
-echo "e2e: recording the window with gpucost"
-go run ./cmd/gpucost record --prometheus "http://127.0.0.1:$PORT" --end "$END" --window 24h --step 5m \
-  -o "$work/demo.snapshot.json.gz" --verbose
+  echo "e2e: $name: recording the window with gpucost"
+  go run ./cmd/gpucost record --prometheus "http://127.0.0.1:$PORT" --end "$(go run ./hack/synthfleet --end "$name")" --window 24h --step 5m \
+    -o "$work/$name.snapshot.json.gz" --verbose
+  kill "$prom"
+  wait "$prom" 2>/dev/null || true
+  prom=
+}
+
+prom=
+trap '[[ -z "$prom" ]] || kill "$prom" 2>/dev/null || true' EXIT
+record demo
+record demo-later
+record servers
 
 if [[ "${1:-}" == "--update" ]]; then
-  # An intended change to the queries or the scenario: commit this recording and the reports it gives.
+  # An intended change to the queries or a scenario: commit these recordings and the reports they give.
   cp "$work/demo.snapshot.json.gz" testdata/demo.snapshot.json.gz
-  go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
-  echo "e2e: updated testdata/demo.snapshot.json.gz and testdata/golden; review the diff"
+  cp "$work/demo-later.snapshot.json.gz" testdata/demo-later.snapshot.json.gz
+  cp "$work/servers.snapshot.json.gz" testdata/servers.snapshot.json.gz
+  GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
+    go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
+  echo "e2e: updated the recordings in testdata/ and testdata/golden; review the diff"
 fi
 
-echo "e2e: comparing the report with the committed one"
-GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" go test -count=1 -run 'TestDemo' ./internal/analyze ./internal/cli
+echo "e2e: comparing the reports with the committed ones"
+GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
+  GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" \
+  go test -count=1 -run 'TestDemo|TestServers' ./internal/analyze ./internal/cli
 echo "e2e: passed"

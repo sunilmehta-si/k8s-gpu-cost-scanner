@@ -80,12 +80,32 @@ func TestCollectPicksVariantsAndNotesGaps(t *testing.T) {
 
 func TestDiscoverFallsBackToInstantQuery(t *testing.T) {
 	f := &fake{namesErr: errors.New("match[] unsupported")}
-	names, err := Discover(context.Background(), f, window(t))
+	names, note, err := Discover(context.Background(), f, window(t))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(names) != 1 || names[0] != "kube_pod_owner" {
 		t.Errorf("names = %v", names)
+	}
+	// The fallback can miss a metric that stopped before the window's end: the snapshot says it was used.
+	if !strings.Contains(note, "match[] unsupported") || !strings.Contains(note, "stopped before then") {
+		t.Errorf("note = %q", note)
+	}
+	snap, err := Collect(context.Background(), f, window(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, n := range snap.Notes {
+		found = found || strings.HasPrefix(n, "metric discovery:")
+	}
+	if !found {
+		t.Errorf("notes = %v", snap.Notes)
+	}
+
+	// A server that lists its names needs no note.
+	if _, note, err := Discover(context.Background(), &fake{names: []string{"kube_pod_owner"}}, window(t)); err != nil || note != "" {
+		t.Errorf("note = %q, err = %v", note, err)
 	}
 }
 

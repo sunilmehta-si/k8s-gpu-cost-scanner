@@ -50,13 +50,24 @@ value. A pod is judged idle only when at least half its GPU time was measured (`
 
 ## Serving engines
 
-vLLM and SGLang export what they are doing: requests running and waiting, KV cache use, and counters of finished
-requests and generated tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
+vLLM, SGLang, Hugging Face's Text Generation Inference (TGI) and Text Embeddings Inference (TEI), llama.cpp's
+server and NVIDIA's Triton Inference Server export what they are doing: requests running and waiting, KV cache use (vLLM and SGLang), and counters of
+finished requests and tokens. Their series are tied to pods by the scrape's target labels (`namespace` and `pod`
 from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `kubernetes_pod_name`).
 
 - vLLM's data-parallel engines (the `engine` label) each run their own batch, so their running and waiting requests
   add up; their KV cache use is averaged.
 - SGLang repeats the scheduler's numbers on every tensor-parallel rank, so its ranks are not added.
+- TGI names no model in its metrics, so its models are listed by workload, and has no KV cache gauge, so GPU005
+  does not size its replicas. Its token counts are the sums of its per-request histograms.
+- llama.cpp's server (started with `--metrics`) counts tokens and no requests. A step it processed a token in,
+  prompt or generated, is a step it worked in, so a server that answers only embeddings is not taken for idle.
+- TEI has no gauge of requests running. Its load is the requests it answered in each step, so its busy share is
+  the share of steps it answered one in: an upper bound on the time it was busy, since one short request marks
+  its whole step. With no KV cache to read, GPU007 judges it on GPU activity alone.
+- Triton has one series per model and often serves several from one pod. A pod's load is all its models together,
+  and it is listed under the one model's name or as "3 models". It counts requests and no tokens, so it has a cost
+  and no cost per token. With its vLLM backend it exports vLLM's metrics too, and the pod is read as vLLM.
 - A server scraped twice (two jobs, two Prometheus replicas) is collapsed.
 - Token and request counts are `increase()` over the window, which handles counter resets.
 - A pod's **busy share** is the share of the steps it held GPUs with at least one request running.
@@ -64,7 +75,7 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from seven rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from nine rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
@@ -72,13 +83,33 @@ The [findings reference](findings.md) has each rule's exact test.
 |---|---|---|
 | 1 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
 | 2 | GPU002 no traffic | all the pod's GPU-hours |
-| 3 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 4 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
-| 5 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
-| 6 | GPU006 low duty | none: idle GPU-hours are reported apart |
-| 7 | GPU007 oversized | none: advice |
+| 3 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
+| 4 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
+| 5 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
+| 6 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
+| 7 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 8 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 9 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
+
+**Idle stretches (GPU008).** A step is idle for a workload when every replica holding GPUs reported nothing
+running and finished no request since the step before. The second test reads the request counter's increase per
+step, because a gauge sampled once a step misses a request that came and went between two samples; snapshots
+recorded before 0.2.0 lack it, and then the gauge alone decides. Consecutive idle steps make a stretch. A step an
+engine did not report, or spent in sleep mode, ends one, and a stretch in which the GPUs' activity averaged twice
+`--idle-activity` or more is dropped. Each stretch of at least `--idle-stretch` hours (2) is waste, less its first
+30 minutes: an autoscaler waits before it scales to zero, and the model has to load again at the end. Shorter gaps
+stay with GPU006 as advice, since recovering them costs a cold start each.
+
+**Pods that could not be scheduled (GPU009).** kube-state-metrics marks a pod the scheduler could place on no node
+(`kube_pod_status_unschedulable`). For each such pod asking for whole GPUs, and each step it waited, gpucost
+compares what it asks for with the GPUs each node had unrequested. If a node had enough, the GPU count was not the
+obstacle: a taint, a selector, CPU, memory or a quota was. If the fleet had enough in all and no node did, the
+free GPUs were in pieces. If fewer were free than the pod asks for, the fleet was short while some GPUs sat
+unrequested. The finding gives the hours of each and the fix for the longest. It is advice: the free GPU-hours
+are GPU004's, and counting the waiting pod's too would count them twice. A pod that waits on a full fleet is not
+reported, and MIG slices are not judged.
 
 **Replica sizing (GPU005).** At each step, the replicas needed are the KV cache in use across all replicas divided
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
@@ -98,7 +129,17 @@ model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_co
 default. A node with no price is reported in GPU-hours and named as a blind spot. See [pricing](pricing.md).
 
 **Cost per million tokens** is a model's cost over the window divided by the output tokens it generated, times a
-million: what a million tokens cost at the utilization actually seen, idle time included.
+million: what a million tokens cost at the utilization actually seen, idle time included. A model that read tokens
+and generated none (embeddings, a reranker, a classifier) is priced per million input tokens instead, and the report
+says so; a model with output is never priced per input token, since its cost is not split between the two.
+
+**Energy** is what the requested GPUs drew, in kilowatt-hours. The DCGM exporter reports each GPU's power with the
+pod that held it; gpucost averages that over the time the pod held the GPU, adds up the pod's GPUs, and multiplies
+by the hours the pod ran. The report gives it per model, workload and namespace, per million tokens in the JSON
+report (`kwh_per_million_tokens`), and says for what share of requested GPU-hours power was reported. It is the
+GPUs' draw alone: not the node's CPUs, memory or fans, not cooling, and not the GPUs no pod requested. MIG slices
+are left out, since the exporter reports the whole GPU's power on each slice. gpucost does not turn energy into
+emissions: that needs the grid's carbon intensity at the site and hour, which Prometheus does not have.
 
 ## Blind spots
 
@@ -126,7 +167,7 @@ collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-
 ## How it is tested
 
 - Each rule and each step above has unit tests on hand-built snapshots.
-- A synthetic fleet (three nodes, seven workloads, one problem each) is backfilled into a real Prometheus 3.15.1
+- A synthetic fleet (four nodes, eight workloads, one problem each) is backfilled into a real Prometheus 3.15.1
   with promtool and scanned by gpucost. Each finding is checked against the answer the scenario was built to have,
   and nothing else may count as waste (`hack/e2e.sh`, run in CI).
 - The recording of that fleet is committed, so the same checks and the golden reports in every format run in

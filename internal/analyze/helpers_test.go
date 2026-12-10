@@ -93,6 +93,30 @@ func (w *world) vllm(ns, pod, model string, running, kv func(int) float64, gener
 	w.s.Instant["vllm_requests"] = append(w.s.Instant["vllm_requests"], prom.Sample{Labels: l, Value: requests})
 }
 
+// unschedulable adds a pod that asked for gpus GPUs and could be scheduled nowhere at the steps where waiting(i)
+// is true, owned by a Job when job is not empty.
+func (w *world) unschedulable(ns, name, job string, gpus float64, waiting func(int) bool) {
+	w.s.Range["pod_gpu_unschedulable"] = append(w.s.Range["pod_gpu_unschedulable"], prom.Series{
+		Labels: prom.Labels{"namespace": ns, "pod": name, "resource": "nvidia_com_gpu"},
+		Points: w.series(func(i int) float64 {
+			if waiting(i) {
+				return gpus
+			}
+			return math.NaN()
+		}),
+	})
+	if job != "" {
+		w.s.Instant["pod_owner"] = append(w.s.Instant["pod_owner"], prom.Sample{Labels: prom.Labels{"namespace": ns, "pod": name, "owner_kind": "Job", "owner_name": job}})
+	}
+}
+
+// finished adds the requests a pod's vLLM finished in each step.
+func (w *world) finished(ns, pod string, vals func(int) float64) {
+	w.s.Range["vllm_finished"] = append(w.s.Range["vllm_finished"], prom.Series{
+		Labels: prom.Labels{"namespace": ns, "pod": pod, "engine": "0"}, Points: w.series(vals),
+	})
+}
+
 func always(int) bool { return true }
 
 // run analyses the world with a flat price of 2 per GPU-hour and the default thresholds.
@@ -108,6 +132,18 @@ func (w *world) runWith(tune func(*Thresholds)) *Report {
 		tune(&th)
 	}
 	return Run(f, w.s, price.Resolve(tb, f, w.s), Options{Thresholds: th, Now: time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)})
+}
+
+// runIn analyses the world with the report limited to the given namespaces.
+func (w *world) runIn(namespaces ...string) *Report {
+	f := fleet.Build(w.s)
+	tb := price.NewTable()
+	tb.Set("*", 2, "test")
+	only := map[string]bool{}
+	for _, ns := range namespaces {
+		only[ns] = true
+	}
+	return Run(f, w.s, price.Resolve(tb, f, w.s), Options{Namespaces: only, Now: time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)})
 }
 
 func findings(r *Report, rule string) []Finding {

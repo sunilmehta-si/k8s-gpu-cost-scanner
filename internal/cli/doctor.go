@@ -144,6 +144,21 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 
+	if hasActivity && len(f.Pods) > 0 {
+		powered := 0
+		for _, p := range f.Pods {
+			if p.Usage.PowerWatts > 0 {
+				powered++
+			}
+		}
+		switch {
+		case powered > 0:
+			add("ok", fmt.Sprintf("DCGM exporter: power draw for %s, so the report gives energy in kWh", podsOf(powered, len(f.Pods))), "")
+		default:
+			add("skip", "DCGM exporter: no power draw (DCGM_FI_DEV_POWER_USAGE), so the report leaves energy out", "")
+		}
+	}
+
 	// Serving engines.
 	serving := map[string]int{}
 	for _, p := range f.Pods {
@@ -151,16 +166,23 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			serving[p.Engine.Kind]++
 		}
 	}
-	for _, e := range []struct{ kind, name, metric string }{{fleet.VLLM, "vLLM", "vllm:num_requests_running"}, {fleet.SGLang, "SGLang", "sglang:num_running_reqs"}} {
+	var absent []string
+	for _, e := range fleet.Engines {
 		switch {
-		case serving[e.kind] > 0:
-			add("ok", fmt.Sprintf("%s: serving metrics for %d GPU pods", e.name, serving[e.kind]), "")
-		case s.Has(e.metric):
-			add("warn", fmt.Sprintf("%s: metrics found, but not labelled with the pod serving them", e.name),
+		case serving[e.Kind] > 0:
+			add("ok", fmt.Sprintf("%s: serving metrics for %s", e.Name, pods(serving[e.Kind])), "")
+		case s.Has(e.Probe):
+			add("warn", fmt.Sprintf("%s: metrics found, but not labelled with the pod serving them", e.Name),
 				"Scrape the servers with a PodMonitor or ServiceMonitor so each series carries namespace and pod.")
 		default:
-			add("skip", fmt.Sprintf("%s: not found (fine if you do not run it; model costs and the serving rules need it)", e.name), "")
+			absent = append(absent, e.Name)
 		}
+	}
+	switch {
+	case len(absent) == len(fleet.Engines):
+		add("skip", "Model servers: none found ("+fleet.EngineNames()+"); fine for a fleet that serves no models, but model costs and the serving rules need one", "")
+	case len(absent) > 0:
+		add("skip", "Not found, and fine if you do not run them: "+strings.Join(absent, ", "), "")
 	}
 
 	// Products and prices.
@@ -204,4 +226,20 @@ func wrapText(s string, width int) []string {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// pods counts GPU pods in words: "1 GPU pod", "7 GPU pods".
+func pods(n int) string {
+	if n == 1 {
+		return "1 GPU pod"
+	}
+	return fmt.Sprintf("%d GPU pods", n)
+}
+
+// podsOf is "7 of 10 GPU pods".
+func podsOf(n, total int) string {
+	if total == 1 {
+		return fmt.Sprintf("%d of 1 GPU pod", n)
+	}
+	return fmt.Sprintf("%d of %d GPU pods", n, total)
 }

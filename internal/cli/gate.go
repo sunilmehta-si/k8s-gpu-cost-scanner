@@ -44,11 +44,9 @@ func (g gate) check(r *analyze.Report) error {
 		why = append(why, fmt.Sprintf("recoverable waste %.1f GPU-hours is over the %.1f limit", s.WasteGPUHours, g.overGPUHours))
 	}
 	if g.onSeverity != "" {
-		order := map[analyze.Severity]int{analyze.High: 0, analyze.Medium: 1, analyze.Low: 2}
-		limit := order[analyze.Severity(g.onSeverity)]
 		n := 0
 		for sev, c := range s.Findings {
-			if rank, ok := order[sev]; ok && rank <= limit {
+			if sev.AtLeast(analyze.Severity(g.onSeverity)) {
 				n += c
 			}
 		}

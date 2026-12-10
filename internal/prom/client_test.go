@@ -206,14 +206,19 @@ func TestLabelsKeyIsSorted(t *testing.T) {
 
 func TestLabelValues(t *testing.T) {
 	c := server(t, func(w http.ResponseWriter, r *http.Request) {
-		r.ParseForm()
+		// Prometheus answers a POST to the label API with 405 Method Not Allowed.
+		if r.Method != http.MethodGet {
+			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+			return
+		}
 		if r.URL.Path != "/prom/api/v1/label/__name__/values" {
 			t.Errorf("path = %s", r.URL.Path)
 		}
-		if got := r.PostForm["match[]"]; len(got) != 2 || got[0] != `{__name__=~"DCGM_.*"}` {
+		q := r.URL.Query()
+		if got := q["match[]"]; len(got) != 2 || got[0] != `{__name__=~"DCGM_.*"}` {
 			t.Errorf("match[] = %v", got)
 		}
-		if r.PostForm.Get("start") == "" || r.PostForm.Get("end") == "" {
+		if q.Get("start") == "" || q.Get("end") == "" {
 			t.Error("start or end missing")
 		}
 		w.Write([]byte(`{"status":"success","data":["vllm:num_requests_running","DCGM_FI_DEV_GPU_UTIL"]}`))

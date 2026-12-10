@@ -38,6 +38,42 @@ func TestReadmeExampleIsRealOutput(t *testing.T) {
 	}
 }
 
+// TestRunningDocDiffExampleIsRealOutput checks every line of the comparison shown in docs/running.md is a line of
+// the golden comparison of the two demo fleets, and that what the text says about it is what it shows.
+func TestRunningDocDiffExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	goldenText := read(t, "testdata", "golden", "demo.diff.txt")
+	golden := map[string]bool{}
+	for _, l := range strings.Split(goldenText, "\n") {
+		golden[l] = true
+	}
+	start := strings.Index(doc, "```text\n$ gpucost diff")
+	if start < 0 {
+		t.Fatal("no example comparison in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	n := 0
+	for _, l := range strings.Split(doc[start+8:start+8+end], "\n") {
+		if l == "" || strings.HasPrefix(l, "$ ") {
+			continue
+		}
+		n++
+		if !golden[l] {
+			t.Errorf("docs/running.md example line is not in testdata/golden/demo.diff.txt:\n%q", l)
+		}
+	}
+	if n < 10 {
+		t.Errorf("only %d example lines checked", n)
+	}
+	// "Three findings are resolved [of waste], 144.5 fewer GPU-hours are requested, and the fleet wastes exactly
+	// what it did."
+	for _, want := range []string{"(-144.5)", "GPU-hours (0.0)\n", "Resolved (4)", "  INFO   GPU009"} {
+		if !strings.Contains(goldenText, want) {
+			t.Errorf("the golden comparison lacks %q, which docs/running.md describes", want)
+		}
+	}
+}
+
 // TestReadmeRulesTable checks the README names every rule with its title and says whether it counts as waste.
 func TestReadmeRulesTable(t *testing.T) {
 	readme := read(t, "README.md")
@@ -71,4 +107,58 @@ func read(t *testing.T, parts ...string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+// TestVersionReferencesMatchChangelog checks the places that name a release, the CronJob's image, the example
+// workflow's install line and the attestation example, all name the changelog's newest one, so a release cannot
+// leave one behind.
+func TestVersionReferencesMatchChangelog(t *testing.T) {
+	m := regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\] - \d{4}-\d{2}-\d{2}$`).FindStringSubmatch(read(t, "CHANGELOG.md"))
+	if m == nil {
+		t.Fatal("no release heading in CHANGELOG.md")
+	}
+	want := "v" + m[1]
+	for _, c := range []struct {
+		file []string
+		re   string
+	}{
+		{[]string{"deploy", "gpucost.yaml"}, `image: ghcr\.io/sunilmehta-si/k8s-gpu-cost-scanner:(v[0-9.]+)`},
+		{[]string{"examples", "github-actions.yml"}, `cmd/gpucost@(v[0-9.]+)`},
+		{[]string{"docs", "running.md"}, `gh attestation verify gpucost-(v[0-9.]+)-linux-amd64`},
+	} {
+		found := regexp.MustCompile(c.re).FindAllStringSubmatch(read(t, c.file...), -1)
+		if len(found) == 0 {
+			t.Errorf("%s names no release", filepath.Join(c.file...))
+		}
+		for _, f := range found {
+			if f[1] != want {
+				t.Errorf("%s names %s, the changelog's newest release is %s", filepath.Join(c.file...), f[1], want)
+			}
+		}
+	}
+}
+
+// TestExampleWorkflowUsesFlagsThatExist checks every flag the example workflow passes to gpucost is one the
+// command has, and that its actions are pinned to a commit.
+func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
+	wf := read(t, "examples", "github-actions.yml")
+	for _, cmd := range []string{"scan", "diff"} {
+		_, _, help := run(cmd, "-h")
+		block := regexp.MustCompile(`(?s)gpucost `+cmd+` .*?\n\s*\n|gpucost `+cmd+` [^\n]*`).FindAllString(wf, -1)
+		if len(block) == 0 {
+			t.Errorf("the example workflow does not run gpucost %s", cmd)
+		}
+		for _, b := range block {
+			for _, f := range regexp.MustCompile(`(?:^|\s)-{1,2}([a-z][a-z-]*)`).FindAllStringSubmatch(b, -1) {
+				if !strings.Contains(help, "  -"+f[1]+" ") && !strings.Contains(help, "  -"+f[1]+"\n") {
+					t.Errorf("gpucost %s has no flag --%s, which the example workflow passes", cmd, f[1])
+				}
+			}
+		}
+	}
+	for _, m := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(wf, -1) {
+		if !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(m[1]) {
+			t.Errorf("the example workflow uses %s, not pinned to a commit", m[1])
+		}
+	}
 }

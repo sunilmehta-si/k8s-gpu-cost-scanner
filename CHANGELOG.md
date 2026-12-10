@@ -1,6 +1,62 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.0] - 2026-12-10
+
+### Added
+- GPU008, model idle for hours at a stretch: a serving workload that had traffic and then no request running on
+  any replica for `--idle-stretch` hours (2) or more in a row, while its pods kept their GPUs. Each stretch counts
+  as waste less its first 30 minutes, for the delay before scaling down and the start after; the evidence gives
+  the stretches' times. A step is idle only when the request counter did not move in it either, read step by step
+  by the new signals `vllm_finished` and `sglang_finished`, so a request that came and went between two samples
+  of the running gauge is not missed. GPU006 no longer reports idle hours GPU008 counted.
+- GPU009, GPU pods unschedulable while GPUs sat free: for pods kube-state-metrics marks unschedulable, the hours
+  a node had enough GPUs free (so something other than the GPU count kept the pod off), the hours the fleet had
+  enough in all and no node did (the free GPUs were in pieces), and the hours fewer were free than the pod asks
+  for, with the fix for the longest. Advice: GPU004 already counts the free GPU-hours. Read by the new signal
+  `pod_gpu_unschedulable`.
+- Hugging Face Text Generation Inference as a serving engine: requests in the batch and in the queue, requests
+  answered, and tokens from its per-request histograms' sums. TGI reports no KV cache use, so GPU005 does not size
+  its replicas, and no model name, so its models are listed by workload.
+- llama.cpp's server (`llama-server --metrics`) as a serving engine: busy slots, deferred requests and its token
+  counters. It counts no requests, so a step it processed a token in, prompt or generated, is a step it worked
+  in, and a server that answers only embeddings is not reported as serving no traffic.
+- Hugging Face Text Embeddings Inference as a serving engine, for embeddings, rerankers and classifiers on GPUs.
+  It has no gauge of requests running, so its load is the requests it answered in each step; GPU002, GPU006 and
+  GPU008 read that, and GPU007 judges it on GPU activity alone.
+- NVIDIA Triton Inference Server as a serving engine: requests answered and pending, over all the models a pod
+  serves. The pod is listed under its one model's name, or as "3 models". A Triton pod that also exports vLLM's
+  metrics (the vLLM backend) is read as vLLM.
+- Cost per million input tokens for a model that reads tokens and generates none: embeddings, rerankers and
+  classifiers. The models table marks the figure `input`, and the JSON report has
+  `cost_per_million_input_tokens` and `gpu_hours_per_million_input_tokens`.
+
+- Energy. The summary, and the models, workloads and namespaces tables, give the kilowatt-hours the requested GPUs
+  drew, from the power the DCGM exporter reports for each GPU and the pod holding it. The JSON report adds
+  `kwh_per_million_tokens` for each model.
+
+- `gpucost diff BEFORE.json AFTER.json` compares two JSON reports of the same fleet: findings that are new,
+  resolved and changed, the fleet's waste, cost, activity and energy before and after, and each model's cost per
+  million tokens. Output as a table, Markdown or JSON (schema `gpucost.diff/v1`). `--fail-on-new` and
+  `--fail-over-increase` exit 3 when waste got worse, for CI.
+
+### Changed
+- `gpucost doctor` says whether the DCGM exporter reports power, and names the model servers it did not find on
+  one line, not one each.
+
+### Fixed
+- `gpucost record --redact` replaces the model names in Triton's `model` label too. (Triton is new in this
+  release: no released version wrote them to a redacted snapshot.)
+- A pod's power draw, shown in the idle findings, counted a GPU's draw under another pod, or under none, when the
+  GPU changed hands in the window.
+- A fleet that serves models with a server other than vLLM was shown a collection gap for each vLLM signal it
+  does not have. A model server's missing signals are now a blind spot only for a server the fleet runs, and a
+  fleet with no model server at all is told so once.
+- Metrics that stopped before the window's end were not collected. gpucost asks the server which of its metrics
+  exist in the window through the label API, and sent that request as a POST, which Prometheus answers with 405
+  Method Not Allowed. Every scan then fell back to asking what exists at the window's end, so a model server
+  removed, or a pod deleted, before the scan ended was left out of the report. The label API is now read with
+  GET, and a scan that still has to fall back (a server that does not filter label values by matcher) says so as
+  a blind spot.
 
 ## [0.1.0] - 2026-11-12
 

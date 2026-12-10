@@ -13,7 +13,8 @@ func TestLowDuty(t *testing.T) {
 		}
 		return 0
 	}, nil, 300, 2)
-	r := w.run()
+	// The gaps between the two requests are shorter than a stretch worth scaling to zero for.
+	r := w.runWith(func(th *Thresholds) { th.IdleStretch = 6 })
 	got := findings(r, "GPU006")
 	if len(got) != 1 || got[0].WasteGPUHours != 0 || !near(got[0].IdleGPUHours, 9) || got[0].Severity != Low {
 		t.Fatalf("low duty = %+v", got)

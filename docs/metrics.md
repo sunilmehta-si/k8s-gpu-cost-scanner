@@ -18,6 +18,16 @@ Needs `kube_pod_container_resource_requests`, `kube_pod_status_phase`:
 sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
 ```
 
+### `pod_gpu_unschedulable` (range, GPUs or MIG slices)
+
+GPUs (or MIG slices) requested by pods the scheduler could place on no node. kube-state-metrics exports kube_pod_status_unschedulable only while some pod is unschedulable, so the signal is skipped on a cluster where none was.
+
+Needs `kube_pod_container_resource_requests`, `kube_pod_status_unschedulable`:
+
+```promql
+sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
+```
+
 ### `node_gpu_allocatable` (range, GPUs or MIG slices)
 
 GPUs (or MIG slices) each node offers to pods.
@@ -218,6 +228,16 @@ Needs `vllm:request_success_total`:
 sum without (finished_reason) (increase(vllm:request_success_total[$WINDOW]))
 ```
 
+### `vllm_finished` (range, requests)
+
+Requests vLLM finished in each step. A gauge sampled once a step can miss a request that came and went between two samples; this counter cannot, so a step counts as idle only when both say so.
+
+Needs `vllm:request_success_total`:
+
+```promql
+sum without (finished_reason) (increase(vllm:request_success_total[$STEP]))
+```
+
 ## sglang
 
 What each SGLang server did. Needed for model costs and the serving rules.
@@ -280,6 +300,212 @@ Needs `sglang:num_requests_total`:
 
 ```promql
 sum without (is_streaming) (increase(sglang:num_requests_total[$WINDOW]))
+```
+
+### `sglang_finished` (range, requests)
+
+Requests SGLang finished in each step.
+
+Needs `sglang:num_requests_total`:
+
+```promql
+sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))
+```
+
+## tgi
+
+What each Hugging Face Text Generation Inference server did. It reports no KV cache use, so replicas are not sized for it, and no model name.
+
+### `tgi_running` (range, requests)
+
+Requests in the batch Text Generation Inference is generating for.
+
+Needs `tgi_batch_current_size`:
+
+```promql
+tgi_batch_current_size
+```
+
+### `tgi_waiting` (range, requests)
+
+Requests waiting in TGI's queue.
+
+Needs `tgi_queue_size`:
+
+```promql
+tgi_queue_size
+```
+
+### `tgi_finished` (range, requests)
+
+Requests TGI answered in each step.
+
+Needs `tgi_request_success`:
+
+```promql
+increase(tgi_request_success[$STEP])
+```
+
+### `tgi_generation_tokens` (instant, tokens)
+
+Output tokens TGI generated in the window: the sum of its generated-tokens-per-request histogram.
+
+Needs `tgi_request_generated_tokens_sum`:
+
+```promql
+increase(tgi_request_generated_tokens_sum[$WINDOW])
+```
+
+### `tgi_prompt_tokens` (instant, tokens)
+
+Prompt tokens TGI processed in the window: the sum of its input-length-per-request histogram.
+
+Needs `tgi_request_input_length_sum`:
+
+```promql
+increase(tgi_request_input_length_sum[$WINDOW])
+```
+
+### `tgi_requests` (instant, requests)
+
+Requests TGI answered in the window.
+
+Needs `tgi_request_success`:
+
+```promql
+increase(tgi_request_success[$WINDOW])
+```
+
+## llamacpp
+
+What each llama.cpp server (llama-server --metrics) did. It counts tokens, not requests, and reports no KV cache use and no model name.
+
+### `llamacpp_running` (range, requests)
+
+Requests llama.cpp's server is processing: its busy slots.
+
+Needs `llamacpp:requests_processing`:
+
+```promql
+llamacpp:requests_processing
+```
+
+### `llamacpp_waiting` (range, requests)
+
+Requests llama.cpp's server deferred because every slot was busy.
+
+Needs `llamacpp:requests_deferred`:
+
+```promql
+llamacpp:requests_deferred
+```
+
+### `llamacpp_finished` (range, tokens)
+
+Tokens llama.cpp's server processed in each step, prompt and generated. The server counts no requests, so a step in which it processed a token is a step it worked in; prompt tokens count so that a server answering only embeddings is not taken for idle.
+
+Needs `llamacpp:tokens_predicted_total`, `llamacpp:prompt_tokens_total`:
+
+```promql
+increase(llamacpp:tokens_predicted_total[$STEP]) + increase(llamacpp:prompt_tokens_total[$STEP])
+```
+
+### `llamacpp_generation_tokens` (instant, tokens)
+
+Output tokens llama.cpp's server generated in the window.
+
+Needs `llamacpp:tokens_predicted_total`:
+
+```promql
+increase(llamacpp:tokens_predicted_total[$WINDOW])
+```
+
+### `llamacpp_prompt_tokens` (instant, tokens)
+
+Prompt tokens llama.cpp's server processed in the window, without those it reused from its cache.
+
+Needs `llamacpp:prompt_tokens_total`:
+
+```promql
+increase(llamacpp:prompt_tokens_total[$WINDOW])
+```
+
+## tei
+
+What each Hugging Face Text Embeddings Inference server did: embeddings, rerankers and classifiers. It has no gauge of requests running, so its busy steps are those it answered a request in.
+
+### `tei_waiting` (range, inputs)
+
+Inputs waiting in Text Embeddings Inference's queue.
+
+Needs `te_queue_size`:
+
+```promql
+te_queue_size
+```
+
+### `tei_finished` (range, requests)
+
+Requests TEI answered in each step. TEI has no gauge of requests running, so this is also how gpucost tells the steps it worked in.
+
+Needs `te_request_success`:
+
+```promql
+sum without (method) (increase(te_request_success[$STEP]))
+```
+
+### `tei_prompt_tokens` (instant, tokens)
+
+Input tokens TEI processed in the window: the sum of its input-length histogram.
+
+Needs `te_request_input_length_sum`:
+
+```promql
+increase(te_request_input_length_sum[$WINDOW])
+```
+
+### `tei_requests` (instant, requests)
+
+Requests TEI answered in the window, single and batch.
+
+Needs `te_request_success`:
+
+```promql
+sum without (method) (increase(te_request_success[$WINDOW]))
+```
+
+## triton
+
+What each NVIDIA Triton Inference Server did, over all the models it serves. It counts requests, not tokens, and has no gauge of requests running.
+
+### `triton_waiting` (range, requests)
+
+Requests waiting for a model instance in Triton Inference Server, over all its models.
+
+Needs `nv_inference_pending_request_count`:
+
+```promql
+sum without (model, version) (nv_inference_pending_request_count)
+```
+
+### `triton_finished` (range, requests)
+
+Requests Triton answered in each step, over all its models. Triton has no gauge of requests running, so this is also how gpucost tells the steps it worked in.
+
+Needs `nv_inference_request_success`:
+
+```promql
+sum without (model, version) (increase(nv_inference_request_success[$STEP]))
+```
+
+### `triton_requests` (instant, requests)
+
+Requests Triton answered in the window, for each model it serves.
+
+Needs `nv_inference_request_success`:
+
+```promql
+sum without (version) (increase(nv_inference_request_success[$WINDOW]))
 ```
 
 ## opencost

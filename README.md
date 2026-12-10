@@ -4,18 +4,19 @@ Find the GPUs a Kubernetes inference cluster pays for and does not use, and what
 million tokens.
 
 `gpucost` reads the metrics your cluster already exports from Prometheus: kube-state-metrics for which pods held
-GPUs, NVIDIA's DCGM exporter for how busy each GPU was, vLLM or SGLang for what each model server did, and OpenCost
-for prices if you run it. It never talks to the Kubernetes API and changes nothing. Every finding comes with its
+GPUs, NVIDIA's DCGM exporter for how busy each GPU was, the model servers' own metrics (vLLM, SGLang, TGI, TEI, llama.cpp
+or Triton) for what each did, and OpenCost for prices if you run it. It never talks to the Kubernetes API and changes nothing. Every finding comes with its
 evidence, the GPU-hours and money it wastes, and the fix.
 
 ```text
 $ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 
 GPU fleet
-  3 nodes · 9 GPU pods · 481.7 GPU-hours offered · 421.6 requested (87.5%)
-  GPU activity 37.2%, over the 100.0% of requested GPU-hours DCGM measured
-  Cost $1,368.43 for requested GPUs · $1,608.77 for every allocatable GPU (100.0% of GPU-hours priced)
-  Recoverable waste $750.64 · 221.4 GPU-hours · 7 findings (4 high, 1 medium, 1 low, 1 info)
+  4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
+  GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
+  Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Energy 124.1 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
+  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
 
 Findings
   HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33
@@ -30,16 +31,20 @@ Findings
   HIGH   GPU002 Model served no traffic · ml/Deployment/legacy-mistral · 24.1 GPU-hours · $16.86
   HIGH   GPU001 GPUs held but never used · research/Pod/notebook-ana · 24.1 GPU-hours · $96.33
   MEDIUM GPU003 Engine asleep while holding GPUs · rl/Deployment/policy-server · 16.8 GPU-hours · $11.78
+  MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4 · 13.0 GPU-hours · $9.10
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
 
 Models
-  MODEL                               WORKLOAD                      REPLICAS     GPU-HOURS  COST       ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
-  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b       3.0 (max 3)  289.0      $1,156.00  47.4%     100.0%  36.3M          $31.87
-  rl/policy-8b                        rl/Deployment/policy-server   1.0 (max 1)  24.1       $16.86     15.1%     30.1%   1.9M           $8.67
-  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b         1.0 (max 1)  24.1       $16.86     7.7%      12.8%   236.4K         $71.30
+  MODEL                               WORKLOAD                          REPLICAS     GPU-HOURS  COST       KWH   ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
+  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b           3.0 (max 3)  289.0      $1,156.00  99.7  47.4%     100.0%  36.3M          $31.87
+  (unnamed)                           search/Deployment/embedder        1.0 (max 1)  24.1       $16.86     3.2   12.0%     100.0%  15.6M input    $1.08 input
+  microsoft/phi-4                     support/Deployment/helpdesk-phi4  1.0 (max 1)  24.1       $16.86     4.8   22.8%     41.5%   2.2M           $7.80
+  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral      1.0 (max 1)  24.1       $16.86     1.4   0.0%      0.0%    0              no output
+  rl/policy-8b                        rl/Deployment/policy-server       1.0 (max 1)  24.1       $16.86     3.6   15.1%     30.1%   1.9M           $8.67
+  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     2.5   7.7%      12.8%   236.4K         $71.30
 ```
 
-That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: three GPU nodes, seven workloads
+That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: four GPU nodes, eight workloads
 built to have one problem each, at illustrative prices of $4.00 per H100-hour and $0.70 per L4-hour. CI backfills
 it into a real Prometheus and scans it on every push; the full output in every format is in
 [testdata/golden](testdata/golden).
@@ -48,11 +53,13 @@ it into a real Prometheus and scans it on every push; the full output in every f
 
 | Rule | Finding | Counted as waste |
 |---|---|---|
+| GPU008 | **Model idle for hours at a stretch**: had traffic, then no request on any replica for 2 hours or more | the stretches, less 30 minutes each |
 | GPU001 | **GPUs held but never used**: activity under 5% at the 95th percentile for the pod's whole time | all its GPU-hours |
 | GPU002 | **Model served no traffic**: no request finished, no token generated | all its GPU-hours |
 | GPU003 | **Engine asleep while holding GPUs**: vLLM sleep mode frees memory, not the GPU | the time asleep |
 | GPU004 | **GPUs no pod requested**: allocatable on a node, requested by nothing | the unrequested GPU-hours |
 | GPU005 | **More replicas than the peak load needed**: sized on KV cache use, never when requests queued | replicas beyond the peak need |
+| GPU009 | **GPU pods unschedulable while GPUs sat free**: a node had room, the free GPUs were in pieces, or too few were free | no: GPU004 counts the free GPU-hours |
 | GPU006 | **Serving pod busy for a small share of its time** | no: idle GPU-hours, reported apart |
 | GPU007 | **Work much smaller than the GPU**: a MIG slice or smaller GPU may do | no: advice |
 
@@ -61,7 +68,7 @@ rule counts are not counted again. `gpucost explain RULE` and the [findings refe
 each is found and fixed.
 
 It also reports cost per model and per million output tokens at the utilization actually seen, cost and waste per
-workload and per namespace, and its **blind spots**: GPU time it had no activity data or price for, and anything
+workload and per namespace, the energy the GPUs drew in kilowatt-hours, and its **blind spots**: GPU time it had no activity data or price for, and anything
 it could not collect. A blind spot can only hide waste; gpucost never counts a GPU-hour as waste on a guess.
 
 ## Quick start
@@ -72,12 +79,13 @@ go install github.com/sunilmehta-si/k8s-gpu-cost-scanner/cmd/gpucost@latest
 gpucost doctor --prometheus http://localhost:9090        # what the cluster exports, and what to fix
 gpucost scan   --prometheus http://localhost:9090 --price h100-80gb=4.10 --price l4=0.71
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o markdown --out report.md
+gpucost diff   last-week.json this-week.json             # two JSON reports: what is new, fixed, changed
 ```
 
 Release archives for Linux, macOS and Windows (amd64 and arm64) and a container image are built by the release
 workflow, with provenance you can check with `gh attestation verify`. [Running gpucost](docs/running.md) covers
 Thanos, Mimir, Grafana Cloud and managed Prometheus, an in-cluster CronJob, a scheduled CI job with a budget gate,
-and recording a window to analyse offline or share redacted.
+comparing one week's report with the next, and recording a window to analyse offline or share redacted.
 
 ## What it needs
 
@@ -85,7 +93,7 @@ and recording a window to analyse offline or share redacted.
 |---|---|---|
 | kube-state-metrics | which pods held GPUs, on which node, for which workload | nothing to analyse |
 | DCGM exporter, with pod mapping | how busy each GPU was | no idle GPU can be found |
-| vLLM or SGLang `/metrics`, scraped by a PodMonitor | traffic, KV cache, tokens | no model costs or serving rules |
+| vLLM, SGLang, TGI, TEI, llama.cpp or Triton metrics, scraped by a PodMonitor | traffic, KV cache, tokens | no model costs or serving rules |
 | OpenCost (optional) | GPU prices per node | give prices with `--prices` or `--price` |
 
 The DCGM exporter renamed its fields and changed their units in 4.9.0; gpucost reads both naming schemes and converts
@@ -107,7 +115,7 @@ flowchart LR
   C --> S[snapshot]
   S -->|optional: record, redact, share| S
   S --> F[fleet: pods, GPUs, engines, nodes]
-  F --> A[analyse: 7 rules, waste counted once]
+  F --> A[analyse: 9 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
   A --> R[report: table, Markdown, JSON, CSV]
 ```

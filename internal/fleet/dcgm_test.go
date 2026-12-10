@@ -29,7 +29,14 @@ func TestAttachDCGM(t *testing.T) {
 	}
 	s.Instant["gpu_memory_total_bytes"] = []prom.Sample{{Labels: prom.Labels{"UUID": "GPU-a"}, Value: 80e9}}
 	s.Range["gpu_memory_used_bytes"] = []prom.Series{{Labels: prom.Labels{"UUID": "GPU-a"}, Points: points(ts, 40e9, 72e9)}}
-	s.Instant["gpu_power_watts"] = []prom.Sample{{Labels: prom.Labels{"UUID": "GPU-a"}, Value: 300}, {Labels: prom.Labels{"UUID": "GPU-b"}, Value: 120}}
+	// Power comes as one sample for each pair of GPU and pod: GPU-b drew 120 W while it was llama-0's and 40 W
+	// with no pod on it, and the 40 W are not the pod's.
+	s.Instant["gpu_power_watts"] = []prom.Sample{
+		{Labels: gpuLabels("GPU-a", "0", mappedTo), Value: 300},
+		{Labels: gpuLabels("GPU-b", "1", mappedTo), Value: 120},
+		{Labels: gpuLabels("GPU-b", "1", nil), Value: 40},
+		{Labels: gpuLabels("GPU-c", "2", nil), Value: 35},
+	}
 
 	f := Build(s)
 	u := f.Pods[PodKey{"ml", "llama-0"}].Usage
@@ -79,3 +86,31 @@ func TestOldPodLabelNames(t *testing.T) {
 }
 
 func close(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
+
+// A GPU that passed from one pod to another has a power sample for each: neither pod is given the other's.
+func TestPowerFollowsThePodThatHeldTheGPU(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, nan, nan, nan)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "b", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, nan, nan, 1, 1, 1)},
+	}
+	on := func(pod string) prom.Labels {
+		return prom.Labels{"UUID": "GPU-a", "gpu": "0", "Hostname": "n1", "exported_namespace": "ml", "exported_pod": pod}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("a"), Points: points(ts, 0.9, 0.9, nan, nan, nan)},
+		{Labels: on("b"), Points: points(ts, nan, nan, 0.1, 0.1, 0.1)},
+	}
+	s.Instant["gpu_power_watts"] = []prom.Sample{
+		{Labels: on("a"), Value: 350},
+		{Labels: on("b"), Value: 70},
+		// The same pair scraped by a second Prometheus job is not added twice.
+		{Labels: prom.Labels{"UUID": "GPU-a", "exported_namespace": "ml", "exported_pod": "b", "job": "dcgm-2"}, Value: 70},
+		// A MIG instance carries the whole GPU's power: it is nobody's.
+		{Labels: prom.Labels{"UUID": "GPU-m", "GPU_I_ID": "3", "exported_namespace": "ml", "exported_pod": "a"}, Value: 400},
+	}
+	f := Build(s)
+	if a, b := f.Pods[PodKey{"ml", "a"}].Usage.PowerWatts, f.Pods[PodKey{"ml", "b"}].Usage.PowerWatts; a != 350 || b != 70 {
+		t.Errorf("power = %v W and %v W, want 350 and 70", a, b)
+	}
+}

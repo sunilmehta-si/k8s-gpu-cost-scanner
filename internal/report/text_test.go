@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
 
 func TestText(t *testing.T) {
@@ -45,5 +47,91 @@ func TestTextWithoutPrices(t *testing.T) {
 	Text(&buf, r, TextOptions{})
 	if !strings.Contains(buf.String(), "No prices: costs are in GPU-hours") || strings.Contains(buf.String(), "Recoverable waste $") {
 		t.Errorf("unpriced report:\n%s", buf.String())
+	}
+}
+
+// A model that generates nothing shows its input tokens and its price per million of them, marked as input.
+func TestModelsTableMarksInputOnlyModels(t *testing.T) {
+	r := sampleReport()
+	r.Models = append(r.Models, analyze.ModelCost{
+		Namespace: "search", Workload: "Deployment/embedder", Model: "(unnamed)", Engine: "tei", GPUHours: 24, Cost: 16.8, Priced: true,
+		PromptTokens: 62.2e6, CostPerMillionInputTokens: 0.27, GPUHoursPerMillionInputTokens: 0.39,
+	}, analyze.ModelCost{
+		Namespace: "search", Workload: "Deployment/unpriced", Model: "(unnamed)", Engine: "tei", GPUHours: 24,
+		PromptTokens: 12e6, GPUHoursPerMillionInputTokens: 2,
+	})
+	for name, render := range map[string]func(*bytes.Buffer) error{
+		"text":     func(b *bytes.Buffer) error { return Text(b, r, TextOptions{}) },
+		"markdown": func(b *bytes.Buffer) error { return Markdown(b, r) },
+	} {
+		var buf bytes.Buffer
+		if err := render(&buf); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{"62.2M input", "$0.27 input", "12.0M input", "2.00 GPU-h input"} {
+			if !strings.Contains(buf.String(), want) {
+				t.Errorf("%s report lacks %q\n%s", name, want, buf.String())
+			}
+		}
+	}
+}
+
+func TestEnergyIsShownWhereTheExporterReportedPower(t *testing.T) {
+	r := sampleReport()
+	render := func() string {
+		var out strings.Builder
+		for _, f := range []func(*bytes.Buffer) error{
+			func(b *bytes.Buffer) error { return Text(b, r, TextOptions{}) },
+			func(b *bytes.Buffer) error { return Markdown(b, r) },
+		} {
+			var buf bytes.Buffer
+			if err := f(&buf); err != nil {
+				t.Fatal(err)
+			}
+			out.WriteString(buf.String())
+		}
+		return out.String()
+	}
+	if got := render(); strings.Contains(got, "kWh drawn") || strings.Contains(got, "Energy drawn") {
+		t.Errorf("a report with no power data has an energy line\n%s", got)
+	}
+	r.Summary.EnergyKWh, r.Summary.PoweredShare = 1234.56, 0.875
+	got := render()
+	for _, want := range []string{
+		"Energy 1,234.6 kWh drawn by requested GPUs (power reported for 87.5% of their GPU-hours)",
+		"| Energy drawn by requested GPUs | 1,234.6 kWh (power reported for 87.5% of GPU-hours) |",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("report lacks %q\n%s", want, got)
+		}
+	}
+	if energyCell(0) != "n/a" || energyCell(12.34) != "12.3" {
+		t.Errorf("energyCell = %q and %q", energyCell(0), energyCell(12.34))
+	}
+}
+
+// A server that counts requests and no tokens, as Triton does, is not shown as having produced nothing.
+func TestModelsTableShowsRequestsWhereThereAreNoTokenCounts(t *testing.T) {
+	r := sampleReport()
+	r.Models = []analyze.ModelCost{
+		{Namespace: "serve", Workload: "Deployment/triton", Model: "2 models", Engine: "triton", GPUHours: 24, Cost: 16.8, Priced: true, Requests: 211300},
+		{Namespace: "serve", Workload: "Deployment/unused", Model: "(unnamed)", Engine: "tgi", GPUHours: 24, Cost: 16.8, Priced: true},
+	}
+	for name, render := range map[string]func(*bytes.Buffer) error{
+		"text":     func(b *bytes.Buffer) error { return Text(b, r, TextOptions{}) },
+		"markdown": func(b *bytes.Buffer) error { return Markdown(b, r) },
+	} {
+		var buf bytes.Buffer
+		if err := render(&buf); err != nil {
+			t.Fatal(err)
+		}
+		got := buf.String()
+		if !strings.Contains(got, "211.3K requests") || !strings.Contains(got, "no token counts") {
+			t.Errorf("%s: the Triton row lacks its requests\n%s", name, got)
+		}
+		// The server nobody called still reads 0 and no output.
+		if strings.Count(got, "no output") != 1 {
+			t.Errorf("%s: want one row with no output\n%s", name, got)
+		}
 	}
 }

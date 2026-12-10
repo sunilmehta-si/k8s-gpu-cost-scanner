@@ -26,6 +26,9 @@ const (
 	Info   Severity = "info"
 )
 
+// AtLeast reports whether the severity is min or worse.
+func (s Severity) AtLeast(min Severity) bool { return s.rank() <= min.rank() }
+
 func (s Severity) rank() int {
 	switch s {
 	case High:
@@ -54,6 +57,10 @@ type Thresholds struct {
 	Oversized float64 `json:"oversized"`
 	// MinStrandedHours: a node's unrequested GPU-hours below this are not reported.
 	MinStrandedHours float64 `json:"min_stranded_hours"`
+	// IdleStretch: a serving workload with no request running on any replica for this many hours in a row could
+	// have been scaled to zero. StretchGrace is the part of each stretch, in hours, not counted as waste.
+	IdleStretch  float64 `json:"idle_stretch_hours"`
+	StretchGrace float64 `json:"stretch_grace_hours"`
 	// HighHours and MediumHours set the severity of a finding by its wasted GPU-hours.
 	HighHours   float64 `json:"high_hours"`
 	MediumHours float64 `json:"medium_hours"`
@@ -63,7 +70,7 @@ type Thresholds struct {
 func Defaults() Thresholds {
 	return Thresholds{
 		IdleActivity: 0.05, MinHours: 1, MinCoverage: 0.5, LowDuty: 0.25, KVTarget: 0.8, Oversized: 0.3,
-		MinStrandedHours: 1, HighHours: 24, MediumHours: 4,
+		MinStrandedHours: 1, IdleStretch: 2, StretchGrace: 0.5, HighHours: 24, MediumHours: 4,
 	}
 }
 
@@ -125,6 +132,10 @@ type Summary struct {
 	PricedShare float64 `json:"priced_share"`
 	// OfferedCost is what every allocatable GPU-hour cost, requested or not.
 	OfferedCost float64 `json:"offered_cost"`
+	// EnergyKWh is the energy the requested GPUs drew, over the share PoweredShare of their GPU-hours the DCGM
+	// exporter reported power for. GPUs no pod requested draw power too; it is not counted here.
+	EnergyKWh    float64 `json:"energy_kwh"`
+	PoweredShare float64 `json:"powered_share"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`
@@ -151,8 +162,11 @@ type analysis struct {
 	t      Thresholds
 	opts   Options
 	// claimed holds, per pod, the GPU-hours a rule already counted as waste.
-	claimed  map[fleet.PodKey]float64
-	findings []Finding
+	claimed map[fleet.PodKey]float64
+	// stretched holds, per pod, the GPU-hours the idle-stretch rule counted, so the low-duty advice does not
+	// report the same idle hours again.
+	stretched map[fleet.PodKey]float64
+	findings  []Finding
 }
 
 // Run analyses the fleet built from the snapshot.
@@ -166,7 +180,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}}
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}}
 	for _, rule := range rules {
 		rule(a)
 	}
@@ -198,9 +212,11 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 var rules = []func(*analysis){
 	(*analysis).asleep,
 	(*analysis).noTraffic,
+	(*analysis).idleStretch,
 	(*analysis).idle,
 	(*analysis).overprovisioned,
 	(*analysis).stranded,
+	(*analysis).unschedulable,
 	(*analysis).lowDuty,
 	(*analysis).oversized,
 }

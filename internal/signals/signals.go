@@ -54,6 +54,10 @@ const (
 	DCGM             = "dcgm-exporter"
 	VLLM             = "vllm"
 	SGLang           = "sglang"
+	TGI              = "tgi"
+	LlamaCpp         = "llamacpp"
+	TEI              = "tei"
+	Triton           = "triton"
 	OpenCost         = "opencost"
 )
 
@@ -68,6 +72,16 @@ var Catalog = []Signal{
 		Variants: []Variant{{
 			Needs: []string{"kube_pod_container_resource_requests", "kube_pod_status_phase"},
 			Query: `sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{` + gpuResources + `})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)`,
+		}},
+	},
+	{
+		Name: "pod_gpu_unschedulable", Kind: Range, Source: KubeStateMetrics, Unit: "GPUs or MIG slices",
+		Doc: "GPUs (or MIG slices) requested by pods the scheduler could place on no node. kube-state-metrics " +
+			"exports kube_pod_status_unschedulable only while some pod is unschedulable, so the signal is skipped " +
+			"on a cluster where none was.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_container_resource_requests", "kube_pod_status_unschedulable"},
+			Query: `sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{` + gpuResources + `})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)`,
 		}},
 	},
 	{
@@ -179,6 +193,12 @@ var Catalog = []Signal{
 		Variants: []Variant{{Needs: []string{"vllm:request_success_total"}, Query: `sum without (finished_reason) (increase(vllm:request_success_total[$WINDOW]))`}},
 	},
 	{
+		Name: "vllm_finished", Kind: Range, Source: VLLM, Unit: "requests",
+		Doc: "Requests vLLM finished in each step. A gauge sampled once a step can miss a request that came and " +
+			"went between two samples; this counter cannot, so a step counts as idle only when both say so.",
+		Variants: []Variant{{Needs: []string{"vllm:request_success_total"}, Query: `sum without (finished_reason) (increase(vllm:request_success_total[$STEP]))`}},
+	},
+	{
 		Name: "sglang_running", Kind: Range, Source: SGLang, Unit: "requests",
 		Doc:      "Requests SGLang is running.",
 		Variants: []Variant{{Needs: []string{"sglang:num_running_reqs"}, Query: `sglang:num_running_reqs`}},
@@ -207,6 +227,108 @@ var Catalog = []Signal{
 		Name: "sglang_requests", Kind: Instant, Source: SGLang, Unit: "requests",
 		Doc:      "Requests SGLang finished in the window.",
 		Variants: []Variant{{Needs: []string{"sglang:num_requests_total"}, Query: `sum without (is_streaming) (increase(sglang:num_requests_total[$WINDOW]))`}},
+	},
+	{
+		Name: "sglang_finished", Kind: Range, Source: SGLang, Unit: "requests",
+		Doc:      "Requests SGLang finished in each step.",
+		Variants: []Variant{{Needs: []string{"sglang:num_requests_total"}, Query: `sum without (is_streaming) (increase(sglang:num_requests_total[$STEP]))`}},
+	},
+	{
+		Name: "tgi_running", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests in the batch Text Generation Inference is generating for.",
+		Variants: []Variant{{Needs: []string{"tgi_batch_current_size"}, Query: `tgi_batch_current_size`}},
+	},
+	{
+		Name: "tgi_waiting", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests waiting in TGI's queue.",
+		Variants: []Variant{{Needs: []string{"tgi_queue_size"}, Query: `tgi_queue_size`}},
+	},
+	{
+		Name: "tgi_finished", Kind: Range, Source: TGI, Unit: "requests",
+		Doc:      "Requests TGI answered in each step.",
+		Variants: []Variant{{Needs: []string{"tgi_request_success"}, Query: `increase(tgi_request_success[$STEP])`}},
+	},
+	{
+		Name: "tgi_generation_tokens", Kind: Instant, Source: TGI, Unit: "tokens",
+		Doc:      "Output tokens TGI generated in the window: the sum of its generated-tokens-per-request histogram.",
+		Variants: []Variant{{Needs: []string{"tgi_request_generated_tokens_sum"}, Query: `increase(tgi_request_generated_tokens_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tgi_prompt_tokens", Kind: Instant, Source: TGI, Unit: "tokens",
+		Doc:      "Prompt tokens TGI processed in the window: the sum of its input-length-per-request histogram.",
+		Variants: []Variant{{Needs: []string{"tgi_request_input_length_sum"}, Query: `increase(tgi_request_input_length_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tgi_requests", Kind: Instant, Source: TGI, Unit: "requests",
+		Doc:      "Requests TGI answered in the window.",
+		Variants: []Variant{{Needs: []string{"tgi_request_success"}, Query: `increase(tgi_request_success[$WINDOW])`}},
+	},
+	{
+		Name: "llamacpp_running", Kind: Range, Source: LlamaCpp, Unit: "requests",
+		Doc:      "Requests llama.cpp's server is processing: its busy slots.",
+		Variants: []Variant{{Needs: []string{"llamacpp:requests_processing"}, Query: `llamacpp:requests_processing`}},
+	},
+	{
+		Name: "llamacpp_waiting", Kind: Range, Source: LlamaCpp, Unit: "requests",
+		Doc:      "Requests llama.cpp's server deferred because every slot was busy.",
+		Variants: []Variant{{Needs: []string{"llamacpp:requests_deferred"}, Query: `llamacpp:requests_deferred`}},
+	},
+	{
+		Name: "llamacpp_finished", Kind: Range, Source: LlamaCpp, Unit: "tokens",
+		Doc: "Tokens llama.cpp's server processed in each step, prompt and generated. The server counts no " +
+			"requests, so a step in which it processed a token is a step it worked in; prompt tokens count so " +
+			"that a server answering only embeddings is not taken for idle.",
+		Variants: []Variant{{
+			Needs: []string{"llamacpp:tokens_predicted_total", "llamacpp:prompt_tokens_total"},
+			Query: `increase(llamacpp:tokens_predicted_total[$STEP]) + increase(llamacpp:prompt_tokens_total[$STEP])`,
+		}},
+	},
+	{
+		Name: "llamacpp_generation_tokens", Kind: Instant, Source: LlamaCpp, Unit: "tokens",
+		Doc:      "Output tokens llama.cpp's server generated in the window.",
+		Variants: []Variant{{Needs: []string{"llamacpp:tokens_predicted_total"}, Query: `increase(llamacpp:tokens_predicted_total[$WINDOW])`}},
+	},
+	{
+		Name: "llamacpp_prompt_tokens", Kind: Instant, Source: LlamaCpp, Unit: "tokens",
+		Doc:      "Prompt tokens llama.cpp's server processed in the window, without those it reused from its cache.",
+		Variants: []Variant{{Needs: []string{"llamacpp:prompt_tokens_total"}, Query: `increase(llamacpp:prompt_tokens_total[$WINDOW])`}},
+	},
+	{
+		Name: "tei_waiting", Kind: Range, Source: TEI, Unit: "inputs",
+		Doc:      "Inputs waiting in Text Embeddings Inference's queue.",
+		Variants: []Variant{{Needs: []string{"te_queue_size"}, Query: `te_queue_size`}},
+	},
+	{
+		Name: "tei_finished", Kind: Range, Source: TEI, Unit: "requests",
+		Doc: "Requests TEI answered in each step. TEI has no gauge of requests running, so this is also how " +
+			"gpucost tells the steps it worked in.",
+		Variants: []Variant{{Needs: []string{"te_request_success"}, Query: `sum without (method) (increase(te_request_success[$STEP]))`}},
+	},
+	{
+		Name: "tei_prompt_tokens", Kind: Instant, Source: TEI, Unit: "tokens",
+		Doc:      "Input tokens TEI processed in the window: the sum of its input-length histogram.",
+		Variants: []Variant{{Needs: []string{"te_request_input_length_sum"}, Query: `increase(te_request_input_length_sum[$WINDOW])`}},
+	},
+	{
+		Name: "tei_requests", Kind: Instant, Source: TEI, Unit: "requests",
+		Doc:      "Requests TEI answered in the window, single and batch.",
+		Variants: []Variant{{Needs: []string{"te_request_success"}, Query: `sum without (method) (increase(te_request_success[$WINDOW]))`}},
+	},
+	{
+		Name: "triton_waiting", Kind: Range, Source: Triton, Unit: "requests",
+		Doc:      "Requests waiting for a model instance in Triton Inference Server, over all its models.",
+		Variants: []Variant{{Needs: []string{"nv_inference_pending_request_count"}, Query: `sum without (model, version) (nv_inference_pending_request_count)`}},
+	},
+	{
+		Name: "triton_finished", Kind: Range, Source: Triton, Unit: "requests",
+		Doc: "Requests Triton answered in each step, over all its models. Triton has no gauge of requests " +
+			"running, so this is also how gpucost tells the steps it worked in.",
+		Variants: []Variant{{Needs: []string{"nv_inference_request_success"}, Query: `sum without (model, version) (increase(nv_inference_request_success[$STEP]))`}},
+	},
+	{
+		Name: "triton_requests", Kind: Instant, Source: Triton, Unit: "requests",
+		Doc:      "Requests Triton answered in the window, for each model it serves.",
+		Variants: []Variant{{Needs: []string{"nv_inference_request_success"}, Query: `sum without (version) (increase(nv_inference_request_success[$WINDOW]))`}},
 	},
 	{
 		Name: "opencost_gpu_hourly", Kind: Instant, Source: OpenCost, Unit: "currency per GPU-hour",

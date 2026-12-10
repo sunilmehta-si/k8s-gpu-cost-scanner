@@ -13,7 +13,7 @@ func (a *analysis) idle() {
 		if u.Activity.P95 >= a.t.IdleActivity {
 			continue
 		}
-		if e := p.Engine; e != nil && (e.Requests > 0 || e.GenerationTokens > 0 || e.Running.Max > 0) {
+		if e := p.Engine; e != nil && (e.Requests > 0 || e.GenerationTokens > 0 || e.PromptTokens > 0 || e.Running.Max > 0) {
 			continue
 		}
 		hours := a.unclaimed(p)

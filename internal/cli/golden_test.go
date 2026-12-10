@@ -43,6 +43,45 @@ func TestDemoGolden(t *testing.T) {
 	}
 }
 
+// TestDemoGoldenDiff compares the demo fleet's report with the same fleet's a week on, as docs/running.md shows
+// it, and checks the comparison against the committed one.
+func TestDemoGoldenDiff(t *testing.T) {
+	dir := t.TempDir()
+	prices := filepath.Join("..", "..", "testdata", "demo.prices.csv")
+	var reports []string
+	for _, c := range []struct{ env, file string }{{"GPUCOST_E2E_SNAPSHOT", "demo.snapshot.json.gz"}, {"GPUCOST_E2E_LATER_SNAPSHOT", "demo-later.snapshot.json.gz"}} {
+		snap := os.Getenv(c.env)
+		if snap == "" {
+			snap = filepath.Join("..", "..", "testdata", c.file)
+		}
+		out := filepath.Join(dir, c.file+".json")
+		if code, _, errOut := run("scan", "--snapshot", snap, "--prices", prices, "-o", "json", "--out", out); code != 0 {
+			t.Fatalf("scan %s: exit %d: %s", c.file, code, errOut)
+		}
+		reports = append(reports, out)
+	}
+	for _, c := range []struct{ format, file string }{{"table", "demo.diff.txt"}, {"markdown", "demo.diff.md"}} {
+		code, out, errOut := run("diff", "-o", c.format, reports[0], reports[1])
+		if code != 0 {
+			t.Fatalf("diff: exit %d: %s", code, errOut)
+		}
+		got := normalize([]byte(out))
+		path := filepath.Join("..", "..", "testdata", "golden", c.file)
+		if *updateGolden {
+			if err := os.WriteFile(path, got, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("%v (run go test ./internal/cli -run TestDemoGolden -update-golden)", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s comparison differs from %s; if the change is intended, run go test ./internal/cli -run TestDemoGolden -update-golden", c.format, path)
+		}
+	}
+}
+
 var volatile = []struct {
 	re   *regexp.Regexp
 	with string

@@ -18,8 +18,12 @@ type Node struct {
 type Workload struct {
 	Namespace, Kind, Name string
 	Replicas              []Replica
-	// Serving workloads run vLLM: the model, and how busy each replica is.
+	// Serving workloads run vLLM unless Server says otherwise: the model, and how busy each replica is.
 	Model string
+	// Server is the model server when it is not vLLM: "sglang", "tgi", "llamacpp", "tei" or "triton". Running is
+	// then the requests in flight, from which the requests it answers follow. A Triton server serves Model and
+	// a second, smaller model.
+	Server string
 	// Activity gives a replica's GPU activity at time t.
 	Activity func(t time.Time, rng *rand.Rand) float64
 	// Running gives a serving replica's running requests at time t; nil for workloads that serve nothing.
@@ -30,6 +34,13 @@ type Workload struct {
 	Awake func(t time.Time) bool
 	// TokensPerRequest is the output tokens one finished request generates.
 	TokensPerRequest float64
+}
+
+// Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
+type Waiting struct {
+	Namespace, Job string
+	GPUs           int
+	From, To       time.Duration
 }
 
 // Replica is one pod of a workload: its node, GPU count, and when it ran.
@@ -47,6 +58,8 @@ type Scenario struct {
 	Scrape    time.Duration
 	Nodes     []Node
 	Workloads []Workload
+	// Unschedulable are pods that ask for GPUs and wait: the scheduler finds no node for them.
+	Unschedulable []Waiting
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -61,7 +74,7 @@ type Expectation struct {
 	GPUHours, Tolerance float64
 }
 
-// Demo is the fleet the README and the end-to-end test use: three GPU nodes, one problem of each kind, and models
+// Demo is the fleet the README and the end-to-end test use: four GPU nodes, one problem of each kind, and models
 // that do their job. Times are fixed, so every run produces the same metrics.
 func Demo() Scenario {
 	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
@@ -78,6 +91,7 @@ func Demo() Scenario {
 			{"gpu-h100-a", "NVIDIA H100 80GB HBM3", 8, 80e9},
 			{"gpu-h100-b", "NVIDIA H100 80GB HBM3", 8, 80e9},
 			{"gpu-l4-a", "NVIDIA L4", 4, 24e9},
+			{"gpu-l4-b", "NVIDIA L4", 1, 24e9},
 		},
 		Workloads: []Workload{
 			{
@@ -102,6 +116,14 @@ func Demo() Scenario {
 				Activity: flat(0.0), Running: flat(0), KV: flat(0), TokensPerRequest: 200,
 			},
 			{
+				// A helpdesk model used from 08:00 to 18:00 UTC and left up the other 14 hours.
+				Namespace: "support", Kind: "Deployment", Name: "helpdesk-phi4", Model: "microsoft/phi-4",
+				Replicas: []Replica{{"gpu-l4-b", 1, 0, 0}},
+				Activity: func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 0.55) },
+				Running:  func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 4) },
+				KV:       func(t time.Time, rng *rand.Rand) float64 { return officeHours(t, 0.4) }, TokensPerRequest: 300,
+			},
+			{
 				// An RL policy server asleep 70% of the day, holding its GPU.
 				Namespace: "rl", Kind: "Deployment", Name: "policy-server", Model: "rl/policy-8b",
 				Replicas: []Replica{{"gpu-l4-a", 1, 0, 0}},
@@ -120,10 +142,11 @@ func Demo() Scenario {
 				KV: flat(0.2), Awake: awakeRL, TokensPerRequest: 500,
 			},
 			{
-				// An embedding service doing real but light work on a whole L4. Advice: a smaller slice may do.
-				Namespace: "search", Kind: "Deployment", Name: "embedder",
+				// A Text Embeddings Inference server doing real but light work on a whole L4. Advice: a smaller
+				// slice may do.
+				Namespace: "search", Kind: "Deployment", Name: "embedder", Server: "tei",
 				Replicas: []Replica{{"gpu-l4-a", 1, 0, 0}},
-				Activity: flat(0.12),
+				Activity: flat(0.12), Running: flat(2), TokensPerRequest: 180,
 			},
 			{
 				// A notebook left running on an H100 all day.
@@ -138,11 +161,16 @@ func Demo() Scenario {
 				Activity: flat(0.92),
 			},
 		},
-		Prices: map[string]float64{"h100-80gb": 4.00, "l4": 0.70},
+		// A sweep that asks for four H100s from 10:00 to 16:00 and finds three free, all on gpu-h100-b: the
+		// fourth is the one the idle notebook holds.
+		Unschedulable: []Waiting{{Namespace: "eval", Job: "sweep", GPUs: 4, From: 10 * h, To: 16 * h}},
+		Prices:        map[string]float64{"h100-80gb": 4.00, "l4": 0.70},
 		Expect: []Expectation{
 			// One replica of 4 GPUs too many, all day: 4 × 24 h.
 			{"GPU005", "ml/Deployment/llama-70b", 96, 0.5},
 			{"GPU002", "ml/Deployment/legacy-mistral", 24, 0.5},
+			// Idle from 00:00 to 08:00 and from 18:00 to 24:00, less half an hour of each stretch.
+			{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
 			// Asleep 70% of the day on one GPU.
 			{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
 			{"GPU001", "research/Pod/notebook-ana", 24, 0.5},
@@ -151,14 +179,117 @@ func Demo() Scenario {
 			// qwen-7b runs a request in one step of eight: 7/8 of its 24 GPU-hours idle.
 			{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
 			{"GPU007", "search/Deployment/embedder", 0, 0},
+			{"GPU009", "eval/Job/sweep", 0, 0},
 		},
 	}
+}
+
+// Servers is a fleet of one node where each model server gpucost reads, other than vLLM and TEI, which the demo
+// covers, does one thing the report must get right. It exists so each server's queries are run against a real
+// Prometheus by the end-to-end test.
+func Servers() Scenario {
+	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
+	}
+	zero := func(time.Time, *rand.Rand) float64 { return 0 }
+	office := func(v float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, _ *rand.Rand) float64 { return officeHours(t, v) }
+	}
+	one := []Replica{{"gpu-l4-c", 1, 0, 0}}
+	return Scenario{
+		Name: "servers", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{{"gpu-l4-c", "NVIDIA L4", 5, 24e9}},
+		Workloads: []Workload{
+			{
+				// SGLang, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "sglang-qwen", Model: "Qwen/Qwen2.5-7B-Instruct", Server: "sglang",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(2, 10), KV: busy(0.2, 0.7), TokensPerRequest: 250,
+			},
+			{
+				// TGI, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "tgi-zephyr", Model: "zephyr", Server: "tgi",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(2, 10), TokensPerRequest: 180,
+			},
+			{
+				// TGI that nobody calls.
+				Namespace: "serve", Kind: "Deployment", Name: "tgi-unused", Model: "falcon", Server: "tgi",
+				Replicas: one, Activity: zero, Running: zero, TokensPerRequest: 180,
+			},
+			{
+				// llama.cpp used from 08:00 to 18:00 UTC and left up the other 14 hours.
+				Namespace: "serve", Kind: "Deployment", Name: "llamacpp-gemma", Model: "gemma", Server: "llamacpp",
+				Replicas: one, Activity: office(0.5), Running: office(2), TokensPerRequest: 120,
+			},
+			{
+				// Triton serving two models, busy all day.
+				Namespace: "serve", Kind: "Deployment", Name: "triton-vision", Model: "detector", Server: "triton",
+				Replicas: one, Activity: busy(0.3, 0.8), Running: busy(4, 20),
+			},
+		},
+		Prices: map[string]float64{"l4": 0.70},
+		Expect: []Expectation{
+			{"GPU002", "serve/Deployment/tgi-unused", 24, 0.2},
+			{"GPU008", "serve/Deployment/llamacpp-gemma", 13, 0.5},
+		},
+	}
+}
+
+// DemoLater is the demo fleet a week on, after its owners acted on three findings: the notebook is gone, the
+// model nobody called is removed, and the 70B model runs two replicas, not three. Nobody removed a node, so the
+// GPUs they freed now sit unrequested on gpu-h100-b and gpu-l4-a, and the fleet wastes what it did before. It is
+// what gpucost diff is shown on.
+func DemoLater() Scenario {
+	sc := Demo()
+	sc.Name = "demo-later"
+	sc.End = sc.End.Add(7 * 24 * time.Hour)
+	var kept []Workload
+	for _, wl := range sc.Workloads {
+		switch wl.Name {
+		case "notebook-ana", "legacy-mistral":
+			continue
+		case "llama-70b":
+			// The two replicas left take the third's requests: half as much again each.
+			wl.Replicas = wl.Replicas[:2]
+			running, kv := wl.Running, wl.KV
+			wl.Running = func(t time.Time, rng *rand.Rand) float64 { return 1.5 * running(t, rng) }
+			wl.KV = func(t time.Time, rng *rand.Rand) float64 { return 1.5 * kv(t, rng) }
+		}
+		kept = append(kept, wl)
+	}
+	sc.Workloads = kept
+	sc.Unschedulable = nil
+	sc.Expect = []Expectation{
+		{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
+		{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
+		// gpu-h100-b: 8 GPUs × 24 h offered, and only the fine-tune's 2 × 6 requested.
+		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6, 0.5},
+		// gpu-l4-a: the GPU the removed model held, all day.
+		{"GPU004", "node/gpu-l4-a", 24, 0.5},
+		{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
+		{"GPU007", "search/Deployment/embedder", 0, 0},
+	}
+	return sc
+}
+
+// Scenarios are the fleets the end-to-end test runs, by name.
+func Scenarios() map[string]Scenario {
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers()}
 }
 
 // sparse is busy (value v) for 3 minutes of every 24 since midnight, otherwise 0: one sample in eight, whether
 // sampled every minute or at a 5-minute step.
 func sparse(t time.Time, v float64) float64 {
 	if (t.Hour()*60+t.Minute())%24 < 3 {
+		return v
+	}
+	return 0
+}
+
+// officeHours is v from 08:00 to 18:00 UTC and 0 for the rest of the day.
+func officeHours(t time.Time, v float64) float64 {
+	if h := t.Hour(); h >= 8 && h < 18 {
 		return v
 	}
 	return 0
@@ -239,6 +370,29 @@ func (sc Scenario) Generate() *Fleet {
 				})
 			}
 
+			if wl.Server != "" && wl.Server != "tei" {
+				sc.serve(f, wl, pl, from, to, rng)
+				continue
+			}
+			if wl.Server == "tei" {
+				// TEI: a queue gauge, a counter of answered requests by method, and the sum of its histogram of
+				// input lengths. Each request in flight finishes in about 2 seconds.
+				queue := f.add("te_queue_size", pl)
+				done := f.add("te_request_success", copyLabels(pl, "method", "single"))
+				batch := f.add("te_request_success", copyLabels(pl, "method", "batch"))
+				tokens := f.add("te_request_input_length_sum", pl)
+				totalDone, totalTokens := 0.0, 0.0
+				f.each(from, to, func(t time.Time, _ int) {
+					finished := math.Round(wl.Running(t, rng)) * sc.Scrape.Seconds() / 2
+					totalDone += finished
+					totalTokens += finished * wl.TokensPerRequest
+					queue.Samples = append(queue.Samples, Sample{t, 0})
+					done.Samples = append(done.Samples, Sample{t, math.Round(totalDone * 0.75)})
+					batch.Samples = append(batch.Samples, Sample{t, math.Round(totalDone * 0.25)})
+					tokens.Samples = append(tokens.Samples, Sample{t, math.Round(totalTokens)})
+				})
+				continue
+			}
 			if wl.Model == "" {
 				continue
 			}
@@ -277,6 +431,17 @@ func (sc Scenario) Generate() *Fleet {
 			})
 		}
 	}
+	// Pods that wait for a node: Pending, marked unschedulable, their request on no node.
+	for _, u := range sc.Unschedulable {
+		pl := map[string]string{"namespace": u.Namespace, "pod": u.Job + "-0-q8wzr"}
+		from, to := start.Add(u.From), start.Add(u.To)
+		f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "resource", "nvidia_com_gpu", "unit", "integer")).
+			Samples = constant(f, from, to, float64(u.GPUs))
+		f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Pending")).Samples = constant(f, from, to, 1)
+		f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 0)
+		f.add("kube_pod_status_unschedulable", pl).Samples = constant(f, from, to, 1)
+		f.add("kube_pod_owner", copyLabels(pl, "owner_kind", "Job", "owner_name", u.Job, "owner_is_controller", "true")).Samples = constant(f, from, to, 1)
+	}
 	// Node labels name the product too, as GPU Feature Discovery would.
 	for _, s := range f.Series {
 		if s.Name == "kube_node_labels" {
@@ -284,6 +449,94 @@ func (sc Scenario) Generate() *Fleet {
 		}
 	}
 	return f
+}
+
+// serve writes one replica's metrics for a model server other than vLLM and TEI, under the names and labels the
+// server itself exports.
+func (sc Scenario) serve(f *Fleet, wl Workload, pl map[string]string, from, to time.Time, rng *rand.Rand) {
+	// Each request in flight finishes in about 20 seconds.
+	finishedAt := func(t time.Time) float64 { return math.Round(wl.Running(t, rng)) * sc.Scrape.Seconds() / 20 }
+	switch wl.Server {
+	case "sglang":
+		// SGLang labels every series with the model, and its counters also by whether the request streamed.
+		ml := copyLabels(pl, "model_name", wl.Model)
+		run := f.add("sglang:num_running_reqs", ml)
+		queue := f.add("sglang:num_queue_reqs", ml)
+		kv := f.add("sglang:token_usage", ml)
+		counters := map[string][2]*Series{}
+		for _, name := range []string{"sglang:generation_tokens_total", "sglang:prompt_tokens_total", "sglang:num_requests_total"} {
+			counters[name] = [2]*Series{f.add(name, copyLabels(ml, "is_streaming", "true")), f.add(name, copyLabels(ml, "is_streaming", "false"))}
+		}
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			running := math.Round(wl.Running(t, rng))
+			run.Samples = append(run.Samples, Sample{t, running})
+			queue.Samples = append(queue.Samples, Sample{t, 0})
+			kv.Samples = append(kv.Samples, Sample{t, round(wl.KV(t, rng))})
+			done += running * sc.Scrape.Seconds() / 20
+			// Four requests in five stream.
+			for name, per := range map[string]float64{"sglang:generation_tokens_total": wl.TokensPerRequest, "sglang:prompt_tokens_total": wl.TokensPerRequest * 3, "sglang:num_requests_total": 1} {
+				counters[name][0].Samples = append(counters[name][0].Samples, Sample{t, math.Round(done * per * 0.8)})
+				counters[name][1].Samples = append(counters[name][1].Samples, Sample{t, math.Round(done * per * 0.2)})
+			}
+		})
+	case "tgi":
+		// TGI: gauges of the running batch and the queue, a counter of answered requests, and the sums of its
+		// histograms of generated tokens and input lengths. No label names the model.
+		batch := f.add("tgi_batch_current_size", pl)
+		queue := f.add("tgi_queue_size", pl)
+		ok := f.add("tgi_request_success", pl)
+		gen := f.add("tgi_request_generated_tokens_sum", pl)
+		in := f.add("tgi_request_input_length_sum", pl)
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			batch.Samples = append(batch.Samples, Sample{t, math.Round(wl.Running(t, rng))})
+			queue.Samples = append(queue.Samples, Sample{t, 0})
+			done += finishedAt(t)
+			ok.Samples = append(ok.Samples, Sample{t, math.Round(done)})
+			gen.Samples = append(gen.Samples, Sample{t, math.Round(done * wl.TokensPerRequest)})
+			in.Samples = append(in.Samples, Sample{t, math.Round(done * wl.TokensPerRequest * 3)})
+		})
+	case "llamacpp":
+		// llama-server: slots processing and requests deferred, and counters of tokens. It counts no requests.
+		busy := f.add("llamacpp:requests_processing", pl)
+		deferred := f.add("llamacpp:requests_deferred", pl)
+		gen := f.add("llamacpp:tokens_predicted_total", pl)
+		in := f.add("llamacpp:prompt_tokens_total", pl)
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			busy.Samples = append(busy.Samples, Sample{t, math.Round(wl.Running(t, rng))})
+			deferred.Samples = append(deferred.Samples, Sample{t, 0})
+			done += finishedAt(t)
+			gen.Samples = append(gen.Samples, Sample{t, math.Round(done * wl.TokensPerRequest)})
+			in.Samples = append(in.Samples, Sample{t, math.Round(done * wl.TokensPerRequest * 3)})
+		})
+	case "triton":
+		// Triton: a counter of answered requests and a gauge of pending ones for each model and version. Three
+		// requests in four go to the first model.
+		type model struct {
+			ok, pending *Series
+			share       float64
+		}
+		var models []model
+		for _, m := range []struct {
+			name  string
+			share float64
+		}{{wl.Model, 0.75}, {wl.Model + "-preprocess", 0.25}} {
+			ml := copyLabels(pl, "model", m.name, "version", "1")
+			models = append(models, model{f.add("nv_inference_request_success", ml), f.add("nv_inference_pending_request_count", ml), m.share})
+		}
+		done := 0.0
+		f.each(from, to, func(t time.Time, _ int) {
+			done += finishedAt(t)
+			for _, m := range models {
+				m.ok.Samples = append(m.ok.Samples, Sample{t, math.Round(done * m.share)})
+				m.pending.Samples = append(m.pending.Samples, Sample{t, 0})
+			}
+		})
+	default:
+		panic("synth: unknown model server " + wl.Server)
+	}
 }
 
 func podName(wl Workload, rs string, i int) string {

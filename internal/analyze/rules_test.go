@@ -20,11 +20,11 @@ func TestRuleDocsFollowRuleOrder(t *testing.T) {
 		full := runtime.FuncForPC(reflect.ValueOf(r).Pointer()).Name()
 		names = append(names, full[strings.LastIndex(full, ".")+1:])
 	}
-	want := []string{"asleep", "noTraffic", "idle", "overprovisioned", "stranded", "lowDuty", "oversized"}
+	want := []string{"asleep", "noTraffic", "idleStretch", "idle", "overprovisioned", "stranded", "unschedulable", "lowDuty", "oversized"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("rules run in order %v", names)
 	}
-	ids := []string{"GPU003", "GPU002", "GPU001", "GPU005", "GPU004", "GPU006", "GPU007"}
+	ids := []string{"GPU003", "GPU002", "GPU008", "GPU001", "GPU005", "GPU004", "GPU009", "GPU006", "GPU007"}
 	for i, r := range Rules {
 		if r.Rule != ids[i] {
 			t.Errorf("Rules[%d] = %s, want %s", i, r.Rule, ids[i])
@@ -62,5 +62,19 @@ func TestFindingsDocIsCurrent(t *testing.T) {
 	}
 	if !bytes.Equal(got, buf.Bytes()) {
 		t.Error("docs/findings.md is out of date: run go test ./internal/analyze -update-docs")
+	}
+}
+
+func TestSeverityAtLeast(t *testing.T) {
+	for _, c := range []struct {
+		s, min Severity
+		want   bool
+	}{
+		{High, High, true}, {High, Low, true}, {Medium, High, false}, {Low, Medium, false},
+		{Info, Low, false}, {Info, Info, true}, {Low, Low, true},
+	} {
+		if got := c.s.AtLeast(c.min); got != c.want {
+			t.Errorf("%s.AtLeast(%s) = %v", c.s, c.min, got)
+		}
 	}
 }

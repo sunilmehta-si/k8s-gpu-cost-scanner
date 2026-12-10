@@ -1,9 +1,11 @@
 package fleet
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
 )
 
 func TestAttachVLLM(t *testing.T) {
@@ -55,7 +57,7 @@ func TestAttachVLLM(t *testing.T) {
 	if e.AwakeShare == nil || *e.AwakeShare != 0.75 {
 		t.Errorf("awake = %v", e.AwakeShare)
 	}
-	if !e.HasCounts || e.GenerationTokens != 1500 || e.Requests != 12 {
+	if !e.HasCounts || !e.CountsRequests || e.GenerationTokens != 1500 || e.Requests != 12 {
 		t.Errorf("counts = %+v", e)
 	}
 	if got := e.Timeline(); len(got) != 4 || got[0] != ts[0] {
@@ -87,5 +89,193 @@ func TestEngineOnPodWithoutGPUsIsIgnored(t *testing.T) {
 	s.Range["vllm_running"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "cpu-only"}, Points: points(ts, 1)}}
 	if f := Build(s); len(f.Pods) != 0 {
 		t.Errorf("pods = %v", f.Pods)
+	}
+}
+
+// A gauge sampled once a step misses a request that came and went between samples; the per-step counter does
+// not, so a step with nothing running is idle only when nothing finished in it either.
+func TestStepIsIdleOnlyWhenNothingFinished(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "qwen-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 0, 2, 0)}}
+	s.Range["vllm_finished"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "engine": "0"}, Points: points(ts, 0, 3, 5, 0)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "qwen-0", "engine": "1"}, Points: points(ts, 0, 1, 0, 0)},
+	}
+	e := Build(s).Pods[PodKey{"ml", "qwen-0"}].Engine
+	var idle []bool
+	for _, at := range e.Timeline() {
+		idle = append(idle, e.Steps[at].Idle())
+	}
+	if len(idle) != 4 || !idle[0] || idle[1] || idle[2] || !idle[3] {
+		t.Errorf("idle steps = %v, want only the first and last", idle)
+	}
+	if got := e.Steps[ts[1]]; got.Finished != 4 || !got.HasFinished {
+		t.Errorf("the engines' finished requests add up: %+v", got)
+	}
+
+	// Without the counter (a snapshot from 0.1.0), the gauge alone decides.
+	delete(s.Range, "vllm_finished")
+	e = Build(s).Pods[PodKey{"ml", "qwen-0"}].Engine
+	if got := e.Steps[ts[1]]; got.HasFinished || !got.Idle() {
+		t.Errorf("without the counter: %+v", got)
+	}
+}
+
+// TestEngineSpecsNameRealSignals checks every signal an engine spec names is in the catalogue with the right
+// kind, and carries the engine's prefix: the analysis tells an optional engine's signals by it.
+func TestEngineSpecsNameRealSignals(t *testing.T) {
+	for _, e := range Engines {
+		if e.Name == "" || e.Probe == "" || EngineName(e.Kind) != e.Name {
+			t.Errorf("%s: name %q, probe %q", e.Kind, e.Name, e.Probe)
+		}
+		check := func(name string, kind signals.Kind) {
+			if name == "" {
+				return
+			}
+			sig, ok := signals.ByName(name)
+			if !ok || sig.Kind != kind || !strings.HasPrefix(name, e.Kind+"_") {
+				t.Errorf("%s: signal %q: found %v, kind %v", e.Kind, name, ok, sig.Kind)
+			}
+		}
+		for _, n := range []string{e.Running, e.Waiting, e.KV, e.Awake, e.Finished} {
+			check(n, signals.Range)
+		}
+		for _, n := range []string{e.GenerationTokens, e.PromptTokens, e.Requests} {
+			check(n, signals.Instant)
+		}
+		probed := false
+		for _, m := range signals.Metrics() {
+			probed = probed || m == e.Probe
+		}
+		if !probed {
+			t.Errorf("%s: probe %q is not a metric gpucost asks for", e.Kind, e.Probe)
+		}
+	}
+	if got := EngineNames(); got != "vLLM, SGLang, TGI, llama.cpp, TEI or Triton" {
+		t.Errorf("EngineNames() = %q", got)
+	}
+}
+
+func TestAttachTGI(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "zephyr-0", "job": "tgi"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "zephyr-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["tgi_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 4, 2, 0)}}
+	s.Range["tgi_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 3, 0, 0)}}
+	s.Range["tgi_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 10, 6, 1)}}
+	s.Instant["tgi_generation_tokens"] = []prom.Sample{{Labels: l, Value: 4200}}
+	s.Instant["tgi_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 9000}}
+	s.Instant["tgi_requests"] = []prom.Sample{{Labels: l, Value: 17}}
+	e := Build(s).Pods[PodKey{"ml", "zephyr-0"}].Engine
+	if e == nil || e.Kind != TGI || e.Model != "" {
+		t.Fatalf("engine = %+v", e)
+	}
+	if e.Running.Max != 4 || e.Waiting.Max != 3 || e.BusyShare != 0.5 || e.KV.Measured() {
+		t.Errorf("load = running %+v, waiting %+v, busy %v, kv %+v", e.Running, e.Waiting, e.BusyShare, e.KV)
+	}
+	if !e.HasCounts || e.GenerationTokens != 4200 || e.PromptTokens != 9000 || e.Requests != 17 {
+		t.Errorf("counts = %+v", e)
+	}
+	// The last step had nothing in the batch, yet a request finished in it: not idle.
+	if e.Steps[ts[3]].Idle() || !e.Steps[ts[0]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+func TestAttachLlamaCpp(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "edge", "pod": "gemma-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "edge", "pod": "gemma-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["llamacpp_running"] = []prom.Series{{Labels: l, Points: points(ts, 0, 2, 0, 0)}}
+	s.Range["llamacpp_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 1, 0, 0)}}
+	// Tokens generated per step stand in for requests finished: the third step worked though no slot was busy
+	// when it was sampled.
+	s.Range["llamacpp_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 800, 120, 0)}}
+	s.Instant["llamacpp_generation_tokens"] = []prom.Sample{{Labels: l, Value: 920}}
+	s.Instant["llamacpp_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 3100}}
+	e := Build(s).Pods[PodKey{"edge", "gemma-0"}].Engine
+	if e == nil || e.Kind != LlamaCpp || EngineName(e.Kind) != "llama.cpp" {
+		t.Fatalf("engine = %+v", e)
+	}
+	if !e.HasCounts || e.CountsRequests || e.GenerationTokens != 920 || e.PromptTokens != 3100 || e.Requests != 0 {
+		t.Errorf("counts = %+v", e)
+	}
+	if e.Running.Max != 2 || e.Waiting.Max != 1 {
+		t.Errorf("load = %+v %+v", e.Running, e.Waiting)
+	}
+	if !e.Steps[ts[0]].Idle() || e.Steps[ts[2]].Idle() || !e.Steps[ts[3]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+// TEI has no gauge of requests running: the steps it answered a request in are its load.
+func TestAttachTEI(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "search", "pod": "embedder-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "search", "pod": "embedder-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["tei_finished"] = []prom.Series{{Labels: l, Points: points(ts, 0, 40, 0, 12)}}
+	s.Range["tei_waiting"] = []prom.Series{{Labels: l, Points: points(ts, 0, 6, 0, 0)}}
+	s.Instant["tei_requests"] = []prom.Sample{{Labels: l, Value: 52}}
+	s.Instant["tei_prompt_tokens"] = []prom.Sample{{Labels: l, Value: 18000}}
+	e := Build(s).Pods[PodKey{"search", "embedder-0"}].Engine
+	if e == nil || e.Kind != TEI || e.HasGauge() || e.ReportsKV() || e.Generates() || !e.Measured() {
+		t.Fatalf("engine = %+v", e)
+	}
+	if e.Running.Measured() || e.BusyShare != 0.5 || e.Waiting.Max != 6 {
+		t.Errorf("load = running %+v, busy %v, waiting %+v", e.Running, e.BusyShare, e.Waiting)
+	}
+	if !e.HasCounts || !e.CountsRequests || e.Requests != 52 || e.PromptTokens != 18000 || e.GenerationTokens != 0 {
+		t.Errorf("counts = %+v", e)
+	}
+	if got := e.Timeline(); len(got) != 4 || !e.Steps[ts[0]].Idle() || e.Steps[ts[1]].Idle() {
+		t.Errorf("steps = %+v", e.Steps)
+	}
+}
+
+// Triton serves several models from one pod, each with its own series: the pod's load is all of them together.
+func TestAttachTriton(t *testing.T) {
+	s, ts := newSnap(t)
+	l := func(model string) prom.Labels {
+		out := prom.Labels{"namespace": "vision", "pod": "triton-0"}
+		if model != "" {
+			out["model"] = model
+		}
+		return out
+	}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2)}}
+	// The queries sum the models away for the per-step series.
+	s.Range["triton_finished"] = []prom.Series{{Labels: l(""), Points: points(ts, 90, 0, 0, 40)}}
+	s.Range["triton_waiting"] = []prom.Series{{Labels: l(""), Points: points(ts, 4, 0, 0, 0)}}
+	s.Instant["triton_requests"] = []prom.Sample{
+		{Labels: l("detector"), Value: 100}, {Labels: l("ocr"), Value: 30}, {Labels: l("unused"), Value: 0},
+	}
+	e := Build(s).Pods[PodKey{"vision", "triton-0"}].Engine
+	if e == nil || e.Kind != Triton || e.Model != "3 models" || e.HasGauge() || e.Generates() {
+		t.Fatalf("engine = %+v", e)
+	}
+	if !e.HasCounts || !e.CountsRequests || e.Requests != 130 || e.BusyShare != 0.5 || e.Waiting.Max != 4 {
+		t.Errorf("engine = %+v", e)
+	}
+
+	// One model: it is named.
+	s.Instant["triton_requests"] = s.Instant["triton_requests"][:1]
+	if e := Build(s).Pods[PodKey{"vision", "triton-0"}].Engine; e.Model != "detector" {
+		t.Errorf("model = %q", e.Model)
+	}
+}
+
+// Triton with its vLLM backend exports both servers' metrics from one pod: vLLM's are the ones read.
+func TestVLLMBehindTritonIsReadAsVLLM(t *testing.T) {
+	s, ts := newSnap(t)
+	l := prom.Labels{"namespace": "ml", "pod": "triton-vllm-0"}
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "model_name": "llama"}, Points: points(ts, 1, 2, 3, 1)}}
+	s.Range["triton_finished"] = []prom.Series{{Labels: l, Points: points(ts, 5, 5, 5, 5)}}
+	s.Instant["triton_requests"] = []prom.Sample{{Labels: prom.Labels{"namespace": "ml", "pod": "triton-vllm-0", "model": "vllm_model"}, Value: 20}}
+	e := Build(s).Pods[PodKey{"ml", "triton-vllm-0"}].Engine
+	if e == nil || e.Kind != VLLM || e.Model != "llama" || e.Running.Max != 3 {
+		t.Fatalf("engine = %+v", e)
 	}
 }

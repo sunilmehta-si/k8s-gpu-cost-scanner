@@ -1,10 +1,11 @@
 gpucost · 1d window ending 2026-11-01 00:00 UTC · http://prometheus
 
 GPU fleet
-  3 nodes · 9 GPU pods · 481.7 GPU-hours offered · 421.6 requested (87.5%)
-  GPU activity 37.2%, over the 100.0% of requested GPU-hours DCGM measured
-  Cost $1,368.43 for requested GPUs · $1,608.77 for every allocatable GPU (100.0% of GPU-hours priced)
-  Recoverable waste $750.64 · 221.4 GPU-hours · 7 findings (4 high, 1 medium, 1 low, 1 info)
+  4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
+  GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
+  Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Energy 124.1 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
+  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
   Idle time in serving pods 21.0 GPU-hours (advice: only scaling to zero or sharing recovers it)
 
 Findings
@@ -49,6 +50,18 @@ Findings
          → Sleep mode releases GPU memory, not the GPU. If the model sleeps this much, scale the pod
            to zero and back instead, or run the models that take turns sleeping in one pod so they
            share the GPU.
+  MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4 · 13.0 GPU-hours · $9.10
+         - vLLM (microsoft/phi-4) had no request running on any replica for 14.0 hours, in 2
+           stretches of 2.0 hours or more
+         - idle Oct 31 00:00 to 07:55 UTC (8.0 h), Oct 31 18:00 to Nov 1 00:00 UTC (6.0 h)
+         - GPU activity averaged 0.0% in those stretches
+         - counted without the first 30 minutes of each stretch, for the delay before scaling down
+           and the start after
+         → Scale the model to zero while nothing calls it and back when a request comes: KServe or
+           Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the
+           request rate at the gateway, or on a cron trigger when the idle hours are the same every
+           day. The first request after a stretch waits for the model to load, so check that start
+           time is acceptable.
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
          - held 1 GPU for 24.1 hours of the window
          - vLLM (Qwen/Qwen2.5-7B-Instruct) had a request running in 12.8% of the steps, at most 2 at
@@ -58,6 +71,12 @@ Findings
            weighing the model's cold start against the idle hours. Otherwise share the GPU: run
            several small models on one GPU, use MIG slices, or route this model's traffic to a pool
            that serves others.
+  INFO   GPU009 GPU pods unschedulable while GPUs sat free · eval/Job/sweep
+         - 1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours
+         - for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for
+         → The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs
+           the other findings name (idle pods, a model nobody calls, replicas beyond the peak)
+           before adding nodes, or let the workload run on fewer GPUs.
   INFO   GPU007 Work much smaller than the GPU · search/Deployment/embedder
          - GPU activity: average 12.0%, 95th percentile 12.5% over 24.1 hours
          → Try a MIG slice or a smaller GPU type for this workload, or share the GPU with another
@@ -65,29 +84,33 @@ Findings
            inference servers reserve most of the memory up front.
 
 Models
-  MODEL                               WORKLOAD                      REPLICAS     GPU-HOURS  COST       ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
-  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b       3.0 (max 3)  289.0      $1,156.00  47.4%     100.0%  36.3M          $31.87
-  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral  1.0 (max 1)  24.1       $16.86     0.0%      0.0%    0              no output
-  rl/policy-8b                        rl/Deployment/policy-server   1.0 (max 1)  24.1       $16.86     15.1%     30.1%   1.9M           $8.67
-  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b         1.0 (max 1)  24.1       $16.86     7.7%      12.8%   236.4K         $71.30
+  MODEL                               WORKLOAD                          REPLICAS     GPU-HOURS  COST       KWH   ACTIVITY  BUSY    OUTPUT TOKENS  PER 1M TOKENS
+  meta-llama/Llama-3.3-70B-Instruct   ml/Deployment/llama-70b           3.0 (max 3)  289.0      $1,156.00  99.7  47.4%     100.0%  36.3M          $31.87
+  (unnamed)                           search/Deployment/embedder        1.0 (max 1)  24.1       $16.86     3.2   12.0%     100.0%  15.6M input    $1.08 input
+  microsoft/phi-4                     support/Deployment/helpdesk-phi4  1.0 (max 1)  24.1       $16.86     4.8   22.8%     41.5%   2.2M           $7.80
+  mistralai/Mistral-7B-Instruct-v0.3  ml/Deployment/legacy-mistral      1.0 (max 1)  24.1       $16.86     1.4   0.0%      0.0%    0              no output
+  rl/policy-8b                        rl/Deployment/policy-server       1.0 (max 1)  24.1       $16.86     3.6   15.1%     30.1%   1.9M           $8.67
+  Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     2.5   7.7%      12.8%   236.4K         $71.30
 
 Namespaces
-  NAMESPACE  PODS  GPU-HOURS  COST       ACTIVITY  WASTE
-  ml         5     337.2      $1,189.72  41.2%     $402.19 (120.4 GPU-h)
-  research   1     24.1       $96.33     0.0%      $96.33 (24.1 GPU-h)
-  rl         1     24.1       $16.86     15.1%     $11.78 (16.8 GPU-h)
-  search     1     24.1       $16.86     12.0%     0.0 GPU-h
-  training   1     12.2       $48.67     91.9%     0.0 GPU-h
+  NAMESPACE  PODS  GPU-HOURS  COST       KWH    ACTIVITY  WASTE
+  ml         5     337.2      $1,189.72  103.7  41.2%     $402.19 (120.4 GPU-h)
+  research   1     24.1       $96.33     1.4    0.0%      $96.33 (24.1 GPU-h)
+  rl         1     24.1       $16.86     3.6    15.1%     $11.78 (16.8 GPU-h)
+  search     1     24.1       $16.86     3.2    12.0%     0.0 GPU-h
+  support    1     24.1       $16.86     4.8    22.8%     $9.10 (13.0 GPU-h)
+  training   1     12.2       $48.67     7.4    92.0%     0.0 GPU-h
 
 Workloads by GPU-hours
-  WORKLOAD                      PODS  GPU-HOURS  COST       ACTIVITY  WASTE GPU-HOURS
-  ml/Deployment/llama-70b       3     289.0      $1,156.00  47.4%     96.3
-  ml/Deployment/legacy-mistral  1     24.1       $16.86     0.0%      24.1
-  ml/Deployment/qwen-7b         1     24.1       $16.86     7.7%      0.0
-  research/Pod/notebook-ana     1     24.1       $96.33     0.0%      24.1
-  rl/Deployment/policy-server   1     24.1       $16.86     15.1%     16.8
-  search/Deployment/embedder    1     24.1       $16.86     12.0%     0.0
-  training/Job/finetune-llama   1     12.2       $48.67     91.9%     0.0
+  WORKLOAD                          PODS  GPU-HOURS  COST       KWH   ACTIVITY  WASTE GPU-HOURS
+  ml/Deployment/llama-70b           3     289.0      $1,156.00  99.7  47.4%     96.3
+  ml/Deployment/legacy-mistral      1     24.1       $16.86     1.4   0.0%      24.1
+  ml/Deployment/qwen-7b             1     24.1       $16.86     2.5   7.7%      0.0
+  research/Pod/notebook-ana         1     24.1       $96.33     1.4   0.0%      24.1
+  rl/Deployment/policy-server       1     24.1       $16.86     3.6   15.1%     16.8
+  search/Deployment/embedder        1     24.1       $16.86     3.2   12.0%     0.0
+  support/Deployment/helpdesk-phi4  1     24.1       $16.86     4.8   22.8%     13.0
+  training/Job/finetune-llama       1     12.2       $48.67     7.4   92.0%     0.0
 
 Queries
   gpu_activity
@@ -104,12 +127,24 @@ Queries
     max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[86400s]))
   pod_gpu_requests
     sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
+  pod_gpu_unschedulable
+    sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
   pod_owner
     max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller="true"}[86400s]))
   replicaset_owner
     max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_replicaset_owner[86400s]))
+  tei_finished
+    sum without (method) (increase(te_request_success[300s]))
+  tei_prompt_tokens
+    increase(te_request_input_length_sum[86400s])
+  tei_requests
+    sum without (method) (increase(te_request_success[86400s]))
+  tei_waiting
+    te_queue_size
   vllm_awake
     vllm:engine_sleep_state{sleep_state="awake"}
+  vllm_finished
+    sum without (finished_reason) (increase(vllm:request_success_total[300s]))
   vllm_generation_tokens
     increase(vllm:generation_tokens_total[86400s])
   vllm_kv_usage
