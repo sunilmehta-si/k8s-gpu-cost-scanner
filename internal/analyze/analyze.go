@@ -123,6 +123,8 @@ type Report struct {
 	Models     []ModelCost     `json:"models"`
 	Workloads  []WorkloadCost  `json:"workloads"`
 	Namespaces []NamespaceCost `json:"namespaces"`
+	// WasteByRule is the findings' waste added up by rule.
+	WasteByRule []RuleWaste `json:"waste_by_rule"`
 	// Nodes is the fleet node by node.
 	Nodes []NodeUse `json:"nodes"`
 	// GPUModels is the fleet by GPU product.
@@ -288,6 +290,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		r.Summary.AcceptedGPUHours += af.WasteGPUHours
 		r.Summary.AcceptedCost += af.WasteCost
 	}
+	r.WasteByRule = wasteByRule(r.Findings)
 	r.Models, r.Workloads = a.costs()
 	r.Namespaces = a.namespaces()
 	r.Nodes = a.nodes()

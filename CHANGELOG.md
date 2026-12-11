@@ -35,6 +35,8 @@
   for three days, a scan that stopped), unit-tested with `promtool test rules` in the end-to-end script.
 - The summary gives the waste at the window's rate over a month of 730 hours, in money when priced and in
   GPU-hours otherwise (`waste_cost_per_month`, `waste_gpu_hours_per_month` in the JSON).
+- Waste by rule: what each rule's findings add up to, shown when some rule has more than one finding, so a fleet
+  with a hundred findings says first where the waste is. `waste_by_rule` in the JSON.
 - A GPU model table, for fleets of more than one product: nodes, GPUs, GPU-hours offered and requested, activity,
   cost and waste for each, which shows the kind of GPU there is too much of. `gpu_models` in the JSON.
 - A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,

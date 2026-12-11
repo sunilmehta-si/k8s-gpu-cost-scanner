@@ -398,6 +398,71 @@
       "waste_cost": 0
     }
   ],
+  "waste_by_rule": [
+    {
+      "rule": "GPU005",
+      "slug": "excess-replicas",
+      "title": "More replicas than the peak load needed",
+      "findings": 1,
+      "waste_gpu_hours": 96.33333333333304,
+      "waste_cost": 385.3333333333322,
+      "priced": true
+    },
+    {
+      "rule": "GPU004",
+      "slug": "stranded-gpus",
+      "title": "GPUs no pod requested",
+      "findings": 1,
+      "waste_gpu_hours": 43.91666666666649,
+      "waste_cost": 175.66666666666595,
+      "priced": true
+    },
+    {
+      "rule": "GPU001",
+      "slug": "idle-gpu",
+      "title": "GPUs held but never used",
+      "findings": 1,
+      "waste_gpu_hours": 24.08333333333326,
+      "waste_cost": 96.33333333333304,
+      "priced": true
+    },
+    {
+      "rule": "GPU002",
+      "slug": "no-traffic",
+      "title": "Model served no traffic",
+      "findings": 1,
+      "waste_gpu_hours": 24.08333333333326,
+      "waste_cost": 16.85833333333328,
+      "priced": true
+    },
+    {
+      "rule": "GPU003",
+      "slug": "engine-asleep",
+      "title": "Engine asleep while holding GPUs",
+      "findings": 1,
+      "waste_gpu_hours": 16.833333333333282,
+      "waste_cost": 11.783333333333298,
+      "priced": true
+    },
+    {
+      "rule": "GPU008",
+      "slug": "idle-stretch",
+      "title": "Model idle for hours at a stretch",
+      "findings": 1,
+      "waste_gpu_hours": 13,
+      "waste_cost": 9.1,
+      "priced": true
+    },
+    {
+      "rule": "GPU010",
+      "slug": "partly-idle",
+      "title": "Pod used only some of its GPUs",
+      "findings": 1,
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286,
+      "priced": true
+    }
+  ],
   "nodes": [
     {
       "node": "gpu-h100-b",

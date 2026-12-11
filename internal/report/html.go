@@ -27,6 +27,7 @@ type htmlView struct {
 	Chart    *hourChart
 	Energy   []string
 	Monthly  string
+	Rules    []analyze.RuleWaste
 }
 
 type htmlTile struct{ Label, Value, Note string }
@@ -39,7 +40,7 @@ type htmlFinding struct {
 func newHTMLView(r *analyze.Report) htmlView {
 	s := r.Summary
 	v := htmlView{R: r, Window: fmt.Sprintf("%s window ending %s", windowText(r), r.Window.End.Format("2006-01-02 15:04 MST")),
-		Chart: newHourChart(r), Energy: energyLines(r), Monthly: monthly(r)}
+		Chart: newHourChart(r), Energy: energyLines(r), Monthly: monthly(r), Rules: rulesWorthATable(r)}
 	waste := htmlTile{Label: "Recoverable waste", Value: hours(s.WasteGPUHours) + " GPU-hours", Note: findingCounts(s.Findings)}
 	if s.PricedShare > 0 {
 		waste.Value, waste.Note = money(s.WasteCost, r.Currency), hours(s.WasteGPUHours)+" GPU-hours · "+findingCounts(s.Findings)
@@ -236,6 +237,7 @@ var htmlPage = template.Must(template.New("report").Funcs(template.FuncMap{
 	"activity": activityCell, "energy": energyCell, "tokens": tokensCell,
 	"perMillion": func(m analyze.ModelCost, r *analyze.Report) string { return perMillion(m, r.Currency) },
 	"join":       strings.Join,
+	"ruleCost":   func(rw analyze.RuleWaste, r *analyze.Report) string { return ruleCost(rw, r.Currency) },
 }).Parse(htmlTemplate))
 
 const htmlTemplate = `<!DOCTYPE html>
@@ -325,6 +327,20 @@ footer { color: var(--ink-2); font-size: 12px; }
 {{- if gt .R.Summary.IdleGPUHours 0.0}}<li>Idle time in serving pods: {{hours .R.Summary.IdleGPUHours}} GPU-hours (advice: only scaling to zero or sharing recovers it)</li>{{end}}
 {{- if .Accepted}}<li>Accepted findings, in no total above: {{len .Accepted}}{{if gt .R.Summary.AcceptedGPUHours 0.0}} · {{hours .R.Summary.AcceptedGPUHours}} GPU-hours{{end}}</li>{{end}}
 </ul>
+</section>
+{{- end}}
+
+{{- with .Rules}}
+<section>
+<h2>Waste by rule</h2>
+<table>
+<thead><tr><th>Rule</th><th>What</th><th class="n">Findings</th><th class="n">GPU-hours</th><th class="n">Cost</th></tr></thead>
+<tbody>
+{{- range .}}
+<tr><td>{{.Rule}}</td><td>{{.Title}}</td><td class="n">{{.Findings}}</td><td class="n">{{hours .WasteGPUHours}}</td><td class="n">{{ruleCost . $.R}}</td></tr>
+{{- end}}
+</tbody>
+</table>
 </section>
 {{- end}}
 

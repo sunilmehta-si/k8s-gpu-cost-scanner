@@ -44,6 +44,14 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	}
 	b.printf("| Findings | %s |\n\n", findingCounts(s.Findings))
 
+	if rules := rulesWorthATable(r); len(rules) > 0 {
+		b.printf("### Waste by rule\n\n| Rule | What | Findings | GPU-hours | Cost |\n|---|---|---|---|---|\n")
+		for _, rw := range rules {
+			b.printf("| %s | %s | %d | %s | %s |\n", rw.Rule, cell(rw.Title), rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
+		}
+		b.printf("\n")
+	}
+
 	if len(r.Findings) > 0 {
 		b.printf("### Findings\n\n")
 		b.printf("| Severity | Rule | Finding | Target | Waste |\n|---|---|---|---|---|\n")

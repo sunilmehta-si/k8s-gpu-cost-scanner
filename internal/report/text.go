@@ -67,6 +67,16 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		b.printf("  Accepted, and in no total above: %s\n", acceptedTotal(r))
 	}
 
+	if rules := rulesWorthATable(r); len(rules) > 0 {
+		b.printf("\nWaste by rule\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  RULE\tWHAT\tFINDINGS\tGPU-HOURS\tCOST\n")
+		for _, rw := range rules {
+			fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%s\n", rw.Rule, rw.Title, rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
+		}
+		tw.Flush()
+	}
+
 	b.printf("\nFindings\n")
 	shown := 0
 	for _, f := range r.Findings {
@@ -419,4 +429,26 @@ func monthly(r *analyze.Report) string {
 		return fmt.Sprintf("at this rate %s a month (%s GPU-hours over 730 hours)", money(s.WasteCostPerMonth, r.Currency), grouped(s.WasteGPUHoursPerMonth, 0))
 	}
 	return fmt.Sprintf("at this rate %s GPU-hours a month (730 hours)", grouped(s.WasteGPUHoursPerMonth, 0))
+}
+
+// rulesWorthATable is the waste by rule when it says more than the findings do: when some rule has several
+// findings. With one finding to a rule the table would be the list of findings over again.
+func rulesWorthATable(r *analyze.Report) []analyze.RuleWaste {
+	for _, rw := range r.WasteByRule {
+		if rw.Findings > 1 {
+			return r.WasteByRule
+		}
+	}
+	return nil
+}
+
+// ruleCost is a rule's waste in money: at least so much, when some of its findings have no price.
+func ruleCost(rw analyze.RuleWaste, currency string) string {
+	switch {
+	case rw.Priced:
+		return money(rw.WasteCost, currency)
+	case rw.WasteCost > 0:
+		return "at least " + money(rw.WasteCost, currency)
+	}
+	return "unpriced"
 }

@@ -330,3 +330,49 @@ func TestFormatsShowGPUModels(t *testing.T) {
 		t.Errorf("a table for one product")
 	}
 }
+
+// Waste by rule is shown when some rule has several findings, and not when it would repeat the findings.
+func TestFormatsShowWasteByRule(t *testing.T) {
+	r := sampleReport()
+	one := []analyze.RuleWaste{
+		{Rule: "GPU004", Title: "GPUs no pod requested", Findings: 1, WasteGPUHours: 144, WasteCost: 576, Priced: true},
+		{Rule: "GPU001", Title: "GPUs held but never used", Findings: 1, WasteGPUHours: 24, WasteCost: 96, Priced: true},
+	}
+	r.WasteByRule = one
+	var text, md, page strings.Builder
+	Text(&text, r, TextOptions{})
+	if strings.Contains(text.String(), "Waste by rule") {
+		t.Errorf("a table that repeats the findings:\n%s", text.String())
+	}
+	r.WasteByRule = []analyze.RuleWaste{
+		{Rule: "GPU001", Title: "GPUs held but never used", Findings: 14, WasteGPUHours: 336, WasteCost: 1200, Priced: false},
+		{Rule: "GPU004", Title: "GPUs no pod requested", Findings: 1, WasteGPUHours: 144, WasteCost: 576, Priced: true},
+		{Rule: "GPU010", Title: "Pod used only some of its GPUs", Findings: 2, WasteGPUHours: 16},
+	}
+	text.Reset()
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\nWaste by rule\n  RULE    WHAT                            FINDINGS  GPU-HOURS  COST\n",
+		"  GPU001  GPUs held but never used        14        336.0      at least $1,200.00\n",
+		"  GPU004  GPUs no pod requested           1         144.0      $576.00\n",
+		"  GPU010  Pod used only some of its GPUs  2         16.0       unpriced\n\nFindings\n",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := "### Waste by rule\n\n| Rule | What | Findings | GPU-hours | Cost |\n|---|---|---|---|---|\n| GPU001 | GPUs held but never used | 14 | 336.0 | at least $1,200.00 |\n"; !strings.Contains(md.String(), want) {
+		t.Errorf("markdown lacks %q:\n%s", want, md.String())
+	}
+	if err := HTML(&page, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(page.String(), `<h2>Waste by rule</h2>`) || !strings.Contains(page.String(), `<td>GPU001</td><td>GPUs held but never used</td><td class="n">14</td><td class="n">336.0</td><td class="n">at least $1,200.00</td>`) {
+		t.Errorf("page lacks waste by rule")
+	}
+}
