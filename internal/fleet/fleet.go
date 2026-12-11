@@ -93,6 +93,8 @@ type Node struct {
 	SlotShare float64 `json:"slot_share"`
 	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
 	whole map[int64]float64
+	// slots is everything the node offered at each step, whole GPUs and MIG slices alike.
+	slots map[int64]float64
 }
 
 // Unscheduled is a pod that asked for whole GPUs and that the scheduler could place on no node for some of the
@@ -188,7 +190,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		n := f.Nodes[name]
 		if n == nil {
-			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}}
+			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}, slots: map[int64]float64{}}
 			f.Nodes[name] = n
 		}
 		res := series.Labels["resource"]
@@ -199,6 +201,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 			if res == wholeGPU {
 				n.whole[pt.T] = pt.V
 			}
+			n.slots[pt.T] += pt.V
 			n.OfferedHours[res] += pt.V * stepHours
 			if pt.V > n.Offered[res] {
 				n.Offered[res] = pt.V
