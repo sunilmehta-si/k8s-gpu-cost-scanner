@@ -49,6 +49,15 @@ type Waiting struct {
 	From, To       time.Duration
 }
 
+// Unrequested is work that runs on a node's GPUs from From to To without a pod requesting them: the DCGM exporter
+// sees the GPUs busy and can name no pod. It takes the node's highest GPUs no pod holds in that time.
+type Unrequested struct {
+	Node     string
+	GPUs     int
+	From, To time.Duration
+	Activity float64
+}
+
 // Replica is one pod of a workload: its node, GPU count, and when it ran.
 type Replica struct {
 	Node     string
@@ -66,6 +75,8 @@ type Scenario struct {
 	Workloads []Workload
 	// Unschedulable are pods that ask for GPUs and wait: the scheduler finds no node for them.
 	Unschedulable []Waiting
+	// OffBooks is work on GPUs no pod requested.
+	OffBooks []Unrequested
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -249,14 +260,14 @@ func Servers() Scenario {
 
 // Faults is a fleet of one node whose pods each waste GPUs in a way the demo's do not: a server that is OOM-killed
 // while it loads its model, a server that crashes now and then and serves in between, and a training job that
-// drives half its GPUs. It exists so the queries behind those findings are run against a real Prometheus by the
+// drives half its GPUs. Two more GPUs run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by the
 // end-to-end test.
 func Faults() Scenario {
 	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	h := time.Hour
 	return Scenario{
 		Name: "faults", End: end, Window: 24 * h, Scrape: time.Minute,
-		Nodes: []Node{{"gpu-l4-d", "NVIDIA L4", 8, 24e9}},
+		Nodes: []Node{{"gpu-l4-d", "NVIDIA L4", 12, 24e9}},
 		Workloads: []Workload{
 			{
 				// Killed for host memory every quarter of an hour, before the server ever listens: no engine
@@ -287,8 +298,14 @@ func Faults() Scenario {
 				Activity: flat(0.85), Restarts: 1, Terminated: "Error",
 			},
 		},
-		Prices: map[string]float64{"l4": 0.70},
+		// Two of the four GPUs no pod requested are busy from 09:00 to 21:00.
+		OffBooks: []Unrequested{{Node: "gpu-l4-d", GPUs: 2, From: 9 * h, To: 21 * h, Activity: 0.75}},
+		Prices:   map[string]float64{"l4": 0.70},
 		Expect: []Expectation{
+			// In use, not waste: the expectation's GPU-hours are those in use.
+			{"GPU012", "node/gpu-l4-d", 2 * 12, 0.5},
+			// 4 GPUs × 24 h unrequested, less the 24 in use.
+			{"GPU004", "node/gpu-l4-d", 4*24 - 2*12, 0.5},
 			{"GPU011", "speech/Deployment/whisper-large", 24, 0.2},
 			// Worked between restarts: reported, nothing counted.
 			{"GPU011", "serve/Deployment/vllm-flaky", 0, 0.01},
@@ -516,6 +533,57 @@ func (sc Scenario) Generate() *Fleet {
 			})
 		}
 	}
+	// The exporter reports every GPU of a node, held or not. A GPU no pod holds has no pod labels, and sits at
+	// idle power with nothing in memory, unless work runs on it off the books.
+	offBooks := map[string]map[int][]Unrequested{}
+	for _, u := range sc.OffBooks {
+		n := nodeOf[u.Node]
+		from, to := start.Add(u.From), start.Add(u.To)
+		for idx, left := n.GPUs-1, u.GPUs; idx >= 0 && left > 0; idx-- {
+			if taken.free(u.Node, idx, from, to) {
+				if offBooks[u.Node] == nil {
+					offBooks[u.Node] = map[int][]Unrequested{}
+				}
+				offBooks[u.Node][idx] = append(offBooks[u.Node][idx], u)
+				left--
+			}
+		}
+	}
+	for _, n := range sc.Nodes {
+		for idx := 0; idx < n.GPUs; idx++ {
+			gl := map[string]string{
+				"gpu": fmt.Sprint(idx), "UUID": fmt.Sprintf("GPU-%s-%d", n.Name, idx), "modelName": n.Model,
+				"Hostname": n.Name, "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-" + n.Name,
+			}
+			var act, mem, pw, capacity []Sample
+			f.each(start, stop, func(t time.Time, _ int) {
+				if !taken.free(n.Name, idx, t, t.Add(time.Nanosecond)) {
+					return
+				}
+				a := 0.0
+				for _, u := range offBooks[n.Name][idx] {
+					if !t.Before(start.Add(u.From)) && t.Before(start.Add(u.To)) {
+						a = math.Max(0, u.Activity+(rng.Float64()-0.5)*u.Activity*0.1)
+					}
+				}
+				used := 0.0
+				if a > 0 {
+					used = 0.6
+				}
+				act = append(act, Sample{t, round(a)})
+				mem = append(mem, Sample{t, math.Round(n.MemoryBytes * used)})
+				pw = append(pw, Sample{t, math.Round(60 + 600*a)})
+				capacity = append(capacity, Sample{t, n.MemoryBytes})
+			})
+			if len(act) == 0 {
+				continue
+			}
+			f.add("DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO", gl).Samples = act
+			f.add("DCGM_FI_DEV_FB_USED_BYTES", gl).Samples = mem
+			f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl).Samples = pw
+			f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = capacity
+		}
+	}
 	// Pods that wait for a node: Pending, marked unschedulable, their request on no node.
 	for _, u := range sc.Unschedulable {
 		pl := map[string]string{"namespace": u.Namespace, "pod": u.Job + "-0-q8wzr"}
@@ -547,18 +615,21 @@ type slot struct {
 
 func (s slots) take(node string, from, to time.Time) int {
 	for idx := 0; ; idx++ {
-		free := true
-		for _, x := range s[node] {
-			if x.index == idx && from.Before(x.to) && x.from.Before(to) {
-				free = false
-				break
-			}
-		}
-		if free {
+		if s.free(node, idx, from, to) {
 			s[node] = append(s[node], slot{idx, from, to})
 			return idx
 		}
 	}
+}
+
+// free reports whether no pod holds the node's GPU idx at any time from from to to.
+func (s slots) free(node string, idx int, from, to time.Time) bool {
+	for _, x := range s[node] {
+		if x.index == idx && from.Before(x.to) && x.from.Before(to) {
+			return false
+		}
+	}
+	return true
 }
 
 // serve writes one replica's metrics for a model server other than vLLM and TEI, under the names and labels the

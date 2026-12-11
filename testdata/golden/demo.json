@@ -429,7 +429,8 @@
       "node": "gpu-h100-b",
       "evidence": [
         "offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average",
-        "22.8% of the node's GPU time (43.9 GPU-hours) no pod requested"
+        "22.8% of the node's GPU time (43.9 GPU-hours) no pod requested",
+        "the DCGM exporter measured the node's GPUs for 43.9 GPU-hours of that: they averaged 0.0% activity"
       ],
       "waste_gpu_hours": 43.91666666666649,
       "waste_cost": 175.66666666666595,

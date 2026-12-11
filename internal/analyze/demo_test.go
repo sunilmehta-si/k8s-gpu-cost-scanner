@@ -79,6 +79,10 @@ func TestFaultsScenario(t *testing.T) {
 			if !strings.Contains(ev, "restarted 7 times") || !strings.Contains(ev, "last termination: Error") || fd.Severity != Info {
 				t.Errorf("vllm-flaky = %s\n%s", fd.Severity, ev)
 			}
+		case "node/gpu-l4-d":
+			if fd.Rule == "GPU012" && (!strings.Contains(ev, "2 GPUs ran work") || !strings.Contains(ev, "GPU 10") || !strings.Contains(ev, "GPU 11") || !strings.Contains(ev, "names no pod")) {
+				t.Errorf("GPU012 evidence:\n%s", ev)
+			}
 		case "training/Job/ddp-resnet":
 			if !strings.Contains(ev, "held 4 GPUs") || !strings.Contains(ev, "used 2 of them") {
 				t.Errorf("ddp-resnet evidence:\n%s", ev)
@@ -110,7 +114,7 @@ func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *R
 		}
 		got := fd.WasteGPUHours
 		if fd.WasteGPUHours == 0 {
-			got = fd.IdleGPUHours
+			got = fd.IdleGPUHours + fd.BusyGPUHours
 		}
 		if math.Abs(got-e.GPUHours) > e.Tolerance {
 			t.Errorf("%s on %s: %.2f GPU-hours, want %.2f ± %.2f", e.Rule, e.Target, got, e.GPUHours, e.Tolerance)

@@ -42,6 +42,7 @@
 
 - offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average
 - 22.8% of the node's GPU time (43.9 GPU-hours) no pod requested
+- the DCGM exporter measured the node's GPUs for 43.9 GPU-hours of that: they averaged 0.0% activity
 
 **Fix:** Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. If pods are pending at the same time, the free GPUs are split across nodes in pieces too small for them.
 
