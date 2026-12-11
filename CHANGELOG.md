@@ -50,6 +50,8 @@
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed
+- Built with Go 1.27.5, which fixes four standard-library vulnerabilities `govulncheck` finds reachable from
+  gpucost (GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
 - The methodology says how NVIDIA NIM for LLMs is read: as the vLLM or SGLang engine inside it, whose metrics
   it serves unchanged.
 - `--out FILE` writes the report beside the file and renames it into place, so a reader never sees half a report
