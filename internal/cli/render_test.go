@@ -53,6 +53,9 @@ func TestRenderErrors(t *testing.T) {
 			t.Errorf("%v: exit %d, out %q, err %q", c.args, code, out, errOut)
 		}
 	}
+	if code, _, errOut := run("render"); code != 2 || !strings.Contains(errOut, "got 0") {
+		t.Errorf("no report: exit %d: %s", code, errOut)
+	}
 	// --out writes the file and nothing to standard output.
 	saved := filepath.Join(dir, "report.json")
 	run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"), "-o", "json", "--out", saved)
@@ -62,5 +65,26 @@ func TestRenderErrors(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(page); !strings.HasPrefix(string(b), "<!DOCTYPE html>") {
 		t.Errorf("page = %.80s", b)
+	}
+}
+
+// The report may be named before the flags or after them, as the README shows it.
+func TestRenderTakesFlagsOnEitherSide(t *testing.T) {
+	saved := filepath.Join(t.TempDir(), "report.json")
+	run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"), "-o", "json", "--out", saved)
+	_, want, _ := run("render", "-o", "markdown", "--verbose", saved)
+	for _, args := range [][]string{{"render", saved, "-o", "markdown", "--verbose"}, {"render", "-o", "markdown", saved, "--verbose"}} {
+		code, got, errOut := run(args...)
+		if code != 0 || got != want || !strings.HasPrefix(got, "## GPU cost report") {
+			t.Errorf("%v: exit %d: %s\n%.100s", args[1:], code, errOut, got)
+		}
+	}
+	if code, _, errOut := run("render", saved, "--no-such-flag"); code != 2 || !strings.Contains(errOut, "no-such-flag") {
+		t.Errorf("a bad flag after the report: exit %d: %s", code, errOut)
+	}
+	// The README's own line.
+	readme := read(t, "README.md")
+	if !strings.Contains(readme, "gpucost render this-week.json -o markdown") {
+		t.Errorf("the README no longer shows render with the report first")
 	}
 }

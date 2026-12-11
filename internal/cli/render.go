@@ -27,14 +27,26 @@ func runRender(args []string, stdout, stderr io.Writer) error {
 		}
 		return usageError{err}
 	}
-	if fs.NArg() != 1 {
-		return usagef("want one report, REPORT.json, got %d arguments", fs.NArg())
+	// The report may come before the flags, as in "gpucost render report.json -o html": the flag package stops at
+	// the first argument that is not a flag, so carry on past each one.
+	var reports []string
+	for fs.NArg() > 0 {
+		reports = append(reports, fs.Arg(0))
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return err
+			}
+			return usageError{err}
+		}
+	}
+	if len(reports) != 1 {
+		return usagef("want one report, REPORT.json, got %d", len(reports))
 	}
 	render, err := renderer(*output, *verbose)
 	if err != nil {
 		return err
 	}
-	rep, err := readReport(fs.Arg(0))
+	rep, err := readReport(reports[0])
 	if err != nil {
 		return err
 	}
