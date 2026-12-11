@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -407,18 +408,46 @@ func checkThresholds(t analyze.Thresholds) error {
 	return nil
 }
 
+// writeTo writes a report to standard output or to a file. A file is written beside its final place and renamed
+// into it, so that a reader, the node exporter's textfile collector for one, sees the old report or the new one and
+// never half of either; a write that fails leaves the old report as it was.
 func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err error) {
 	if path == "" {
 		return write(stdout)
 	}
-	f, err := os.Create(path)
+	// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
+	if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}()
+		return write(f)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		if err != nil {
+			os.Remove(tmp.Name())
 		}
 	}()
-	return write(f)
+	if err = write(tmp); err != nil {
+		tmp.Close()
+		return err
+	}
+	// CreateTemp makes the file private to its owner; a report is to be read.
+	if err = tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

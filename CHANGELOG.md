@@ -39,6 +39,8 @@
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed
+- `--out FILE` writes the report beside the file and renames it into place, so a reader never sees half a report
+  and a failed write leaves the last one. Devices such as `/dev/stdout` are written directly.
 - GPU004 no longer counts as waste the unrequested GPU-hours that ran work (GPU012): only those that sat idle.
 - The demo fleet has a distillation job that asks for two GPUs and trains on one, so its report shows GPU010. Its
   totals moved with it: 11 GPU pods, $727.41 of recoverable waste over 226.3 GPU-hours, 10 findings.
