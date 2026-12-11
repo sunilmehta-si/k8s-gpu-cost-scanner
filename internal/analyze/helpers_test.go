@@ -31,6 +31,21 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, s: snapshot.New("gpucost test", "synthetic", w), ts: ts}
 }
 
+// widen makes the world's window the given number of hours long, a point on each hour, ending where it did.
+// Call it before adding anything.
+func (w *world) widen(t *testing.T, hours int) {
+	t.Helper()
+	win, err := snapshot.PlanWindow(time.Duration(hours)*time.Hour, time.Hour, w.s.Window.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.s = snapshot.New("gpucost test", "synthetic", win)
+	w.ts = w.ts[:0]
+	for i := 0; i <= hours; i++ {
+		w.ts = append(w.ts, win.Start.Add(time.Duration(i)*time.Hour).UnixMilli())
+	}
+}
+
 func (w *world) series(vals func(i int) float64) []prom.Point {
 	var out []prom.Point
 	for i, t := range w.ts {
@@ -144,6 +159,15 @@ func (w *world) runIn(namespaces ...string) *Report {
 		only[ns] = true
 	}
 	return Run(f, w.s, price.Resolve(tb, f, w.s), Options{Namespaces: only, Now: time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)})
+}
+
+// runOpts analyses the world with the given options, a flat price of 2 per GPU-hour and the default thresholds.
+func (w *world) runOpts(o Options) *Report {
+	f := fleet.Build(w.s)
+	tb := price.NewTable()
+	tb.Set("*", 2, "test")
+	o.Now = time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)
+	return Run(f, w.s, price.Resolve(tb, f, w.s), o)
 }
 
 func findings(r *Report, rule string) []Finding {

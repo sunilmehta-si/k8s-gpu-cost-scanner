@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -54,6 +55,42 @@ func TestDemoLaterMeetsExpectations(t *testing.T) {
 	meetsExpectations(t, synth.DemoLater(), s)
 }
 
+// TestFaultsScenario checks the faults fleet as a real Prometheus returned it: the committed recording, or a fresh
+// one from hack/e2e.sh when GPUCOST_E2E_FAULTS_SNAPSHOT names it.
+func TestFaultsScenario(t *testing.T) {
+	path := os.Getenv("GPUCOST_E2E_FAULTS_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "faults.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := meetsExpectations(t, synth.Faults(), s)
+	for _, fd := range r.Findings {
+		ev := strings.Join(fd.Evidence, "\n")
+		switch fd.Target {
+		case "speech/Deployment/whisper-large":
+			// 96 restarts in the day, read back from increase() over the window.
+			if !strings.Contains(ev, "restarted 96 times") || !strings.Contains(ev, "one restart every 15m0s") || !strings.Contains(ev, "OOMKilled") {
+				t.Errorf("whisper-large evidence:\n%s", ev)
+			}
+		case "serve/Deployment/vllm-flaky":
+			if !strings.Contains(ev, "restarted 7 times") || !strings.Contains(ev, "last termination: Error") || fd.Severity != Info {
+				t.Errorf("vllm-flaky = %s\n%s", fd.Severity, ev)
+			}
+		case "node/gpu-l4-d":
+			if fd.Rule == "GPU012" && (!strings.Contains(ev, "2 GPUs ran work") || !strings.Contains(ev, "GPU 10") || !strings.Contains(ev, "GPU 11") || !strings.Contains(ev, "names no pod")) {
+				t.Errorf("GPU012 evidence:\n%s", ev)
+			}
+		case "training/Job/ddp-resnet":
+			if !strings.Contains(ev, "held 4 GPUs") || !strings.Contains(ev, "used 2 of them") {
+				t.Errorf("ddp-resnet evidence:\n%s", ev)
+			}
+		}
+	}
+}
+
 // meetsExpectations scans a scenario's recording and checks its findings against the scenario's list: each is
 // there with its GPU-hours, nothing else is, and there are no blind spots.
 func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *Report {
@@ -77,7 +114,7 @@ func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *R
 		}
 		got := fd.WasteGPUHours
 		if fd.WasteGPUHours == 0 {
-			got = fd.IdleGPUHours
+			got = fd.IdleGPUHours + fd.BusyGPUHours
 		}
 		if math.Abs(got-e.GPUHours) > e.Tolerance {
 			t.Errorf("%s on %s: %.2f GPU-hours, want %.2f ± %.2f", e.Rule, e.Target, got, e.GPUHours, e.Tolerance)
@@ -181,4 +218,15 @@ func TestServersScenario(t *testing.T) {
 	if len(r.BlindSpots) != 0 {
 		t.Errorf("blind spots: %+v", r.BlindSpots)
 	}
+}
+
+// scenarioReport analyses one of the committed recordings, unpriced.
+func scenarioReport(t *testing.T, name string) *Report {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", name+".snapshot.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fleet.Build(s)
+	return Run(f, s, price.Resolve(price.NewTable(), f, s), Options{Now: time.Now()})
 }

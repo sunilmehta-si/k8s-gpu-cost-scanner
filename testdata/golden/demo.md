@@ -4,24 +4,26 @@
 
 | | |
 |---|---|
-| GPU-hours offered / requested | 505.7 / 445.7 (88.1%) |
-| GPU activity | 36.4% |
-| Cost of requested GPUs | $1,385.29 (100.0% priced) |
-| **Recoverable waste** | **$759.74** · 234.4 GPU-hours |
-| Energy drawn by requested GPUs | 124.1 kWh (power reported for 100.0% of GPU-hours) |
+| GPU-hours offered / requested | 505.7 / 461.8 (91.3%) |
+| GPU activity | 36.7% |
+| Cost of requested GPUs | $1,449.96 (100.0% priced) |
+| **Recoverable waste** | **$727.41** · 226.3 GPU-hours |
+| | at this rate $22,125.34 a month (6,884 GPU-hours over 730 hours) |
+| Energy drawn by requested GPUs | 129.3 kWh (power reported for 100.0% of GPU-hours) |
 | Idle time in serving pods | 21.0 GPU-hours (advice) |
-| Findings | 9 findings (4 high, 2 medium, 1 low, 2 info) |
+| Findings | 10 findings (4 high, 3 medium, 1 low, 2 info) |
 
 ### Findings
 
 | Severity | Rule | Finding | Target | Waste |
 |---|---|---|---|---|
 | high | GPU005 | More replicas than the peak load needed | `ml/Deployment/llama-70b` | $385.33 (96.3 GPU-h) |
-| high | GPU004 | GPUs no pod requested | `node/gpu-h100-b` | $240.33 (60.1 GPU-h) |
+| high | GPU004 | GPUs no pod requested | `node/gpu-h100-b` | $175.67 (43.9 GPU-h) |
 | high | GPU002 | Model served no traffic | `ml/Deployment/legacy-mistral` | $16.86 (24.1 GPU-h) |
 | high | GPU001 | GPUs held but never used | `research/Pod/notebook-ana` | $96.33 (24.1 GPU-h) |
 | medium | GPU003 | Engine asleep while holding GPUs | `rl/Deployment/policy-server` | $11.78 (16.8 GPU-h) |
 | medium | GPU008 | Model idle for hours at a stretch | `support/Deployment/helpdesk-phi4` | $9.10 (13.0 GPU-h) |
+| medium | GPU010 | Pod used only some of its GPUs | `batch/Job/distill-bert` | $32.33 (8.1 GPU-h) |
 | low | GPU006 | Serving pod busy for a small share of its time | `ml/Deployment/qwen-7b` | 21.0 idle GPU-h |
 | info | GPU009 | GPU pods unschedulable while GPUs sat free | `eval/Job/sweep` | advice |
 | info | GPU007 | Work much smaller than the GPU | `search/Deployment/embedder` | advice |
@@ -39,8 +41,9 @@
 
 <details><summary>GPU004 GPUs no pod requested: <code>node/gpu-h100-b</code></summary>
 
-- offered 192.7 GPU-hours (8 GPUs at most); pods requested 132.6 GPU-hours, 5.5 GPUs on average
-- 31.2% of the node's GPU time (60.1 GPU-hours) no pod requested
+- offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average
+- 22.8% of the node's GPU time (43.9 GPU-hours) no pod requested
+- the DCGM exporter measured the node's GPUs for 43.9 GPU-hours of that: they averaged 0.0% activity
 
 **Fix:** Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. If pods are pending at the same time, the free GPUs are split across nodes in pieces too small for them.
 
@@ -88,6 +91,16 @@
 
 </details>
 
+<details><summary>GPU010 Pod used only some of its GPUs: <code>batch/Job/distill-bert</code></summary>
+
+- held 2 GPUs for 8.1 hours and used 1 of them: GPU 6 stayed under 5.0% activity at the 95th percentile (peak 0.0%)
+- the GPU it used averaged 88.5%
+- the idle GPU had next to no memory in use: the workload never touched it
+
+**Fix:** Request the GPUs the workload uses, or make it use the ones it has: check the tensor-parallel size or device list a model server was started with, the number of processes a training job launches (one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the container.
+
+</details>
+
 <details><summary>GPU006 Serving pod busy for a small share of its time: <code>ml/Deployment/qwen-7b</code></summary>
 
 - held 1 GPU for 24.1 hours of the window
@@ -101,7 +114,7 @@
 <details><summary>GPU009 GPU pods unschedulable while GPUs sat free: <code>eval/Job/sweep</code></summary>
 
 - 1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours
-- for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for
+- for 6.1 of those hours 1 to 3 GPUs were free in the fleet, fewer than the pod asks for
 
 **Fix:** The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs the other findings name (idle pods, a model nobody calls, replicas beyond the peak) before adding nodes, or let the workload run on fewer GPUs.
 
@@ -135,6 +148,33 @@
 | rl | 1 | 24.1 | $16.86 | 3.6 | 15.1% | 16.8 GPU-h |
 | search | 1 | 24.1 | $16.86 | 3.2 | 12.0% | 0.0 GPU-h |
 | support | 1 | 24.1 | $16.86 | 4.8 | 22.8% | 13.0 GPU-h |
+| batch | 1 | 16.2 | $64.67 | 5.2 | 44.2% | 8.1 GPU-h |
 | training | 1 | 12.2 | $48.67 | 7.4 | 92.0% | 0.0 GPU-h |
+
+### GPU models
+
+| GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |
+|---|---|---|---|---|---|---|---|
+| h100-80gb | 2 | 16 | 385.3 | 341.4 (88.6%) | 45.5% | $1,541.33 | 172.4 GPU-h |
+| l4 | 2 | 5 | 120.4 | 120.4 (100.0%) | 11.5% | $84.29 | 53.9 GPU-h |
+
+### Nodes
+
+| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |
+|---|---|---|---|---|---|---|---|---|
+| gpu-h100-b | h100-80gb | 8 | 4 | 192.7 | 148.7 (77.2%) | 43.1% | $770.67 | 76.1 GPU-h |
+| gpu-h100-a | h100-80gb | 8 | 2 | 192.7 | 192.7 (100.0%) | 47.4% | $770.67 | 96.3 GPU-h |
+| gpu-l4-a | l4 | 4 | 4 | 96.3 | 96.3 (100.0%) | 8.7% | $67.43 | 40.9 GPU-h |
+| gpu-l4-b | l4 | 1 | 1 | 24.1 | 24.1 (100.0%) | 22.8% | $16.86 | 13.0 GPU-h |
+
+### GPUs by hour of day (UTC)
+
+```text
+hour       00    06    12    18
+offered    ████████████████████████  21.0 GPUs on average
+requested  ▇▇██████▇▇▇▇▇▇▇▇████████  19.2 GPUs on average
+active     ▂▂▂▂▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▃▃▃▃▂  7.0 GPUs on average
+Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.
+```
 
 <sub>gpucost VERSION · thresholds: idle under 5.0% activity at the 95th percentile, replicas sized to 80.0% KV cache use</sub>

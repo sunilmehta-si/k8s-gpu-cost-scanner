@@ -57,3 +57,29 @@ func TestNoPowerMeansNoEnergy(t *testing.T) {
 		t.Errorf("summary = %+v", r.Summary)
 	}
 }
+
+// Emissions and the price of electricity come from figures the caller gives; without them the report has neither.
+func TestEmissionsAndEnergyCost(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("ml", "chat-0", "n1", "chat", 2, always)
+	w.activity("ml", "chat-0", "GPU-a", constant(0.6))
+	w.activity("ml", "chat-0", "GPU-b", constant(0.6))
+	w.power("ml", "chat-0", "GPU-a", 300)
+	w.power("ml", "chat-0", "GPU-b", 200)
+	// 500 W for 11 hours: 5.5 kWh.
+	plain := w.run().Summary
+	if !near(plain.EnergyKWh, 5.5) || plain.EmissionsKg != 0 || plain.EnergyCost != 0 {
+		t.Fatalf("summary = %+v", plain)
+	}
+	s := w.runOpts(Options{CarbonIntensity: 400, EnergyPrice: 0.2}).Summary
+	if !near(s.EmissionsKg, 2.2) || !near(s.EnergyCost, 1.1) || s.CarbonIntensity != 400 || s.EnergyPrice != 0.2 {
+		t.Errorf("summary = %+v", s)
+	}
+	// No power reported: nothing to convert, and no figure of zero that reads as a measurement.
+	w.s.Instant["gpu_power_watts"] = nil
+	none := w.runOpts(Options{CarbonIntensity: 400, EnergyPrice: 0.2}).Summary
+	if none.EmissionsKg != 0 || none.CarbonIntensity != 0 || none.EnergyCost != 0 || none.EnergyPrice != 0 {
+		t.Errorf("without power: %+v", none)
+	}
+}

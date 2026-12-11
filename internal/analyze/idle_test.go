@@ -92,3 +92,16 @@ func TestSummary(t *testing.T) {
 		t.Errorf("activity = %+v", s)
 	}
 }
+
+// Waste is also given at the window's rate over a month of 730 hours.
+func TestWastePerMonth(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("research", "notebook-0", "n1", "", 1, always)
+	w.activity("research", "notebook-0", "GPU-1", constant(0))
+	s := w.run().Summary
+	// 11 GPU-hours and $22 in a 10-hour window.
+	if !near(s.WasteGPUHours, 11) || !near(s.WasteGPUHoursPerMonth, 11*73) || !near(s.WasteCostPerMonth, 22*73) {
+		t.Errorf("summary = %+v", s)
+	}
+}

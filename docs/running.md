@@ -16,7 +16,7 @@ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 Or download a release archive and check it came from this repository's release workflow:
 
 ```bash
-gh attestation verify gpucost-v0.2.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
+gh attestation verify gpucost-v0.3.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
 ```
 
 ## Against a hosted or multi-tenant Prometheus
@@ -50,8 +50,8 @@ kubectl -n gpucost logs -f job/gpucost-now
 `--fail-over-cost`, `--fail-over-gpu-hours` and `--fail-on SEVERITY` exit 3 after printing the report when waste
 passes the limit, apart from errors (1) and usage mistakes (2). `--step-summary` appends the Markdown report to a
 file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
-that does both, keeps each week's JSON report as an artifact, and compares it with the week before
-([Week over week](#week-over-week)).
+that does both, keeps each week's report as an artifact, as JSON and as an HTML page, and compares it with the
+week before ([Week over week](#week-over-week)).
 
 ## Week over week
 
@@ -71,10 +71,10 @@ nobody called and took the 70B model from three replicas to two:
 $ gpucost diff last-week.json this-week.json
 gpucost diff · 1d window ending 2026-11-01 00:00 UTC → 1d window ending 2026-11-08 00:00 UTC
 
-  Recoverable waste  $759.74 → $759.74 ($0.00) · 234.4 → 234.4 GPU-hours (0.0)
-  Requested GPUs     445.7 → 301.2 GPU-hours (-144.5) · cost $1,385.29 → $886.77 (-$498.52)
-  GPU activity       36.4% → 38.7% (+2.3 points)
-  Energy             124.1 → 88.0 kWh (-36.1)
+  Recoverable waste  $727.41 → $727.41 ($0.00) · 226.3 → 226.3 GPU-hours (0.0)
+  Requested GPUs     461.8 → 317.3 GPU-hours (-144.5) · cost $1,449.96 → $951.43 (-$498.52)
+  GPU activity       36.7% → 38.9% (+2.3 points)
+  Energy             129.3 → 93.2 kWh (-36.1)
 
 New (1)
   HIGH   GPU004 GPUs no pod requested · node/gpu-l4-a · 24.1 GPU-hours · $16.86
@@ -86,9 +86,9 @@ Resolved (4)
   INFO   GPU009 GPU pods unschedulable while GPUs sat free · eval/Job/sweep
 
 Changed (1)
-  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 60.1 → 180.5 GPU-hours (+120.4) · +$481.67
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 43.9 → 164.3 GPU-hours (+120.4) · +$481.67
 
-4 findings unchanged.
+5 findings unchanged.
 ```
 
 Three findings of waste are resolved and the sweep no longer waits for GPUs; 144.5 fewer GPU-hours are requested;
@@ -116,6 +116,91 @@ gpucost scan --snapshot week.json.gz --prices prices.csv -o markdown --out week.
 `--redact` replaces namespaces, pods, nodes, models and GPU IDs with pseudonyms, the same one wherever a name
 appears, so a snapshot can be shared, with a vendor or in a bug report, and still gives the same findings.
 
+## When the GPUs work
+
+Every report ends its tables with the fleet by hour of the day, UTC. This is the demo fleet's:
+
+```text
+GPUs by hour of day (UTC)
+hour       00    06    12    18
+offered    ████████████████████████  21.0 GPUs on average
+requested  ▇▇██████▇▇▇▇▇▇▇▇████████  19.2 GPUs on average
+active     ▂▂▂▂▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▃▃▃▃▂  7.0 GPUs on average
+Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.
+```
+
+Each column is an hour. The rows share one scale, so the gap between requested and active is what the fleet holds
+and does not use, hour by hour: a flat requested row over an active row that rises and falls is a fleet that does
+not scale with its load. Over a window of several days each hour is the average of the days, which shows a daily
+pattern and hides a weekly one. Active GPUs are requested GPUs weighted by the activity the DCGM exporter measured;
+an hour it measured nothing in is drawn as a dot.
+
+## Accepting a finding
+
+Some waste is a decision: headroom kept for a launch, a model held as a rollback target. List such findings in a
+file and pass it with `--accept`, so they stop tripping the gates and hiding the findings nobody has decided on:
+
+```text
+# RULE  TARGET  [until=YYYY-MM-DD]  [reason]
+GPU004 node/gpu-h100-b until=2027-01-31 reserved for the January launch
+GPU001 research/Pod/notebook-* until=2027-03-31 culled weekly by the notebook controller
+```
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv --accept accepted.txt --fail-on high
+```
+
+The target is the one the report prints; `*` stands for any run of characters but a slash, so `research/*/*`
+covers a namespace and `research/*` covers nothing. An accepted finding leaves the findings, the recoverable
+waste and the gates, and is listed under "Accepted findings" with its reason. Its GPU-hours leave the waste columns
+of the namespace, workload and node tables too, so the columns still add up to the total.
+
+Give every line a last day. The day after it the finding is back in the report, with a note that the acceptance
+ran out; a line that covers no finding any more is pointed out so the file does not outlive what it was written
+for. `gpucost diff` lists a finding accepted between two reports apart from the resolved ones.
+[`examples/accepted.txt`](../examples/accepted.txt) is a file to start from.
+
+## Narrowing a scan
+
+`--namespace ml` reports only that namespace's pods, and `--exclude-namespace kube-system` leaves a namespace's
+out; both repeat. Nodes are judged on every pod either way, since a node's GPUs are shared. `--skip-rule GPU007`
+turns a rule off, by ID or by name (`oversized-gpu`), and the report says which rules were off. A rule that is off
+claims no waste, so a later, more general rule may report what it would have: with GPU011 off, a pod in a restart
+loop is reported as idle.
+
+## Graphs and alerts
+
+A report is a document; to graph waste over months or be paged about it, put its figures back into Prometheus.
+`-o prometheus` writes them in the text format: totals, findings by severity, each finding's waste, and
+per-namespace and per-model figures, all gauges over the scanned window, in base units (GPU-seconds and joules:
+divide by 3,600 for GPU-hours and by 3.6 million for kWh). There are two ways in.
+
+On a machine with the node exporter, write the file into its textfile collector's directory. `--out` replaces the
+file whole, so the collector never reads half of one:
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o prometheus --out /var/lib/node_exporter/textfile/gpucost.prom
+```
+
+From a CronJob, which has no such directory, push them to a Pushgateway while the report goes to the log as
+before:
+
+```bash
+gpucost scan --prometheus http://prometheus:9090 --prices prices.csv -o markdown --pushgateway http://pushgateway.monitoring:9091
+```
+
+The push replaces everything the job `gpucost` pushed before, so a finding that is fixed disappears. It carries
+no credentials. In the cluster, `deploy/gpucost.yaml` has the flag and the Pushgateway's port in the NetworkPolicy's
+egress, which allows only Prometheus and DNS as shipped, both commented out: uncomment the two.
+
+[`examples/alerts.yml`](../examples/alerts.yml) has three rules over these metrics: waste running over a monthly
+budget, a high finding that has stood for three days, and gpucost itself gone quiet, which matters because a
+Pushgateway keeps serving the last figures for ever. Each is unit-tested in
+[`examples/alerts.test.yml`](../examples/alerts.test.yml).
+
+The metrics name namespaces, workloads and models, like the report. Each finding is one series, so the count
+grows with findings, not with pods.
+
 ## Choosing a window
 
 A day finds idle GPUs and stranded nodes; a week catches models busy only on some days and workloads that scale
@@ -125,5 +210,25 @@ windows ask Prometheus for more; four queries run at a time.
 ## Outputs
 
 `-o table` (the default) for a terminal, `-o markdown` for a pull request, wiki or job summary, `-o json` for scripts
-and dashboards (schema `gpucost.report/v1`), `-o csv` for one row per finding. `--out FILE` writes to a file.
-`gpucost diff` reads the JSON back.
+and dashboards (schema `gpucost.report/v1`), `-o csv` for one row per finding, `-o html` for a page to open or
+attach. `--out FILE` writes to a file. `gpucost diff` reads the JSON back.
+
+The HTML report is one file that fetches nothing: no script, font or style comes from a network, so it opens from
+a laptop, a CI artifact or a bastion with no way out. It has the summary, every finding with its evidence and fix
+folded under it, the node, model, namespace and workload tables, and GPUs offered, requested and active by hour of
+day as a chart: point at an hour, or focus the chart and use the arrow keys, for its figures; "Table view" under it
+has the same numbers. The page follows the reader's light or dark setting. Names from the cluster are escaped.
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o html --out gpu-report.html
+```
+
+One scan can feed every format. Save the JSON, then `gpucost render` writes it as anything else without asking
+Prometheus again; what it writes is, byte for byte, what the scan would have written in that format. It also reads
+a report long after Prometheus has dropped the metrics behind it.
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o json --out report.json
+gpucost render -o html --out report.html report.json
+gpucost render -o prometheus --out /var/lib/node_exporter/textfile/gpucost.prom report.json
+```

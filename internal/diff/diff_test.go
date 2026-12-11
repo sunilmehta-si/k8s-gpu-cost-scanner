@@ -176,3 +176,47 @@ func TestCompareModels(t *testing.T) {
 		t.Errorf("models = %+v", r.Models)
 	}
 }
+
+// GPU012 reports GPU-hours in use, not waste: a move in them is a change, and orders with the rest.
+func TestCompareFollowsGPUHoursInUse(t *testing.T) {
+	busy := func(hours float64) analyze.Finding {
+		return analyze.Finding{Rule: "GPU012", Title: "GPUs busy that no pod requested", Target: "node/a", Severity: analyze.Medium, BusyGPUHours: hours}
+	}
+	d, err := Compare(
+		week(1, busy(10), finding("GPU001", "ml/a", analyze.Low, 3)),
+		week(8, busy(22), finding("GPU001", "ml/a", analyze.Low, 5)),
+		Options{MinDelta: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Changed) != 2 || d.Changed[0].Rule != "GPU012" || d.Changed[0].BusyGPUHours != (Change{Before: 10, After: 22, Delta: 12}) {
+		t.Fatalf("changed = %+v", d.Changed)
+	}
+	same, _ := Compare(week(1, busy(10)), week(8, busy(10.4)), Options{MinDelta: 1})
+	if len(same.Changed) != 0 || same.Unchanged != 1 {
+		t.Errorf("a move under the minimum is a change: %+v", same)
+	}
+}
+
+// A finding the later report accepts is still there: it is listed as accepted, not as resolved.
+func TestCompareKeepsAcceptedApartFromResolved(t *testing.T) {
+	stranded := finding("GPU004", "node/a", analyze.High, 40)
+	idle := finding("GPU001", "ml/a", analyze.Medium, 12)
+	after := week(8)
+	after.Accepted = []analyze.AcceptedFinding{{Finding: stranded, Reason: "launch headroom", Until: "2027-01-31"}}
+	d, err := Compare(week(1, stranded, idle), after, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Accepted) != 1 || d.Accepted[0].Target != "node/a" || d.Accepted[0].Reason != "launch headroom" {
+		t.Errorf("accepted = %+v", d.Accepted)
+	}
+	if len(d.Resolved) != 1 || d.Resolved[0].Target != "ml/a" {
+		t.Errorf("resolved = %+v", d.Resolved)
+	}
+	// Once the acceptance runs out the finding is among the later report's again, and is unchanged.
+	back, _ := Compare(after, week(15, stranded), Options{})
+	if len(back.New) != 1 || len(back.Accepted) != 0 {
+		t.Errorf("after the acceptance ran out: %+v", back)
+	}
+}

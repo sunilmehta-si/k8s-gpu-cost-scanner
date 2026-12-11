@@ -125,6 +125,21 @@ func (f *Fleet) OfferedGPUHours(n *Node) float64 {
 	return total
 }
 
+// OfferedGPUs is the most GPUs a node made allocatable at once, MIG slices and shared slots counted as their share
+// of a GPU.
+func (f *Fleet) OfferedGPUs(n *Node) float64 {
+	total := 0.0
+	for res, most := range n.Offered {
+		if m, ok := gpu.ParseMIG(res); ok {
+			share, _ := m.Share(n.Product)
+			total += most * share
+			continue
+		}
+		total += most * f.slotShare(n.Name)
+	}
+	return total
+}
+
 func (f *Fleet) slotShare(node string) float64 {
 	if n, ok := f.Nodes[node]; ok && n.SlotShare > 0 {
 		return n.SlotShare

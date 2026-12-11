@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -163,6 +165,170 @@ func TestHelpAndReadmeNameEveryModelServer(t *testing.T) {
 		}
 		if strings.Count(string(readme), e.Name) < 2 {
 			t.Errorf("README names %s fewer than twice", e.Name)
+		}
+	}
+}
+
+func TestScanSkipRuleAndExcludeNamespace(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--price", "*=2", "--skip-rule", "gpu001", "--skip-rule", "stranded-gpus", "--exclude-namespace", "rl")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, gone := range []string{" GPU001 ", " GPU004 ", "rl/Deployment/policy-server"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("report still has %q:\n%s", gone, out)
+		}
+	}
+	for _, want := range []string{"\nRules turned off: GPU001, GPU004\n", " GPU005 ", "10 GPU pods"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{
+		{"--skip-rule", "GPU999"},
+		{"--namespace", "ml", "--exclude-namespace", "ml"},
+	} {
+		code, _, errOut := run(append([]string{"scan", "--snapshot", demo}, args...)...)
+		if code != 2 {
+			t.Errorf("%v: exit %d, want 2: %s", args, code, errOut)
+		}
+	}
+}
+
+// The example acceptances file is read as it stands, and does what its comments say on the demo fleet.
+func TestScanAcceptExampleFile(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	accepted := filepath.Join("..", "..", "examples", "accepted.txt")
+	_, plain, _ := run("scan", "--snapshot", demo, "--price", "h100-80gb=4", "--price", "l4=0.7")
+	code, out, errOut := run("scan", "--snapshot", demo, "--price", "h100-80gb=4", "--price", "l4=0.7", "--accept", accepted)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"  Accepted, and in no total above: 3 findings · ",
+		"\nAccepted findings\n",
+		"  GPU004 GPUs no pod requested · node/gpu-h100-b · ",
+		"         accepted until 2027-01-31: reserved for the January launch\n",
+		"  GPU001 GPUs held but never used · research/Pod/notebook-ana · ",
+		"  GPU002 Model served no traffic · ml/Deployment/legacy-mistral · ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+	// The three are in the plain report's findings and not in this one's.
+	head := out[:strings.Index(out, "\nAccepted findings\n")]
+	for _, target := range []string{"node/gpu-h100-b", "research/Pod/notebook-ana", "ml/Deployment/legacy-mistral"} {
+		if !strings.Contains(plain, "· "+target+" · ") {
+			t.Errorf("the plain report has no finding on %s", target)
+		}
+		if strings.Contains(head[strings.Index(head, "\nFindings\n"):strings.Index(head, "\nModels\n")], "· "+target+" · ") {
+			t.Errorf("%s is still among the findings:\n%s", target, head)
+		}
+	}
+	if strings.Contains(out, "  ! ") {
+		t.Errorf("a stale acceptance in the example:\n%s", out)
+	}
+}
+
+func TestScanAcceptGatesAndErrors(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Every high finding accepted: the gate on high findings passes, and it failed without.
+	all := write("all.txt", "GPU005 ml/*/* \nGPU004 node/* \nGPU002 */*/* \nGPU001 */*/* \n")
+	if code, _, _ := run("scan", "--snapshot", demo, "--fail-on", "high"); code != 3 {
+		t.Fatalf("the demo fleet passes --fail-on high: exit %d", code)
+	}
+	if code, out, errOut := run("scan", "--snapshot", demo, "--fail-on", "high", "--accept", all); code != 0 {
+		t.Errorf("exit %d with every high finding accepted: %s\n%s", code, errOut, out)
+	}
+	// A stale line is pointed out; a broken one stops the scan.
+	stale := write("stale.txt", "GPU004 node/retired-node until=2026-01-01 old\n")
+	if _, out, _ := run("scan", "--snapshot", demo, "--accept", stale); !strings.Contains(out, "  ! line 1: the acceptance of GPU004 on node/retired-node covers no finding of this report") {
+		t.Errorf("no note on the stale line:\n%s", out)
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "--accept", write("bad.txt", "GPU004\n")); code != 2 || !strings.Contains(errOut, "line 1: want a rule and a target") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "--accept", filepath.Join(dir, "missing.txt")); code == 0 || !strings.Contains(errOut, "--accept") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
+
+func TestScanCarbonIntensityAndEnergyPrice(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--carbon-intensity", "385", "--energy-price", "0.12")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"         49.8 kg CO2e at 385 g CO2e/kWh\n", "         $15.52 of electricity at $0.12/kWh\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out[:900])
+		}
+	}
+	_, md, _ := run("scan", "--snapshot", demo, "--carbon-intensity", "385", "-o", "markdown")
+	if !strings.Contains(md, "| | 49.8 kg CO2e at 385 g CO2e/kWh |") {
+		t.Errorf("markdown lacks the emissions:\n%s", md[:900])
+	}
+	if code, _, _ := run("scan", "--snapshot", demo, "--carbon-intensity", "-1"); code != 2 {
+		t.Errorf("a negative intensity: exit %d", code)
+	}
+}
+
+func TestScanHTML(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	out := filepath.Join(t.TempDir(), "report.html")
+	code, _, errOut := run("scan", "--snapshot", demo, "--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "html", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<!DOCTYPE html>", "<h2>Findings</h2>", "<td>GPU005</td>", "<h2>GPUs by hour of day (UTC)</h2>", "<h2>Nodes</h2>", "<td>gpu-h100-a</td>", "</html>"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "pdf"); code != 2 || !strings.Contains(errOut, "want table, json, markdown, csv, html or prometheus") {
+		t.Errorf("an unknown format: exit %d: %s", code, errOut)
+	}
+}
+
+func TestScanPrometheusMetrics(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "prometheus")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"gpucost_nodes 4\n", "gpucost_gpu_pods 11\n", `gpucost_findings{severity="high"} 4` + "\n",
+		`gpucost_finding_waste_gpu_seconds{rule="GPU004",slug="stranded-gpus",severity="high",target="node/gpu-h100-b"} `,
+		`gpucost_namespace_requested_gpu_seconds{namespace="ml"} `,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+	// The waste in the metrics is the report's: 226.3 GPU-hours and $727.41.
+	for name, want := range map[string]float64{"gpucost_waste_gpu_seconds": 226.3 * 3600, `gpucost_waste_cost{currency="USD"}`: 727.41} {
+		i := strings.Index(out, "\n"+name+" ")
+		if i < 0 {
+			t.Fatalf("no %s", name)
+		}
+		var got float64
+		fmt.Sscanf(out[i+len(name)+2:], "%g", &got)
+		if math.Abs(got-want) > want*0.0005 {
+			t.Errorf("%s = %v, want about %v", name, got, want)
 		}
 	}
 }

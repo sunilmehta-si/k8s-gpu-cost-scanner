@@ -2,7 +2,7 @@
 // Prometheus. The scenario is "demo" unless another is named.
 //
 //	go run ./hack/synthfleet > demo.om
-//	go run ./hack/synthfleet servers > servers.om
+//	go run ./hack/synthfleet servers > servers.om   (or demo-later, faults)
 //	go run ./hack/synthfleet --end servers     print the end of the scenario's window
 //	promtool tsdb create-blocks-from openmetrics demo.om data/
 package main

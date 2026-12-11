@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/gpu"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -22,6 +23,11 @@ type GPU struct {
 	// MemoryPeak is the most memory in use, as a share of capacity, when both were reported.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
 	PowerWatts float64 `json:"power_watts,omitempty"`
+	// Loose is the GPU's activity at each step (Unix milliseconds) no pod that requested GPUs held it: the steps
+	// the scheduler believed it free. LoosePods are the pods the exporter named on those steps, pods that
+	// requested no GPU and had one all the same.
+	Loose     map[int64]float64 `json:"-"`
+	LoosePods []PodKey          `json:"-"`
 }
 
 // Usage is how a pod used its GPUs, from the DCGM exporter.
@@ -39,6 +45,26 @@ type Usage struct {
 	GPUs int `json:"gpus"`
 	// Steps is the pod's activity at each step it held GPUs, keyed by Unix milliseconds.
 	Steps map[int64]float64 `json:"-"`
+	// PerGPU is each of the pod's GPUs on its own, in the order of their index on the node: the average above
+	// hides a pod that drives two of its four GPUs.
+	PerGPU []GPUUse `json:"-"`
+}
+
+// GPUUse is how a pod used one of its GPUs.
+type GPUUse struct {
+	// Index is the GPU's index on its node, as nvidia-smi numbers it; UUID is its serial.
+	Index, UUID string
+	// MIG is true for a MIG instance.
+	MIG bool
+	// Activity is the GPU's activity over the steps the pod held it and the exporter measured it; Coverage is the
+	// share of the pod's steps those were.
+	Activity Stats
+	Coverage float64
+	// MemoryPeak is the most memory in use on the GPU while the pod held it, as a share of capacity; over the
+	// whole window when the exporter's memory series do not name the pod. MemoryKnown is false when the exporter
+	// reported no memory for the GPU, and MemoryPeak is then zero.
+	MemoryPeak  float64
+	MemoryKnown bool
 }
 
 // podOf returns the pod a DCGM sample is attributed to. When Prometheus scrapes the exporter without
@@ -118,24 +144,46 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			pairPower[key][id] = smp.Value
 		}
 	}
-	memPeak := map[string]float64{}
+	// Memory in use, as a share of capacity: the peak for each GPU whoever held it, and for each pair of GPU and
+	// pod where the series names the pod, so a GPU that changed hands does not lend one pod the other's memory.
+	type pair struct {
+		pod PodKey
+		gpu string
+	}
+	memPeak, memKnown := map[string]float64{}, map[string]bool{}
+	pairPeak, pairKnown := map[pair]float64{}, map[pair]bool{}
 	for _, series := range s.Range["gpu_memory_used_bytes"] {
 		id := gpuID(series.Labels)
 		total := memTotal[id]
 		if total <= 0 {
 			continue
 		}
+		memKnown[id] = memKnown[id] || len(series.Points) > 0
+		key, named := podOf(series.Labels)
+		named = named && f.Pods[key] != nil
+		pr := pair{key, id}
 		for _, pt := range series.Points {
-			if r := pt.V / total; r > memPeak[id] {
+			r := pt.V / total
+			if r > memPeak[id] {
 				memPeak[id] = r
+			}
+			if named && f.Pods[key].Held(pt.T) {
+				pairKnown[pr] = true
+				if r > pairPeak[pr] {
+					pairPeak[pr] = r
+				}
 			}
 		}
 	}
 
-	// Per pod, the activity of each of its GPUs at each step.
+	// Per pod, the activity of each of its GPUs at each step, and of each GPU on its own.
 	perPod := map[PodKey]map[int64][]float64{}
+	perGPU := map[PodKey]map[string][]float64{}
 	gpus := map[string]*GPU{}
 	mapped := 0
+	// For the steps no requesting pod held a GPU: the series that name no such pod, the points of a pod's series
+	// outside its time, and the steps a pod did hold it.
+	loose, late, heldAt := map[string][]prom.Series{}, map[string][]prom.Point{}, map[string]map[int64]bool{}
 	for _, series := range activity {
 		id := gpuID(series.Labels)
 		g := gpus[id]
@@ -154,6 +202,7 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		key, ok := podOf(series.Labels)
 		pod := f.Pods[key]
 		if !ok || pod == nil {
+			loose[id] = append(loose[id], series)
 			continue
 		}
 		mapped++
@@ -167,12 +216,24 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			steps = make(map[int64][]float64, len(pod.held))
 			perPod[key] = steps
 		}
+		if perGPU[key] == nil {
+			perGPU[key] = map[string][]float64{}
+		}
+		if heldAt[id] == nil {
+			heldAt[id] = map[int64]bool{}
+		}
 		for _, pt := range series.Points {
 			if pod.Held(pt.T) {
 				steps[pt.T] = append(steps[pt.T], pt.V)
+				perGPU[key][id] = append(perGPU[key][id], pt.V)
+				heldAt[id][pt.T] = true
+			} else {
+				// The exporter still names a pod that no longer holds GPUs: its series outlived it.
+				late[id] = append(late[id], pt)
 			}
 		}
 	}
+	f.attachLoose(gpus, loose, late, heldAt)
 
 	// A GPU's own stats cover all of its series, whoever held it.
 	byGPU := map[string][]float64{}
@@ -219,6 +280,27 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		for _, w := range pairPower[key] {
 			u.PowerWatts += w
 		}
+		for id, vs := range perGPU[key] {
+			g := gpus[id]
+			use := GPUUse{Index: g.Index, UUID: g.UUID, MIG: g.MIGInstance != "", Activity: Summarize(vs), MemoryPeak: g.MemoryPeak, MemoryKnown: memKnown[id]}
+			if pr := (pair{key, id}); pairKnown[pr] {
+				use.MemoryPeak = pairPeak[pr]
+			}
+			if held := len(pod.held); held > 0 {
+				use.Coverage = float64(len(vs)) / float64(held)
+			}
+			u.PerGPU = append(u.PerGPU, use)
+		}
+		sort.Slice(u.PerGPU, func(i, j int) bool {
+			a, b := u.PerGPU[i], u.PerGPU[j]
+			if len(a.Index) != len(b.Index) {
+				return len(a.Index) < len(b.Index)
+			}
+			if a.Index != b.Index {
+				return a.Index < b.Index
+			}
+			return a.UUID < b.UUID
+		})
 		for _, g := range gpusOf[key] {
 			u.GPUs++
 			if g.MemoryPeak > u.MemoryPeak {
@@ -230,5 +312,52 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	if mapped == 0 && len(f.Pods) > 0 {
 		f.note("the DCGM exporter's series carry no pod that requested GPUs: turn on its Kubernetes pod mapping " +
 			"(the --kubernetes flag, or kubernetes labels in the 4.9 Helm chart) so each GPU's activity can be tied to a pod")
+	}
+}
+
+// attachLoose records each whole GPU's activity at the steps no pod that requested GPUs held it, and the pods the
+// exporter named there. The exporter's own pod is never one of them: scraped without honor_labels, every series
+// carries its namespace and pod.
+func (f *Fleet) attachLoose(gpus map[string]*GPU, loose map[string][]prom.Series, late map[string][]prom.Point, heldAt map[string]map[int64]bool) {
+	exporters := map[PodKey]bool{}
+	for _, list := range loose {
+		for _, series := range list {
+			l := series.Labels
+			if l["exported_pod"] != "" || l["pod_name"] != "" || strings.Contains(l["pod"], "dcgm-exporter") {
+				exporters[PodKey{l["namespace"], l["pod"]}] = true
+			}
+		}
+	}
+	for id, g := range gpus {
+		if g.MIGInstance != "" {
+			continue
+		}
+		put := func(pt prom.Point) {
+			if heldAt[id][pt.T] || isNaN(pt.V) {
+				return
+			}
+			if g.Loose == nil {
+				g.Loose = map[int64]float64{}
+			}
+			if v, ok := g.Loose[pt.T]; !ok || pt.V > v {
+				g.Loose[pt.T] = pt.V
+			}
+		}
+		named := map[PodKey]bool{}
+		for _, series := range loose[id] {
+			for _, pt := range series.Points {
+				put(pt)
+			}
+			if key, ok := podOf(series.Labels); ok && !exporters[key] && f.Pods[key] == nil {
+				named[key] = true
+			}
+		}
+		for _, pt := range late[id] {
+			put(pt)
+		}
+		for key := range named {
+			g.LoosePods = append(g.LoosePods, key)
+		}
+		sort.Slice(g.LoosePods, func(i, j int) bool { return g.LoosePods[i].String() < g.LoosePods[j].String() })
 	}
 }

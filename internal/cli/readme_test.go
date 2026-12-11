@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -142,7 +143,7 @@ func TestVersionReferencesMatchChangelog(t *testing.T) {
 // command has, and that its actions are pinned to a commit.
 func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
 	wf := read(t, "examples", "github-actions.yml")
-	for _, cmd := range []string{"scan", "diff"} {
+	for _, cmd := range []string{"scan", "diff", "render"} {
 		_, _, help := run(cmd, "-h")
 		block := regexp.MustCompile(`(?s)gpucost `+cmd+` .*?\n\s*\n|gpucost `+cmd+` [^\n]*`).FindAllString(wf, -1)
 		if len(block) == 0 {
@@ -159,6 +160,140 @@ func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
 	for _, m := range regexp.MustCompile(`uses: (\S+)`).FindAllStringSubmatch(wf, -1) {
 		if !regexp.MustCompile(`@[0-9a-f]{40}$`).MatchString(m[1]) {
 			t.Errorf("the example workflow uses %s, not pinned to a commit", m[1])
+		}
+	}
+}
+
+// TestRunningDocHoursExampleIsRealOutput checks the hour-of-day example in docs/running.md is the demo report's.
+func TestRunningDocHoursExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	golden := read(t, "testdata", "golden", "demo.txt")
+	start := strings.Index(doc, "```text\nGPUs by hour of day (UTC)\n")
+	if start < 0 {
+		t.Fatal("no hour-of-day example in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	lines := strings.Split(strings.TrimSpace(doc[start+8:start+8+end]), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("example has %d lines, want the heading, the ruler, three rows and the sentence", len(lines))
+	}
+	for i, l := range lines {
+		if i > 0 {
+			l = "  " + l
+		}
+		if !strings.Contains(golden, l+"\n") {
+			t.Errorf("docs/running.md example line is not in testdata/golden/demo.txt:\n%q", l)
+		}
+	}
+}
+
+// TestRunningDocAcceptExampleParses checks the acceptances shown in docs/running.md are lines the parser reads,
+// and that the flags of the command beside them exist.
+func TestRunningDocAcceptExampleParses(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	start := strings.Index(doc, "```text\n# RULE  TARGET")
+	if start < 0 {
+		t.Fatal("no acceptances example in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	list, err := analyze.ParseAcceptances(strings.NewReader(doc[start+8 : start+8+end]))
+	if err != nil || len(list) != 2 || list[0].Until.IsZero() || list[1].Target != "research/Pod/notebook-*" {
+		t.Errorf("parsed %+v: %v", list, err)
+	}
+	if !strings.Contains(doc, "gpucost scan --prometheus http://localhost:9090 --prices prices.csv --accept accepted.txt --fail-on high") {
+		t.Error("the command beside the example changed: check its flags still exist")
+	}
+	_, help, errOut := run("scan", "--help")
+	for _, flag := range []string{"-accept", "-prices", "-fail-on"} {
+		if !strings.Contains(help+errOut, "  "+flag+" ") {
+			t.Errorf("scan has no %s flag", flag)
+		}
+	}
+}
+
+// TestDocsUseOutputFormatsThatExist checks every -o FORMAT the README, docs/running.md and the example workflow show
+// is one scan writes. gpucost snapshot's -o FILE names a file, and is left alone.
+func TestDocsUseOutputFormatsThatExist(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	seen := map[string]bool{}
+	for _, doc := range []string{read(t, "README.md"), read(t, "docs", "running.md"), read(t, "examples", "github-actions.yml")} {
+		for _, m := range regexp.MustCompile("-o ([a-z]+)(?:[^a-z.]|$)").FindAllStringSubmatch(doc, -1) {
+			seen[m[1]] = true
+		}
+	}
+	for _, want := range []string{"table", "markdown", "json", "csv", "html"} {
+		if !seen[want] {
+			t.Errorf("no doc shows -o %s", want)
+		}
+	}
+	for format := range seen {
+		if code, _, errOut := run("scan", "--snapshot", demo, "-o", format, "--out", filepath.Join(t.TempDir(), "report")); code != 0 {
+			t.Errorf("-o %s, which the docs show: exit %d: %s", format, code, errOut)
+		}
+	}
+}
+
+// TestExampleAlertsUseMetricsThatExist checks every gpucost metric the example alerting rules and their unit tests
+// name is one -o prometheus writes for the demo fleet. hack/e2e.sh runs the rules through promtool.
+func TestExampleAlertsUseMetricsThatExist(t *testing.T) {
+	_, metrics, _ := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"),
+		"--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "prometheus")
+	name := regexp.MustCompile(`gpucost_[a-z0-9_]+`)
+	for _, file := range []string{"alerts.yml", "alerts.test.yml"} {
+		used := name.FindAllString(read(t, "examples", file), -1)
+		if len(used) == 0 {
+			t.Errorf("examples/%s names no gpucost metric", file)
+		}
+		for _, m := range used {
+			if !strings.Contains(metrics, "# TYPE "+m+" gauge\n") {
+				t.Errorf("examples/%s uses %s, which gpucost does not write", file, m)
+			}
+		}
+	}
+	// The label values the rules match on are ones the metrics carry.
+	for _, want := range []string{`severity="high"`, `currency="USD"`} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("no metric has %s", want)
+		}
+	}
+	// The running guide's two commands use flags scan has.
+	_, _, help := run("scan", "-h")
+	for _, flag := range []string{"-pushgateway ", "-pushgateway-job ", "-out "} {
+		if !strings.Contains(help, "  "+flag) {
+			t.Errorf("scan has no %s", flag)
+		}
+	}
+}
+
+// TestDemoFleetIsAsDescribed checks the README's and the methodology's count of the demo fleet: four GPU nodes and
+// ten workloads, nine of them with a finding.
+func TestDemoFleetIsAsDescribed(t *testing.T) {
+	_, out, _ := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"), "-o", "json")
+	var rep struct {
+		Summary   struct{ Nodes int }
+		Workloads []struct{ Namespace, Kind, Name string }
+		Findings  []struct{ Target string }
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	workloads, troubled := map[string]bool{}, map[string]bool{}
+	for _, w := range rep.Workloads {
+		workloads[w.Namespace+"/"+w.Kind+"/"+w.Name] = true
+	}
+	for _, f := range rep.Findings {
+		// A workload that never got a GPU, the unschedulable job, is in no table and is a workload all the same.
+		if !strings.HasPrefix(f.Target, "node/") {
+			workloads[f.Target], troubled[f.Target] = true, true
+		}
+	}
+	if rep.Summary.Nodes != 4 || len(workloads) != 10 || len(troubled) != 9 {
+		t.Errorf("the demo fleet has %d nodes and %d workloads, %d with a finding; the docs say 4, 10 and 9", rep.Summary.Nodes, len(workloads), len(troubled))
+	}
+	for _, doc := range [][]string{{"README.md"}, {"docs", "methodology.md"}} {
+		text := strings.Join(strings.Fields(read(t, doc...)), " ")
+		if !strings.Contains(text, "ten workloads") || !strings.Contains(text, "nine of them") || !regexp.MustCompile(`(?i)four (GPU )?nodes`).MatchString(text) {
+			t.Errorf("%s does not describe the demo fleet as four nodes, ten workloads, nine of them with a problem", filepath.Join(doc...))
 		}
 	}
 }

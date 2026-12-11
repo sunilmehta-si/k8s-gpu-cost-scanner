@@ -12,10 +12,11 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"✓ kube-state-metrics: GPU requests for 1 pods on 1 nodes",
+		"✓ kube-state-metrics: GPU requests for 1 pod on 1 node",
 		"! kube-state-metrics: no pod owners",
+		"- kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",
 		"✓ DCGM exporter before 4.9: graphics-engine activity",
-		"✓ DCGM exporter: activity for 1 of 1 GPU pods, 100.0% of GPU-hours",
+		"✓ DCGM exporter: activity for 1 of 1 GPU pod, 100.0% of GPU-hours",
 		"- DCGM exporter: no power draw (DCGM_FI_DEV_POWER_USAGE), so the report leaves energy out",
 		"- Model servers: none found (vLLM, SGLang, TGI, llama.cpp, TEI or Triton)",
 		"- OpenCost: not found",
@@ -31,7 +32,8 @@ func TestDoctor(t *testing.T) {
 func TestDoctorListsModelServers(t *testing.T) {
 	for file, want := range map[string][]string{
 		"demo.snapshot.json.gz": {
-			"✓ DCGM exporter: power draw for 10 of 10 GPU pods, so the report gives energy in kWh",
+			"✓ DCGM exporter: power draw for 11 of 11 GPU pods, so the report gives energy in kWh",
+			"✓ kube-state-metrics: container restarts counted; no GPU pod is in a restart loop",
 			"✓ vLLM: serving metrics for 7 GPU pods",
 			"✓ TEI: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: SGLang, TGI, llama.cpp, Triton\n",
@@ -42,6 +44,9 @@ func TestDoctorListsModelServers(t *testing.T) {
 			"✓ llama.cpp: serving metrics for 1 GPU pod\n",
 			"✓ Triton: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: vLLM, TEI\n",
+		},
+		"faults.snapshot.json.gz": {
+			"✓ kube-state-metrics: container restarts counted; 2 GPU pods restarted 5 times or more in the window",
 		},
 	} {
 		code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", file))

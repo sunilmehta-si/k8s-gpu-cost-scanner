@@ -6,15 +6,26 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 
 | Rule | Finding | Counted as waste |
 |---|---|---|
+| [GPU011](#gpu011-restart-loop) | Pod kept restarting while holding GPUs | yes |
 | [GPU003](#gpu003-engine-asleep) | Engine asleep while holding GPUs | yes |
 | [GPU002](#gpu002-no-traffic) | Model served no traffic | yes |
 | [GPU008](#gpu008-idle-stretch) | Model idle for hours at a stretch | yes |
 | [GPU001](#gpu001-idle-gpu) | GPUs held but never used | yes |
+| [GPU010](#gpu010-partly-idle) | Pod used only some of its GPUs | yes |
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
+| [GPU012](#gpu012-unrequested-use) | GPUs busy that no pod requested | no, advice |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
 | [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
+
+## GPU011 restart-loop
+
+A pod's containers restarted --restart-loop (5) times or more in the window while the pod held GPUs for at least --min-hours.
+
+**How it is found.** Reads increase() of kube-state-metrics' kube_pod_container_status_restarts_total over the window, for pods that requested GPUs, and the last termination reason when kube-state-metrics exports it. A pod in CrashLoopBackOff stays Running, so its GPUs stay requested. Waste is all the pod's GPU-hours when it did no work between restarts: a model server that answered nothing, or any other pod whose GPU activity stayed under --idle-activity. A pod that worked between restarts, or whose activity was not measured, gets the finding with no waste.
+
+**Fix.** Read the crashed container's logs (kubectl logs --previous) and fix the crash; for OOMKilled raise the container's memory limit or load less into host memory. Until it is fixed, scale the workload to zero.
 
 ## GPU003 engine-asleep
 
@@ -48,6 +59,14 @@ A pod held GPUs for at least --min-hours and their activity stayed under --idle-
 
 **Fix.** Release the GPUs: delete finished pods, set ttlSecondsAfterFinished on Jobs, cull idle notebooks, and remove GPU requests from containers that do not use them.
 
+## GPU010 partly-idle
+
+A pod held two or more GPUs for at least --min-hours, drove some of them and left the others under --idle-activity (5%) at the 95th percentile.
+
+**How it is found.** Reads the DCGM exporter's activity for each of the pod's GPUs on its own, over the steps the pod held it. A GPU counts as idle or busy only when at least half of that time was measured; MIG slices are left out. Waste is the idle GPUs times the hours the pod ran. A pod with no busy GPU at all is left to GPU001 and the serving rules.
+
+**Fix.** Request the GPUs the workload uses, or make it use the ones it has: check a model server's tensor-parallel size or device list, the number of processes a training job launches, and CUDA_VISIBLE_DEVICES in the container.
+
 ## GPU005 excess-replicas
 
 A serving workload ran more replicas than its busiest step needed.
@@ -55,6 +74,14 @@ A serving workload ran more replicas than its busiest step needed.
 **How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or lack KV cache data, are skipped.
 
 **Fix.** Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest.
+
+## GPU012 unrequested-use
+
+A node's GPUs ran work, at --idle-activity (5%) or above, at times no pod had requested them.
+
+**How it is found.** Reads the DCGM exporter's activity for each whole GPU at the steps no pod that requested GPUs held it. At each step the node is credited no more busy GPUs than it had unrequested, so a GPU whose pod the exporter failed to name is not counted. Nodes that time-slice or MPS-share their GPUs are left out. The finding reports the GPU-hours in use and names the pods the exporter saw on the GPUs, when it names any; GPU004 leaves these GPU-hours out of its waste.
+
+**Fix.** Find what runs on the GPUs (nvidia-smi on the node) and have it request them, so the scheduler does not hand them to another pod and their cost reaches an owner.
 
 ## GPU004 stranded-gpus
 

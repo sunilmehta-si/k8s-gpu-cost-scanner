@@ -146,3 +146,60 @@ func TestSigned(t *testing.T) {
 		}
 	}
 }
+
+// A GPU012 finding that grew, appeared or went reads in GPU-hours in use, in text and Markdown.
+func TestDiffShowsGPUHoursInUse(t *testing.T) {
+	busy := func(target string, hours float64) analyze.Finding {
+		return analyze.Finding{Rule: "GPU012", Title: "GPUs busy that no pod requested", Target: target, Severity: analyze.Medium, BusyGPUHours: hours}
+	}
+	before, after := sampleReport(), sampleReport()
+	before.Findings = []analyze.Finding{busy("node/a", 10), busy("node/gone", 7)}
+	after.Findings = []analyze.Finding{busy("node/a", 22), busy("node/new", 5)}
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, md bytes.Buffer
+	if err := DiffText(&text, d); err != nil {
+		t.Fatal(err)
+	}
+	if err := DiffMarkdown(&md, d); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"GPU012 GPUs busy that no pod requested · node/a · 10.0 → 22.0 GPU-hours in use (+12.0)",
+		"GPU012 GPUs busy that no pod requested · node/new · 5.0 GPU-hours in use",
+		"GPU012 GPUs busy that no pod requested · node/gone · 7.0 GPU-hours in use",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if !strings.Contains(md.String(), "10.0 → 22.0 GPU-hours in use (+12.0)") {
+		t.Errorf("markdown:\n%s", md.String())
+	}
+}
+
+func TestDiffListsAcceptedApart(t *testing.T) {
+	before, after := sampleReport(), sampleReport()
+	after.Accepted = []analyze.AcceptedFinding{{Finding: after.Findings[0], Reason: "launch headroom", Until: "2027-01-31"}}
+	after.Findings = after.Findings[1:]
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, md bytes.Buffer
+	if err := DiffText(&text, d); err != nil {
+		t.Fatal(err)
+	}
+	want := "\nAccepted since, not resolved (1)\n  HIGH   GPU004 GPUs no pod requested · node/gpu-b · 144.0 GPU-hours · $576.00 · accepted until 2027-01-31: launch headroom\n"
+	if !strings.Contains(text.String(), want) || strings.Contains(text.String(), "Resolved") {
+		t.Errorf("text:\n%s", text.String())
+	}
+	if err := DiffMarkdown(&md, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "### Accepted since, not resolved") || !strings.Contains(md.String(), "| until 2027-01-31: launch headroom |") {
+		t.Errorf("markdown:\n%s", md.String())
+	}
+}

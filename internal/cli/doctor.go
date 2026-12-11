@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"io"
 	"strings"
 
@@ -73,7 +74,7 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	// kube-state-metrics.
 	switch {
 	case len(f.Pods) > 0:
-		add("ok", fmt.Sprintf("kube-state-metrics: GPU requests for %d pods on %d nodes", len(f.Pods), len(f.Nodes)), "")
+		add("ok", fmt.Sprintf("kube-state-metrics: GPU requests for %s on %s", count(len(f.Pods), "pod"), count(len(f.Nodes), "node")), "")
 	case s.Has("kube_pod_container_resource_requests"):
 		add("warn", "kube-state-metrics: running, but no pod requested nvidia.com/gpu in the window",
 			"If GPU pods ran, check their resource name: gpucost counts nvidia.com/gpu and nvidia.com/mig-* requests.")
@@ -92,12 +93,30 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			add("warn", "kube-state-metrics: no pod owners, so findings name pods instead of Deployments",
 				"Scrape kube_pod_owner and kube_replicaset_owner; both are on by default in kube-state-metrics.")
 		} else {
-			add("ok", fmt.Sprintf("kube-state-metrics: workload found for %d of %d GPU pods", owned, len(f.Pods)), "")
+			add("ok", "kube-state-metrics: workload found for "+podsOf(owned, len(f.Pods)), "")
 		}
 	}
 	if len(s.Range["node_gpu_allocatable"]) == 0 {
 		add("warn", "kube-state-metrics: no allocatable GPUs per node, so GPUs no pod requested cannot be found",
 			"Scrape kube_node_status_allocatable; it is on by default.")
+	}
+	if len(f.Pods) > 0 {
+		if _, ok := s.Queries["pod_restarts"]; ok {
+			looping := 0
+			for _, p := range f.Pods {
+				if p.Restarts >= analyze.Defaults().RestartLoop {
+					looping++
+				}
+			}
+			if looping > 0 {
+				add("ok", fmt.Sprintf("kube-state-metrics: container restarts counted; %s restarted %.0f times or more in the window", pods(looping), analyze.Defaults().RestartLoop), "")
+			} else {
+				add("ok", "kube-state-metrics: container restarts counted; no GPU pod is in a restart loop", "")
+			}
+		} else {
+			add("skip", "kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",
+				"Scrape kube_pod_container_status_restarts_total; it is on by default in kube-state-metrics.")
+		}
 	}
 
 	// DCGM exporter.
@@ -137,10 +156,10 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			add("fail", "DCGM exporter: no GPU tied to a pod",
 				"Turn on the exporter's Kubernetes pod mapping (--kubernetes, or kubernetes labels in the 4.9 Helm chart). If its pod labels arrive as exported_pod, gpucost reads them.")
 		case share < 0.9:
-			add("warn", fmt.Sprintf("DCGM exporter: activity for %d of %d GPU pods, %.1f%% of GPU-hours", pods, len(f.Pods), share*100),
+			add("warn", fmt.Sprintf("DCGM exporter: activity for %s, %.1f%% of GPU-hours", podsOf(pods, len(f.Pods)), share*100),
 				"Run the exporter on every GPU node; pods on nodes without it cannot be judged.")
 		default:
-			add("ok", fmt.Sprintf("DCGM exporter: activity for %d of %d GPU pods, %.1f%% of GPU-hours", pods, len(f.Pods), share*100), "")
+			add("ok", fmt.Sprintf("DCGM exporter: activity for %s, %.1f%% of GPU-hours", podsOf(pods, len(f.Pods)), share*100), "")
 		}
 	}
 
@@ -193,7 +212,7 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 	if unknown > 0 {
-		add("warn", fmt.Sprintf("GPU model unknown on %d of %d nodes", unknown, len(f.Nodes)),
+		add("warn", fmt.Sprintf("GPU model unknown on %d of %s", unknown, count(len(f.Nodes), "node")),
 			"The DCGM exporter's modelName names it; so does the nvidia.com/gpu.product node label if kube-state-metrics exports it (--metric-labels-allowlist=nodes=[nvidia.com/gpu.product]).")
 	}
 	if s.Has("node_gpu_hourly_cost") {
@@ -234,6 +253,14 @@ func pods(n int) string {
 		return "1 GPU pod"
 	}
 	return fmt.Sprintf("%d GPU pods", n)
+}
+
+// count is "1 node" or "4 nodes".
+func count(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
 }
 
 // podsOf is "7 of 10 GPU pods".

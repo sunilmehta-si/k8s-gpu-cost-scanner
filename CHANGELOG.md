@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.3.0] - 2026-12-11
+
+### Added
+- GPU010, pod used only some of its GPUs: a pod that held two or more GPUs, drove some and left the others under
+  `--idle-activity` for its whole time, such as a job that asks for four GPUs and trains on two. The pod's average
+  activity hides it; each GPU is now read on its own. The idle GPUs count as waste for the hours the pod ran.
+- GPU011, pod kept restarting while holding GPUs: a pod whose containers restarted `--restart-loop` (5) times or
+  more in the window. A pod in CrashLoopBackOff stays Running and keeps its GPUs; when it did no work between
+  restarts all its GPU-hours count as waste, under this rule and not as an idle pod or a model without traffic.
+  The evidence gives the restart count, the interval and the last termination reason, and the advice differs for
+  OOMKilled. Reads `kube_pod_container_status_restarts_total` and `kube_pod_container_status_last_terminated_reason`.
+- GPU012, GPUs busy that no pod requested: a node's GPUs ran work at times the scheduler believed them free, from a
+  container that reaches GPUs without requesting them or a process on the host. The finding gives the GPU-hours in
+  use, what they cost, the GPUs, and the pods the DCGM exporter names on them. It counts no waste.
+- GPUs by hour of day: the report draws, for each hour (UTC), the GPUs offered, requested and active, and names
+  the hours with the fewest and the most GPUs at work. The JSON report carries the same as `hours`. Over a window
+  of several days each hour is the average of the days.
+- `gpucost scan --accept FILE` takes findings the fleet's owners have decided to keep out of the findings, the
+  totals, the tables' waste columns and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
+  reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
+  a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
+- `gpucost render REPORT.json -o FORMAT` writes a report saved with `-o json` in any other format, without
+  querying or analysing again: one scan can feed a job summary, an HTML page and a metrics file.
+- `-o html` writes the report as one self-contained page: summary tiles, findings with their evidence folded
+  under each, the tables, and a chart of GPUs offered, requested and active by hour of day with a hover readout
+  and a table view. It fetches nothing, so it opens from a file or a CI artifact; it follows the reader's light or
+  dark setting.
+- `-o prometheus` writes the report's figures in the Prometheus text format, for the node exporter's textfile
+  collector or a Pushgateway: totals, findings by severity, each finding's waste, and per-namespace and per-model
+  figures, as gauges in base units (GPU-seconds, joules). The end-to-end script checks them with `promtool`.
+- `--pushgateway URL` sends those metrics to a Prometheus Pushgateway as well, under `--pushgateway-job`
+  (default `gpucost`), replacing the job's earlier metrics, so a CronJob with no disk can publish them. The push
+  carries none of the credentials given for Prometheus.
+- `examples/alerts.yml`: alerting rules over those metrics (waste over a monthly budget, a high finding standing
+  for three days, a scan that stopped), unit-tested with `promtool test rules` in the end-to-end script.
+- The summary gives the waste at the window's rate over a month of 730 hours, in money when priced and in
+  GPU-hours otherwise (`waste_cost_per_month`, `waste_gpu_hours_per_month` in the JSON).
+- Waste by rule: what each rule's findings add up to, shown when some rule has more than one finding, so a fleet
+  with a hundred findings says first where the waste is. `waste_by_rule` in the JSON.
+- A GPU model table, for fleets of more than one product: nodes, GPUs, GPU-hours offered and requested, activity,
+  cost and waste for each, which shows the kind of GPU there is too much of. `gpu_models` in the JSON.
+- A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,
+  activity, cost and wasted GPU-hours, the node with the most unrequested GPU-hours first. `nodes` in the JSON.
+- `--carbon-intensity` (grams of CO2e per kWh) and `--energy-price` (per kWh) turn the energy the GPUs drew into
+  kilograms of CO2e and into an electricity cost, in the summary and the JSON report.
+- `--exclude-namespace` leaves a namespace's pods out of a scan, and `--skip-rule` turns a rule off by ID or name.
+  The report lists the rules that were off.
+- `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
+
+### Changed
+- Built with Go 1.27.5, which fixes four standard-library vulnerabilities `govulncheck` finds reachable from
+  gpucost (GO-2026-7038, GO-2026-7049, GO-2026-7051, GO-2026-7052).
+- The methodology says how NVIDIA NIM for LLMs is read: as the vLLM or SGLang engine inside it, whose metrics
+  it serves unchanged.
+- `--out FILE` writes the report beside the file and renames it into place, so a reader never sees half a report
+  and a failed write leaves the last one. Devices such as `/dev/stdout` are written directly.
+- GPU004 no longer counts as waste the unrequested GPU-hours that ran work (GPU012): only those that sat idle.
+- The demo fleet has a distillation job that asks for two GPUs and trains on one, so its report shows GPU010. Its
+  totals moved with it: 11 GPU pods, $727.41 of recoverable waste over 226.3 GPU-hours, 10 findings.
+
+### Fixed
+- Counts read in the singular: "1 node", "1 GPU pod", "1 more finding".
+- SECURITY.md said every call to Prometheus was a POST; the label values call has been a GET since 0.2.0.
+- The README and the methodology counted eight workloads in the demo fleet; it has ten.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

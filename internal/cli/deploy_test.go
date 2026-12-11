@@ -28,6 +28,15 @@ func TestDeployArgsAreScanFlags(t *testing.T) {
 			t.Errorf("deploy/gpucost.yaml passes %s, which gpucost scan does not accept", m[1])
 		}
 	}
+	// Flags the manifest offers commented out must exist as well.
+	for _, m := range regexp.MustCompile(`(?m)^\s+# - (--?[a-z-]+)=`).FindAllSubmatch(b, -1) {
+		if name := strings.TrimLeft(string(m[1]), "-"); !known[name] {
+			t.Errorf("deploy/gpucost.yaml offers %s in a comment, which gpucost scan does not accept", m[1])
+		}
+	}
+	if !bytes.Contains(b, []byte("# - --pushgateway=")) {
+		t.Errorf("deploy/gpucost.yaml no longer shows how to push metrics")
+	}
 	for _, must := range []string{"automountServiceAccountToken: false", "readOnlyRootFilesystem: true", `drop: ["ALL"]`, "runAsNonRoot: true"} {
 		if !bytes.Contains(b, []byte(must)) {
 			t.Errorf("deploy/gpucost.yaml lost %q", must)

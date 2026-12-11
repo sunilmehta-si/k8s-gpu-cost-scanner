@@ -26,6 +26,8 @@ type Workload struct {
 	Server string
 	// Activity gives a replica's GPU activity at time t.
 	Activity func(t time.Time, rng *rand.Rand) float64
+	// IdleGPUs is how many of each replica's GPUs, the last by index, the workload never touches.
+	IdleGPUs int
 	// Running gives a serving replica's running requests at time t; nil for workloads that serve nothing.
 	Running func(t time.Time, rng *rand.Rand) float64
 	// KV gives a serving replica's KV cache use at time t.
@@ -34,6 +36,10 @@ type Workload struct {
 	Awake func(t time.Time) bool
 	// TokensPerRequest is the output tokens one finished request generates.
 	TokensPerRequest float64
+	// Restarts is how many times each replica's container restarts, spread evenly over its run; Terminated is
+	// the reason kube-state-metrics gives for its last termination, such as OOMKilled.
+	Restarts   int
+	Terminated string
 }
 
 // Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
@@ -41,6 +47,15 @@ type Waiting struct {
 	Namespace, Job string
 	GPUs           int
 	From, To       time.Duration
+}
+
+// Unrequested is work that runs on a node's GPUs from From to To without a pod requesting them: the DCGM exporter
+// sees the GPUs busy and can name no pod. It takes the node's highest GPUs no pod holds in that time.
+type Unrequested struct {
+	Node     string
+	GPUs     int
+	From, To time.Duration
+	Activity float64
 }
 
 // Replica is one pod of a workload: its node, GPU count, and when it ran.
@@ -60,6 +75,8 @@ type Scenario struct {
 	Workloads []Workload
 	// Unschedulable are pods that ask for GPUs and wait: the scheduler finds no node for them.
 	Unschedulable []Waiting
+	// OffBooks is work on GPUs no pod requested.
+	OffBooks []Unrequested
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -81,9 +98,6 @@ func Demo() Scenario {
 	h := time.Hour
 	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
 		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
-	}
-	flat := func(v float64) func(time.Time, *rand.Rand) float64 {
-		return func(_ time.Time, rng *rand.Rand) float64 { return math.Max(0, v+(rng.Float64()-0.5)*v*0.1) }
 	}
 	return Scenario{
 		Name: "demo", End: end, Window: 24 * h, Scrape: time.Minute,
@@ -160,6 +174,12 @@ func Demo() Scenario {
 				Replicas: []Replica{{"gpu-h100-b", 2, 2 * h, 8 * h}},
 				Activity: flat(0.92),
 			},
+			{
+				// A distillation job that asks for two H100s from 16:00 and trains on one.
+				Namespace: "batch", Kind: "Job", Name: "distill-bert",
+				Replicas: []Replica{{"gpu-h100-b", 2, 16 * h, 0}},
+				Activity: flat(0.88), IdleGPUs: 1,
+			},
 		},
 		// A sweep that asks for four H100s from 10:00 to 16:00 and finds three free, all on gpu-h100-b: the
 		// fourth is the one the idle notebook holds.
@@ -174,8 +194,10 @@ func Demo() Scenario {
 			// Asleep 70% of the day on one GPU.
 			{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
 			{"GPU001", "research/Pod/notebook-ana", 24, 0.5},
-			// gpu-h100-b: 8 GPUs × 24 h offered; 4 × 24 + 1 × 24 + 2 × 6 requested.
-			{"GPU004", "node/gpu-h100-b", 8*24 - (4*24 + 24 + 2*6), 0.5},
+			// One of its two GPUs idle for the 8 hours it ran.
+			{"GPU010", "batch/Job/distill-bert", 8, 0.5},
+			// gpu-h100-b: 8 GPUs × 24 h offered; 4 × 24 + 1 × 24 + 2 × 6 + 2 × 8 requested.
+			{"GPU004", "node/gpu-h100-b", 8*24 - (4*24 + 24 + 2*6 + 2*8), 0.5},
 			// qwen-7b runs a request in one step of eight: 7/8 of its 24 GPU-hours idle.
 			{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
 			{"GPU007", "search/Deployment/embedder", 0, 0},
@@ -236,6 +258,62 @@ func Servers() Scenario {
 	}
 }
 
+// Faults is a fleet of one node whose pods each waste GPUs in a way the demo's do not: a server that is OOM-killed
+// while it loads its model, a server that crashes now and then and serves in between, and a training job that
+// drives half its GPUs. Two more GPUs run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by the
+// end-to-end test.
+func Faults() Scenario {
+	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	return Scenario{
+		Name: "faults", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{{"gpu-l4-d", "NVIDIA L4", 12, 24e9}},
+		Workloads: []Workload{
+			{
+				// Killed for host memory every quarter of an hour, before the server ever listens: no engine
+				// metrics, a GPU that does nothing.
+				Namespace: "speech", Kind: "Deployment", Name: "whisper-large",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled",
+			},
+			{
+				// Crashes seven times in the day and serves between crashes.
+				Namespace: "serve", Kind: "Deployment", Name: "vllm-flaky", Model: "Qwen/Qwen2.5-7B-Instruct",
+				Replicas:         []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity:         func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 0.3, 0.8, rng) },
+				Running:          func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 2, 10, rng) },
+				KV:               func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 0.2, 0.6, rng) },
+				TokensPerRequest: 250, Restarts: 7, Terminated: "Error",
+			},
+			{
+				// Asks for four GPUs and trains on two.
+				Namespace: "training", Kind: "Job", Name: "ddp-resnet",
+				Replicas: []Replica{{"gpu-l4-d", 4, 0, 0}},
+				Activity: flat(0.9), IdleGPUs: 2,
+			},
+			{
+				// Healthy: restarted once, when its node's kubelet was upgraded.
+				Namespace: "training", Kind: "Job", Name: "finetune-bge",
+				Replicas: []Replica{{"gpu-l4-d", 2, 0, 0}},
+				Activity: flat(0.85), Restarts: 1, Terminated: "Error",
+			},
+		},
+		// Two of the four GPUs no pod requested are busy from 09:00 to 21:00.
+		OffBooks: []Unrequested{{Node: "gpu-l4-d", GPUs: 2, From: 9 * h, To: 21 * h, Activity: 0.75}},
+		Prices:   map[string]float64{"l4": 0.70},
+		Expect: []Expectation{
+			// In use, not waste: the expectation's GPU-hours are those in use.
+			{"GPU012", "node/gpu-l4-d", 2 * 12, 0.5},
+			// 4 GPUs × 24 h unrequested, less the 24 in use.
+			{"GPU004", "node/gpu-l4-d", 4*24 - 2*12, 0.5},
+			{"GPU011", "speech/Deployment/whisper-large", 24, 0.2},
+			// Worked between restarts: reported, nothing counted.
+			{"GPU011", "serve/Deployment/vllm-flaky", 0, 0.01},
+			{"GPU010", "training/Job/ddp-resnet", 2 * 24, 0.5},
+		},
+	}
+}
+
 // DemoLater is the demo fleet a week on, after its owners acted on three findings: the notebook is gone, the
 // model nobody called is removed, and the 70B model runs two replicas, not three. Nobody removed a node, so the
 // GPUs they freed now sit unrequested on gpu-h100-b and gpu-l4-a, and the fleet wastes what it did before. It is
@@ -263,8 +341,9 @@ func DemoLater() Scenario {
 	sc.Expect = []Expectation{
 		{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
 		{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
-		// gpu-h100-b: 8 GPUs × 24 h offered, and only the fine-tune's 2 × 6 requested.
-		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6, 0.5},
+		{"GPU010", "batch/Job/distill-bert", 8, 0.5},
+		// gpu-h100-b: 8 GPUs × 24 h offered, and only the two jobs' 2 × 6 + 2 × 8 requested.
+		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6 - 2*8, 0.5},
 		// gpu-l4-a: the GPU the removed model held, all day.
 		{"GPU004", "node/gpu-l4-a", 24, 0.5},
 		{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
@@ -275,7 +354,12 @@ func DemoLater() Scenario {
 
 // Scenarios are the fleets the end-to-end test runs, by name.
 func Scenarios() map[string]Scenario {
-	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers()}
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults()}
+}
+
+// flat is activity near v at all times, within a twentieth of it either way.
+func flat(v float64) func(time.Time, *rand.Rand) float64 {
+	return func(_ time.Time, rng *rand.Rand) float64 { return math.Max(0, v+(rng.Float64()-0.5)*v*0.1) }
 }
 
 // sparse is busy (value v) for 3 minutes of every 24 since midnight, otherwise 0: one sample in eight, whether
@@ -309,7 +393,7 @@ func (sc Scenario) Generate() *Fleet {
 	stop := sc.End.Add(sc.Scrape)
 	rng := rand.New(rand.NewPCG(1, 2))
 
-	gpuIndex := map[string]int{}
+	taken := slots{}
 	for _, n := range sc.Nodes {
 		f.add("kube_node_status_allocatable", map[string]string{"node": n.Name, "resource": "nvidia_com_gpu", "unit": "integer"}).
 			Samples = constant(f, start, stop, float64(n.GPUs))
@@ -336,6 +420,18 @@ func (sc Scenario) Generate() *Fleet {
 			f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "node", r.Node, "resource", "nvidia_com_gpu", "unit", "integer")).
 				Samples = constant(f, from, to, float64(r.GPUs))
 			f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 1)
+			// kube-state-metrics counts every container's restarts, 0 for most; a pod in CrashLoopBackOff stays
+			// Running. The last termination's reason exists once a container has terminated.
+			restarts := f.add("kube_pod_container_status_restarts_total", copyLabels(pl, "container", "main"))
+			f.each(from, to, func(t time.Time, _ int) {
+				// The count is reached at the window's end, where the scan reads it.
+				done := math.Min(1, float64(t.Sub(from))/float64(sc.End.Sub(from)))
+				restarts.Samples = append(restarts.Samples, Sample{t, math.Floor(done * float64(wl.Restarts))})
+			})
+			if wl.Terminated != "" {
+				f.add("kube_pod_container_status_last_terminated_reason", copyLabels(pl, "container", "main", "reason", wl.Terminated)).
+					Samples = constant(f, from, to, 1)
+			}
 			switch wl.Kind {
 			case "Deployment":
 				f.add("kube_pod_owner", copyLabels(pl, "owner_kind", "ReplicaSet", "owner_name", rs, "owner_is_controller", "true")).Samples = constant(f, from, to, 1)
@@ -347,8 +443,7 @@ func (sc Scenario) Generate() *Fleet {
 			// the pod's labels arrive as exported_*, and namespace and pod name the exporter itself.
 			n := nodeOf[r.Node]
 			for g := 0; g < r.GPUs; g++ {
-				idx := gpuIndex[r.Node]
-				gpuIndex[r.Node]++
+				idx := taken.take(r.Node, from, to)
 				gl := map[string]string{
 					"gpu": fmt.Sprint(idx), "UUID": fmt.Sprintf("GPU-%s-%d", r.Node, idx), "modelName": n.Model,
 					"Hostname": r.Node, "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-" + r.Node,
@@ -358,10 +453,17 @@ func (sc Scenario) Generate() *Fleet {
 				mem := f.add("DCGM_FI_DEV_FB_USED_BYTES", gl)
 				pw := f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl)
 				f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = constant(f, from, to, n.MemoryBytes)
+				untouched := g >= r.GPUs-wl.IdleGPUs
 				f.each(from, to, func(t time.Time, _ int) {
 					a := wl.Activity(t, rng)
+					if untouched {
+						a = 0
+					}
 					act.Samples = append(act.Samples, Sample{t, round(a)})
 					used := 0.02
+					if !untouched && wl.Kind == "Job" {
+						used = 0.7 // a training job fills most of the GPUs it uses
+					}
 					if wl.Model != "" {
 						used = 0.9 // inference servers reserve most of the memory up front
 					}
@@ -431,6 +533,57 @@ func (sc Scenario) Generate() *Fleet {
 			})
 		}
 	}
+	// The exporter reports every GPU of a node, held or not. A GPU no pod holds has no pod labels, and sits at
+	// idle power with nothing in memory, unless work runs on it off the books.
+	offBooks := map[string]map[int][]Unrequested{}
+	for _, u := range sc.OffBooks {
+		n := nodeOf[u.Node]
+		from, to := start.Add(u.From), start.Add(u.To)
+		for idx, left := n.GPUs-1, u.GPUs; idx >= 0 && left > 0; idx-- {
+			if taken.free(u.Node, idx, from, to) {
+				if offBooks[u.Node] == nil {
+					offBooks[u.Node] = map[int][]Unrequested{}
+				}
+				offBooks[u.Node][idx] = append(offBooks[u.Node][idx], u)
+				left--
+			}
+		}
+	}
+	for _, n := range sc.Nodes {
+		for idx := 0; idx < n.GPUs; idx++ {
+			gl := map[string]string{
+				"gpu": fmt.Sprint(idx), "UUID": fmt.Sprintf("GPU-%s-%d", n.Name, idx), "modelName": n.Model,
+				"Hostname": n.Name, "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-" + n.Name,
+			}
+			var act, mem, pw, capacity []Sample
+			f.each(start, stop, func(t time.Time, _ int) {
+				if !taken.free(n.Name, idx, t, t.Add(time.Nanosecond)) {
+					return
+				}
+				a := 0.0
+				for _, u := range offBooks[n.Name][idx] {
+					if !t.Before(start.Add(u.From)) && t.Before(start.Add(u.To)) {
+						a = math.Max(0, u.Activity+(rng.Float64()-0.5)*u.Activity*0.1)
+					}
+				}
+				used := 0.0
+				if a > 0 {
+					used = 0.6
+				}
+				act = append(act, Sample{t, round(a)})
+				mem = append(mem, Sample{t, math.Round(n.MemoryBytes * used)})
+				pw = append(pw, Sample{t, math.Round(60 + 600*a)})
+				capacity = append(capacity, Sample{t, n.MemoryBytes})
+			})
+			if len(act) == 0 {
+				continue
+			}
+			f.add("DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO", gl).Samples = act
+			f.add("DCGM_FI_DEV_FB_USED_BYTES", gl).Samples = mem
+			f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl).Samples = pw
+			f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = capacity
+		}
+	}
 	// Pods that wait for a node: Pending, marked unschedulable, their request on no node.
 	for _, u := range sc.Unschedulable {
 		pl := map[string]string{"namespace": u.Namespace, "pod": u.Job + "-0-q8wzr"}
@@ -449,6 +602,34 @@ func (sc Scenario) Generate() *Fleet {
 		}
 	}
 	return f
+}
+
+// slots hands out a node's GPUs by index: a pod takes the lowest index no other pod holds at any time it runs,
+// as the device plugin gives a freed GPU to the next pod.
+type slots map[string][]slot
+
+type slot struct {
+	index    int
+	from, to time.Time
+}
+
+func (s slots) take(node string, from, to time.Time) int {
+	for idx := 0; ; idx++ {
+		if s.free(node, idx, from, to) {
+			s[node] = append(s[node], slot{idx, from, to})
+			return idx
+		}
+	}
+}
+
+// free reports whether no pod holds the node's GPU idx at any time from from to to.
+func (s slots) free(node string, idx int, from, to time.Time) bool {
+	for _, x := range s[node] {
+		if x.index == idx && from.Before(x.to) && x.from.Before(to) {
+			return false
+		}
+	}
+	return true
 }
 
 // serve writes one replica's metrics for a model server other than vLLM and TEI, under the names and labels the

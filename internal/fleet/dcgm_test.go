@@ -48,6 +48,11 @@ func TestAttachDCGM(t *testing.T) {
 	if u.Coverage != 1 || u.GPUs != 2 || u.PowerWatts != 420 || !close(u.MemoryPeak, 0.9) {
 		t.Errorf("usage = %+v", u)
 	}
+	// Each GPU on its own: GPU-a ran at 0.2 to 0.8, GPU-b did next to nothing and missed one step of four.
+	if len(u.PerGPU) != 2 || u.PerGPU[0].UUID != "GPU-a" || u.PerGPU[0].Activity.Max != 0.8 || u.PerGPU[0].Coverage != 1 ||
+		u.PerGPU[1].UUID != "GPU-b" || u.PerGPU[1].Activity.Max != 0.2 || u.PerGPU[1].Coverage != 0.75 || !close(u.PerGPU[0].MemoryPeak, 0.9) {
+		t.Errorf("per GPU = %+v", u.PerGPU)
+	}
 	if len(f.GPUs) != 3 {
 		t.Fatalf("gpus = %d", len(f.GPUs))
 	}
@@ -112,5 +117,87 @@ func TestPowerFollowsThePodThatHeldTheGPU(t *testing.T) {
 	f := Build(s)
 	if a, b := f.Pods[PodKey{"ml", "a"}].Usage.PowerWatts, f.Pods[PodKey{"ml", "b"}].Usage.PowerWatts; a != 350 || b != 70 {
 		t.Errorf("power = %v W and %v W, want 350 and 70", a, b)
+	}
+}
+
+// A GPU's memory while one pod held it is not the next pod's.
+func TestPerGPUMemoryFollowsThePod(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, nan, nan, nan)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "b", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, nan, nan, 1, 1, 1)},
+	}
+	on := func(pod string) prom.Labels {
+		return prom.Labels{"UUID": "GPU-a", "gpu": "0", "Hostname": "n1", "exported_namespace": "ml", "exported_pod": pod}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("a"), Points: points(ts, 0.9, 0.9, nan, nan, nan)},
+		{Labels: on("b"), Points: points(ts, nan, nan, 0, 0, 0)},
+	}
+	s.Instant["gpu_memory_total_bytes"] = []prom.Sample{{Labels: prom.Labels{"UUID": "GPU-a"}, Value: 80e9}}
+	s.Range["gpu_memory_used_bytes"] = []prom.Series{
+		{Labels: on("a"), Points: points(ts, 72e9, 72e9, nan, nan, nan)},
+		{Labels: on("b"), Points: points(ts, nan, nan, 0.4e9, 0.4e9, 0.4e9)},
+	}
+	f := Build(s)
+	a, b := f.Pods[PodKey{"ml", "a"}].Usage.PerGPU, f.Pods[PodKey{"ml", "b"}].Usage.PerGPU
+	if len(a) != 1 || !close(a[0].MemoryPeak, 0.9) || !a[0].MemoryKnown {
+		t.Errorf("pod a = %+v", a)
+	}
+	if len(b) != 1 || !close(b[0].MemoryPeak, 0.005) || !b[0].MemoryKnown {
+		t.Errorf("pod b = %+v", b)
+	}
+	// The GPU's own peak still covers the whole window.
+	if !close(f.GPUs[0].MemoryPeak, 0.9) {
+		t.Errorf("GPU peak = %v", f.GPUs[0].MemoryPeak)
+	}
+}
+
+// A GPU's activity at the steps no requesting pod held it is kept apart, with the pods the exporter named there.
+func TestLooseGPUActivity(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, nan, nan, nan)},
+	}
+	exporter := func(extra ...string) prom.Labels {
+		l := prom.Labels{"Hostname": "n1", "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-x7"}
+		for i := 0; i < len(extra); i += 2 {
+			l[extra[i]] = extra[i+1]
+		}
+		return l
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		// GPU 0: pod a's for two steps, and its series runs one step past the pod; then nobody's, and busy.
+		{Labels: exporter("UUID", "GPU-0", "gpu", "0", "exported_namespace", "ml", "exported_pod", "a"), Points: points(ts, 0.9, 0.9, 0.4, nan, nan)},
+		{Labels: exporter("UUID", "GPU-0", "gpu", "0"), Points: points(ts, nan, nan, nan, 0.7, 0.8)},
+		// GPU 1: held all along by a pod that requested no GPU.
+		{Labels: exporter("UUID", "GPU-1", "gpu", "1", "exported_namespace", "dra", "exported_pod", "claimant"), Points: points(ts, 0.6, 0.6, 0.6, 0.6, 0.6)},
+		// GPU 2: nobody's, and idle.
+		{Labels: exporter("UUID", "GPU-2", "gpu", "2"), Points: points(ts, 0, 0, 0, 0, 0)},
+		// A MIG instance is not judged this way.
+		{Labels: exporter("UUID", "GPU-3", "gpu", "3", "GPU_I_ID", "1"), Points: points(ts, 0.9, 0.9, 0.9, 0.9, 0.9)},
+	}
+	f := Build(s)
+	byUUID := map[string]*GPU{}
+	for _, g := range f.GPUs {
+		byUUID[g.UUID] = g
+	}
+	g0 := byUUID["GPU-0"]
+	if len(g0.Loose) != 3 || g0.Loose[ts[0]] != 0 || g0.Loose[ts[2]] != 0.4 || g0.Loose[ts[4]] != 0.8 || len(g0.LoosePods) != 0 {
+		t.Errorf("GPU-0 loose = %v, pods %v", g0.Loose, g0.LoosePods)
+	}
+	if _, held := g0.Loose[ts[1]]; held {
+		t.Errorf("GPU-0 is loose at a step pod a held it: %v", g0.Loose)
+	}
+	g1 := byUUID["GPU-1"]
+	if len(g1.Loose) != 5 || len(g1.LoosePods) != 1 || g1.LoosePods[0] != (PodKey{"dra", "claimant"}) {
+		t.Errorf("GPU-1 loose = %v, pods %v", g1.Loose, g1.LoosePods)
+	}
+	// The exporter's own pod is on every series and is never named.
+	if g2 := byUUID["GPU-2"]; len(g2.Loose) != 5 || len(g2.LoosePods) != 0 {
+		t.Errorf("GPU-2 loose = %v, pods %v", g2.Loose, g2.LoosePods)
+	}
+	if g3 := byUUID["GPU-3"]; g3.Loose != nil {
+		t.Errorf("MIG instance has loose steps: %v", g3.Loose)
 	}
 }

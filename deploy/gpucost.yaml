@@ -66,13 +66,16 @@ spec:
               type: RuntimeDefault
           containers:
             - name: gpucost
-              image: ghcr.io/sunilmehta-si/k8s-gpu-cost-scanner:v0.2.0
+              image: ghcr.io/sunilmehta-si/k8s-gpu-cost-scanner:v0.3.0
               args:
                 - scan
                 - --prometheus=http://prometheus-operated.monitoring.svc:9090
                 - --window=24h
                 - --prices=/etc/gpucost/prices.csv
                 - -o=markdown
+                # To publish the figures as metrics too, for graphs and the alerts in examples/alerts.yml, uncomment
+                # this and the Pushgateway's port in the NetworkPolicy below:
+                # - --pushgateway=http://pushgateway.monitoring.svc:9091
               resources:
                 requests:
                   cpu: 100m
@@ -111,6 +114,9 @@ spec:
       ports:
         - port: 9090
           protocol: TCP
+        # The Pushgateway, when the CronJob passes --pushgateway:
+        # - port: 9091
+        #   protocol: TCP
     - to:
         - namespaceSelector:
             matchLabels:

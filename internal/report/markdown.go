@@ -27,13 +27,30 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	} else {
 		b.printf("| **Recoverable waste** | **%s GPU-hours** (no prices) |\n", hours(s.WasteGPUHours))
 	}
+	if line := monthly(r); line != "" {
+		b.printf("| | %s |\n", line)
+	}
 	if s.EnergyKWh > 0 {
 		b.printf("| Energy drawn by requested GPUs | %s kWh (power reported for %s of GPU-hours) |\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+		for _, line := range energyLines(r) {
+			b.printf("| | %s |\n", line)
+		}
 	}
 	if s.IdleGPUHours > 0 {
 		b.printf("| Idle time in serving pods | %s GPU-hours (advice) |\n", hours(s.IdleGPUHours))
 	}
+	if len(r.Accepted) > 0 {
+		b.printf("| Accepted, in no total above | %s |\n", acceptedTotal(r))
+	}
 	b.printf("| Findings | %s |\n\n", findingCounts(s.Findings))
+
+	if rules := rulesWorthATable(r); len(rules) > 0 {
+		b.printf("### Waste by rule\n\n| Rule | What | Findings | GPU-hours | Cost |\n|---|---|---|---|---|\n")
+		for _, rw := range rules {
+			b.printf("| %s | %s | %d | %s | %s |\n", rw.Rule, cell(rw.Title), rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
+		}
+		b.printf("\n")
+	}
 
 	if len(r.Findings) > 0 {
 		b.printf("### Findings\n\n")
@@ -72,6 +89,30 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("\n")
 	}
 
+	if len(r.GPUModels) > 1 {
+		b.printf("### GPU models\n\n| GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|\n")
+		for _, m := range r.GPUModels {
+			b.printf("| %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
+				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
+				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
+	if len(r.Nodes) > 1 {
+		b.printf("### Nodes\n\n| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|\n")
+		for _, n := range r.Nodes {
+			b.printf("| %s | %s | %s | %d | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(n.Node), gpuCell(n.GPU), trimFloat(n.GPUs), n.Pods,
+				hours(n.OfferedGPUHours), hours(n.RequestedGPUHours), share(n.RequestedGPUHours, n.OfferedGPUHours),
+				activityCell(n.Activity, n.Measured), costCell(n.Cost, n.Priced, r.Currency), hours(n.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
+	if lines := hourLines(r); len(lines) > 0 {
+		b.printf("### GPUs by hour of day (UTC)\n\n```text\n%s\n```\n\n", strings.Join(lines, "\n"))
+	}
+
 	if len(r.BlindSpots) > 0 {
 		b.printf("### Blind spots\n\n")
 		for _, bs := range r.BlindSpots {
@@ -82,6 +123,26 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 			b.printf(": %s\n", bs.Detail)
 		}
 		b.printf("\n")
+	}
+	if len(r.Accepted) > 0 || len(r.AcceptNotes) > 0 {
+		b.printf("### Accepted findings\n\n")
+		if len(r.Accepted) > 0 {
+			b.printf("| Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|\n")
+			for _, af := range r.Accepted {
+				b.printf("| %s | %s | `%s` | %s | %s |\n", af.Rule, cell(af.Title), cell(af.Target), wasteCell(af.Finding, r.Currency),
+					cell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
+			}
+			b.printf("\n")
+		}
+		for _, n := range r.AcceptNotes {
+			b.printf("- %s\n", n)
+		}
+		if len(r.AcceptNotes) > 0 {
+			b.printf("\n")
+		}
+	}
+	if len(r.SkippedRules) > 0 {
+		b.printf("Rules turned off: %s\n\n", strings.Join(r.SkippedRules, ", "))
 	}
 	b.printf("<sub>%s · thresholds: idle under %s activity at the 95th percentile, replicas sized to %s KV cache use</sub>\n",
 		cell(r.Tool), pct(r.Thresholds.IdleActivity), pct(r.Thresholds.KVTarget))
@@ -96,6 +157,8 @@ func wasteCell(f analyze.Finding, currency string) string {
 		return hours(f.WasteGPUHours) + " GPU-h"
 	case f.IdleGPUHours > 0:
 		return hours(f.IdleGPUHours) + " idle GPU-h"
+	case f.BusyGPUHours > 0:
+		return hours(f.BusyGPUHours) + " GPU-h in use, not waste"
 	}
 	return "advice"
 }

@@ -19,29 +19,32 @@
     "min_stranded_hours": 1,
     "idle_stretch_hours": 2,
     "stretch_grace_hours": 0.5,
+    "restart_loop": 5,
     "high_hours": 24,
     "medium_hours": 4
   },
   "summary": {
     "nodes": 4,
-    "pods": 10,
+    "pods": 11,
     "offered_gpu_hours": 505.74999999999847,
-    "requested_gpu_hours": 445.6666666666654,
-    "measured_gpu_hours": 445.6666666666654,
-    "activity": 0.3638560396409872,
-    "cost": 1385.2916666666629,
+    "requested_gpu_hours": 461.833333333332,
+    "measured_gpu_hours": 461.833333333332,
+    "activity": 0.36660267051605916,
+    "cost": 1449.9583333333294,
     "priced_share": 1,
     "offered_cost": 1625.6249999999952,
-    "energy_kwh": 124.1180674189811,
+    "energy_kwh": 129.34981585972955,
     "powered_share": 1,
-    "waste_gpu_hours": 234.41666666666598,
-    "waste_cost": 759.7416666666643,
+    "waste_gpu_hours": 226.33333333333266,
+    "waste_cost": 727.408333333331,
     "idle_gpu_hours": 20.99999999999994,
+    "waste_gpu_hours_per_month": 6884.305555555536,
+    "waste_cost_per_month": 22125.336805555486,
     "findings": {
       "high": 4,
       "info": 2,
       "low": 1,
-      "medium": 2
+      "medium": 3
     }
   },
   "models": [
@@ -283,6 +286,19 @@
       "waste_gpu_hours": 13
     },
     {
+      "namespace": "batch",
+      "kind": "Job",
+      "name": "distill-bert",
+      "pods": 1,
+      "gpu_hours": 16.166666666666643,
+      "cost": 64.66666666666657,
+      "priced": true,
+      "activity": 0.4423190721649484,
+      "measured": true,
+      "energy_kwh": 5.231748440748434,
+      "waste_gpu_hours": 8.083333333333321
+    },
+    {
       "namespace": "training",
       "kind": "Job",
       "name": "finetune-llama",
@@ -358,6 +374,18 @@
       "waste_cost": 9.1
     },
     {
+      "namespace": "batch",
+      "pods": 1,
+      "gpu_hours": 16.166666666666643,
+      "cost": 64.66666666666657,
+      "priced": true,
+      "activity": 0.4423190721649484,
+      "measured": true,
+      "energy_kwh": 5.231748440748434,
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286
+    },
+    {
       "namespace": "training",
       "pods": 1,
       "gpu_hours": 12.166666666666657,
@@ -368,6 +396,325 @@
       "energy_kwh": 7.445138194444438,
       "waste_gpu_hours": 0,
       "waste_cost": 0
+    }
+  ],
+  "waste_by_rule": [
+    {
+      "rule": "GPU005",
+      "slug": "excess-replicas",
+      "title": "More replicas than the peak load needed",
+      "findings": 1,
+      "waste_gpu_hours": 96.33333333333304,
+      "waste_cost": 385.3333333333322,
+      "priced": true
+    },
+    {
+      "rule": "GPU004",
+      "slug": "stranded-gpus",
+      "title": "GPUs no pod requested",
+      "findings": 1,
+      "waste_gpu_hours": 43.91666666666649,
+      "waste_cost": 175.66666666666595,
+      "priced": true
+    },
+    {
+      "rule": "GPU001",
+      "slug": "idle-gpu",
+      "title": "GPUs held but never used",
+      "findings": 1,
+      "waste_gpu_hours": 24.08333333333326,
+      "waste_cost": 96.33333333333304,
+      "priced": true
+    },
+    {
+      "rule": "GPU002",
+      "slug": "no-traffic",
+      "title": "Model served no traffic",
+      "findings": 1,
+      "waste_gpu_hours": 24.08333333333326,
+      "waste_cost": 16.85833333333328,
+      "priced": true
+    },
+    {
+      "rule": "GPU003",
+      "slug": "engine-asleep",
+      "title": "Engine asleep while holding GPUs",
+      "findings": 1,
+      "waste_gpu_hours": 16.833333333333282,
+      "waste_cost": 11.783333333333298,
+      "priced": true
+    },
+    {
+      "rule": "GPU008",
+      "slug": "idle-stretch",
+      "title": "Model idle for hours at a stretch",
+      "findings": 1,
+      "waste_gpu_hours": 13,
+      "waste_cost": 9.1,
+      "priced": true
+    },
+    {
+      "rule": "GPU010",
+      "slug": "partly-idle",
+      "title": "Pod used only some of its GPUs",
+      "findings": 1,
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286,
+      "priced": true
+    }
+  ],
+  "nodes": [
+    {
+      "node": "gpu-h100-b",
+      "gpu": "h100-80gb",
+      "gpus": 8,
+      "pods": 4,
+      "offered_gpu_hours": 192.6666666666661,
+      "requested_gpu_hours": 148.7499999999996,
+      "activity": 0.43052907563025206,
+      "measured": true,
+      "measured_gpu_hours": 148.7499999999996,
+      "cost": 770.6666666666644,
+      "priced": true,
+      "waste_gpu_hours": 76.08333333333307
+    },
+    {
+      "node": "gpu-h100-a",
+      "gpu": "h100-80gb",
+      "gpus": 8,
+      "pods": 2,
+      "offered_gpu_hours": 192.6666666666661,
+      "requested_gpu_hours": 192.6666666666661,
+      "activity": 0.47443602941176477,
+      "measured": true,
+      "measured_gpu_hours": 192.6666666666661,
+      "cost": 770.6666666666644,
+      "priced": true,
+      "waste_gpu_hours": 96.33333333333304
+    },
+    {
+      "node": "gpu-l4-a",
+      "gpu": "l4",
+      "gpus": 4,
+      "pods": 4,
+      "offered_gpu_hours": 96.33333333333304,
+      "requested_gpu_hours": 96.33333333333304,
+      "activity": 0.08678330449826992,
+      "measured": true,
+      "measured_gpu_hours": 96.33333333333304,
+      "cost": 67.43333333333312,
+      "priced": true,
+      "waste_gpu_hours": 40.91666666666654
+    },
+    {
+      "node": "gpu-l4-b",
+      "gpu": "l4",
+      "gpus": 1,
+      "pods": 1,
+      "offered_gpu_hours": 24.08333333333326,
+      "requested_gpu_hours": 24.08333333333326,
+      "activity": 0.22837370242214483,
+      "measured": true,
+      "measured_gpu_hours": 24.08333333333326,
+      "cost": 16.85833333333328,
+      "priced": true,
+      "waste_gpu_hours": 13
+    }
+  ],
+  "gpu_models": [
+    {
+      "gpu": "h100-80gb",
+      "nodes": 2,
+      "gpus": 16,
+      "offered_gpu_hours": 385.3333333333322,
+      "requested_gpu_hours": 341.4166666666657,
+      "activity": 0.4553064437393214,
+      "measured": true,
+      "cost": 1541.3333333333287,
+      "priced": true,
+      "waste_gpu_hours": 172.41666666666612
+    },
+    {
+      "gpu": "l4",
+      "nodes": 2,
+      "gpus": 5,
+      "offered_gpu_hours": 120.4166666666663,
+      "requested_gpu_hours": 120.4166666666663,
+      "activity": 0.1151013840830449,
+      "measured": true,
+      "cost": 84.2916666666664,
+      "priced": true,
+      "waste_gpu_hours": 53.91666666666654
+    }
+  ],
+  "hours": [
+    {
+      "hour": 0,
+      "offered_gpus": 21,
+      "requested_gpus": 18.153846153846153,
+      "active_gpus": 3.969292307692308,
+      "measured": true
+    },
+    {
+      "hour": 1,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 3.3398916666666665,
+      "measured": true
+    },
+    {
+      "hour": 2,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.147091666666666,
+      "measured": true
+    },
+    {
+      "hour": 3,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 4.993233333333334,
+      "measured": true
+    },
+    {
+      "hour": 4,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.319375000000001,
+      "measured": true
+    },
+    {
+      "hour": 5,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.517608333333333,
+      "measured": true
+    },
+    {
+      "hour": 6,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.132116666666667,
+      "measured": true
+    },
+    {
+      "hour": 7,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.619633333333333,
+      "measured": true
+    },
+    {
+      "hour": 8,
+      "offered_gpus": 21,
+      "requested_gpus": 18.166666666666668,
+      "active_gpus": 6.802941666666666,
+      "measured": true
+    },
+    {
+      "hour": 9,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 7.187724999999999,
+      "measured": true
+    },
+    {
+      "hour": 10,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 8.019675000000001,
+      "measured": true
+    },
+    {
+      "hour": 11,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 8.480075,
+      "measured": true
+    },
+    {
+      "hour": 12,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.141950000000001,
+      "measured": true
+    },
+    {
+      "hour": 13,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.336825000000001,
+      "measured": true
+    },
+    {
+      "hour": 14,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.666541666666667,
+      "measured": true
+    },
+    {
+      "hour": 15,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.150291666666666,
+      "measured": true
+    },
+    {
+      "hour": 16,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 9.915716666666667,
+      "measured": true
+    },
+    {
+      "hour": 17,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 9.405733333333332,
+      "measured": true
+    },
+    {
+      "hour": 18,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 8.506091666666666,
+      "measured": true
+    },
+    {
+      "hour": 19,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 7.758250000000001,
+      "measured": true
+    },
+    {
+      "hour": 20,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 7.239016666666665,
+      "measured": true
+    },
+    {
+      "hour": 21,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.3772,
+      "measured": true
+    },
+    {
+      "hour": 22,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.869999999999999,
+      "measured": true
+    },
+    {
+      "hour": 23,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.082283333333334,
+      "measured": true
     }
   ],
   "findings": [
@@ -402,11 +749,12 @@
       "target": "node/gpu-h100-b",
       "node": "gpu-h100-b",
       "evidence": [
-        "offered 192.7 GPU-hours (8 GPUs at most); pods requested 132.6 GPU-hours, 5.5 GPUs on average",
-        "31.2% of the node's GPU time (60.1 GPU-hours) no pod requested"
+        "offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average",
+        "22.8% of the node's GPU time (43.9 GPU-hours) no pod requested",
+        "the DCGM exporter measured the node's GPUs for 43.9 GPU-hours of that: they averaged 0.0% activity"
       ],
-      "waste_gpu_hours": 60.083333333333115,
-      "waste_cost": 240.33333333333246,
+      "waste_gpu_hours": 43.91666666666649,
+      "waste_cost": 175.66666666666595,
       "priced": true,
       "recommendation": "Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. If pods are pending at the same time, the free GPUs are split across nodes in pieces too small for them."
     },
@@ -496,6 +844,27 @@
       "recommendation": "Scale the model to zero while nothing calls it and back when a request comes: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the request rate at the gateway, or on a cron trigger when the idle hours are the same every day. The first request after a stretch waits for the model to load, so check that start time is acceptable."
     },
     {
+      "rule": "GPU010",
+      "slug": "partly-idle",
+      "title": "Pod used only some of its GPUs",
+      "severity": "medium",
+      "target": "batch/Job/distill-bert",
+      "namespace": "batch",
+      "pods": [
+        "distill-bert-0-bx7kq"
+      ],
+      "node": "gpu-h100-b",
+      "evidence": [
+        "held 2 GPUs for 8.1 hours and used 1 of them: GPU 6 stayed under 5.0% activity at the 95th percentile (peak 0.0%)",
+        "the GPU it used averaged 88.5%",
+        "the idle GPU had next to no memory in use: the workload never touched it"
+      ],
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286,
+      "priced": true,
+      "recommendation": "Request the GPUs the workload uses, or make it use the ones it has: check the tensor-parallel size or device list a model server was started with, the number of processes a training job launches (one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the container."
+    },
+    {
       "rule": "GPU006",
       "slug": "low-duty",
       "title": "Serving pod busy for a small share of its time",
@@ -529,7 +898,7 @@
       ],
       "evidence": [
         "1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours",
-        "for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for"
+        "for 6.1 of those hours 1 to 3 GPUs were free in the fleet, fewer than the pod asks for"
       ],
       "waste_gpu_hours": 0,
       "waste_cost": 0,
@@ -567,6 +936,7 @@
     "pod_gpu_requests": "sum by (namespace, pod, node, resource) (max by (namespace, pod, container, node, resource) (kube_pod_container_resource_requests{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_phase{phase=\"Running\"}) == 1)",
     "pod_gpu_unschedulable": "sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)",
     "pod_owner": "max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller=\"true\"}[86400s]))",
+    "pod_restarts": "(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[86400s]))) > 0.5) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~\"nvidia_com_gpu|nvidia_com_mig_.+\"}[86400s])))",
     "replicaset_owner": "max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_replicaset_owner[86400s]))",
     "tei_finished": "sum without (method) (increase(te_request_success[300s]))",
     "tei_prompt_tokens": "increase(te_request_input_length_sum[86400s])",

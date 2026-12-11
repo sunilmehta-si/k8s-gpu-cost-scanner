@@ -1,0 +1,131 @@
+# HELP gpucost_info The gpucost that wrote these metrics.
+# TYPE gpucost_info gauge
+gpucost_info{version="VERSION"} 1
+# HELP gpucost_window_seconds Length of the window the scan covered.
+# TYPE gpucost_window_seconds gauge
+gpucost_window_seconds 86400
+# HELP gpucost_window_end_timestamp_seconds End of the window the scan covered, as a Unix time.
+# TYPE gpucost_window_end_timestamp_seconds gauge
+gpucost_window_end_timestamp_seconds 1793491200
+# HELP gpucost_nodes GPU nodes in the window.
+# TYPE gpucost_nodes gauge
+gpucost_nodes 4
+# HELP gpucost_gpu_pods Pods that requested GPUs in the window.
+# TYPE gpucost_gpu_pods gauge
+gpucost_gpu_pods 11
+# HELP gpucost_offered_gpu_seconds GPU time the nodes made allocatable.
+# TYPE gpucost_offered_gpu_seconds gauge
+gpucost_offered_gpu_seconds 1.8206999999999944e+06
+# HELP gpucost_requested_gpu_seconds GPU time pods requested.
+# TYPE gpucost_requested_gpu_seconds gauge
+gpucost_requested_gpu_seconds 1.662599999999995e+06
+# HELP gpucost_measured_gpu_seconds Requested GPU time the DCGM exporter measured.
+# TYPE gpucost_measured_gpu_seconds gauge
+gpucost_measured_gpu_seconds 1.662599999999995e+06
+# HELP gpucost_gpu_activity_ratio Average activity of the requested GPUs that were measured, 0 to 1.
+# TYPE gpucost_gpu_activity_ratio gauge
+gpucost_gpu_activity_ratio 0.36660267051605916
+# HELP gpucost_priced_ratio Share of requested GPU time a price was found for, 0 to 1.
+# TYPE gpucost_priced_ratio gauge
+gpucost_priced_ratio 1
+# HELP gpucost_requested_cost Price of the requested GPU time.
+# TYPE gpucost_requested_cost gauge
+gpucost_requested_cost{currency="USD"} 1449.9583333333294
+# HELP gpucost_offered_cost Price of all the GPU time the nodes made allocatable.
+# TYPE gpucost_offered_cost gauge
+gpucost_offered_cost{currency="USD"} 1625.6249999999952
+# HELP gpucost_waste_gpu_seconds GPU time the findings counted as recoverable waste.
+# TYPE gpucost_waste_gpu_seconds gauge
+gpucost_waste_gpu_seconds 814799.9999999976
+# HELP gpucost_waste_cost Price of the recoverable waste.
+# TYPE gpucost_waste_cost gauge
+gpucost_waste_cost{currency="USD"} 727.408333333331
+# HELP gpucost_waste_cost_per_month Price of the recoverable waste at the window's rate over 730 hours.
+# TYPE gpucost_waste_cost_per_month gauge
+gpucost_waste_cost_per_month{currency="USD"} 22125.336805555486
+# HELP gpucost_serving_idle_gpu_seconds GPU time serving pods held while idle between requests: advice, not counted as waste.
+# TYPE gpucost_serving_idle_gpu_seconds gauge
+gpucost_serving_idle_gpu_seconds 75599.99999999978
+# HELP gpucost_accepted_gpu_seconds GPU time in findings accepted with --accept, in no waste total.
+# TYPE gpucost_accepted_gpu_seconds gauge
+gpucost_accepted_gpu_seconds 0
+# HELP gpucost_energy_joules Energy the requested GPUs drew, where the exporter reported power.
+# TYPE gpucost_energy_joules gauge
+gpucost_energy_joules 4.656593370950264e+08
+# HELP gpucost_findings Findings by severity.
+# TYPE gpucost_findings gauge
+gpucost_findings{severity="high"} 4
+gpucost_findings{severity="medium"} 3
+gpucost_findings{severity="low"} 1
+gpucost_findings{severity="info"} 2
+# HELP gpucost_finding_waste_gpu_seconds GPU time one finding counted as waste; zero for advice.
+# TYPE gpucost_finding_waste_gpu_seconds gauge
+gpucost_finding_waste_gpu_seconds{rule="GPU001",slug="idle-gpu",severity="high",namespace="research",target="research/Pod/notebook-ana"} 86699.99999999974
+gpucost_finding_waste_gpu_seconds{rule="GPU002",slug="no-traffic",severity="high",namespace="ml",target="ml/Deployment/legacy-mistral"} 86699.99999999974
+gpucost_finding_waste_gpu_seconds{rule="GPU003",slug="engine-asleep",severity="medium",namespace="rl",target="rl/Deployment/policy-server"} 60599.99999999982
+gpucost_finding_waste_gpu_seconds{rule="GPU004",slug="stranded-gpus",severity="high",target="node/gpu-h100-b"} 158099.99999999936
+gpucost_finding_waste_gpu_seconds{rule="GPU005",slug="excess-replicas",severity="high",namespace="ml",target="ml/Deployment/llama-70b"} 346799.99999999895
+gpucost_finding_waste_gpu_seconds{rule="GPU006",slug="low-duty",severity="low",namespace="ml",target="ml/Deployment/qwen-7b"} 0
+gpucost_finding_waste_gpu_seconds{rule="GPU007",slug="oversized-gpu",severity="info",namespace="search",target="search/Deployment/embedder"} 0
+gpucost_finding_waste_gpu_seconds{rule="GPU008",slug="idle-stretch",severity="medium",namespace="support",target="support/Deployment/helpdesk-phi4"} 46800
+gpucost_finding_waste_gpu_seconds{rule="GPU009",slug="unschedulable-while-free",severity="info",namespace="eval",target="eval/Job/sweep"} 0
+gpucost_finding_waste_gpu_seconds{rule="GPU010",slug="partly-idle",severity="medium",namespace="batch",target="batch/Job/distill-bert"} 29099.999999999956
+# HELP gpucost_finding_waste_cost Price of one finding's waste.
+# TYPE gpucost_finding_waste_cost gauge
+gpucost_finding_waste_cost{rule="GPU001",slug="idle-gpu",severity="high",namespace="research",target="research/Pod/notebook-ana",currency="USD"} 96.33333333333304
+gpucost_finding_waste_cost{rule="GPU002",slug="no-traffic",severity="high",namespace="ml",target="ml/Deployment/legacy-mistral",currency="USD"} 16.85833333333328
+gpucost_finding_waste_cost{rule="GPU003",slug="engine-asleep",severity="medium",namespace="rl",target="rl/Deployment/policy-server",currency="USD"} 11.783333333333298
+gpucost_finding_waste_cost{rule="GPU004",slug="stranded-gpus",severity="high",target="node/gpu-h100-b",currency="USD"} 175.66666666666595
+gpucost_finding_waste_cost{rule="GPU005",slug="excess-replicas",severity="high",namespace="ml",target="ml/Deployment/llama-70b",currency="USD"} 385.3333333333322
+gpucost_finding_waste_cost{rule="GPU008",slug="idle-stretch",severity="medium",namespace="support",target="support/Deployment/helpdesk-phi4",currency="USD"} 9.1
+gpucost_finding_waste_cost{rule="GPU010",slug="partly-idle",severity="medium",namespace="batch",target="batch/Job/distill-bert",currency="USD"} 32.333333333333286
+# HELP gpucost_namespace_requested_gpu_seconds GPU time a namespace's pods requested.
+# TYPE gpucost_namespace_requested_gpu_seconds gauge
+gpucost_namespace_requested_gpu_seconds{namespace="batch"} 58199.99999999991
+gpucost_namespace_requested_gpu_seconds{namespace="ml"} 1.2137999999999963e+06
+gpucost_namespace_requested_gpu_seconds{namespace="research"} 86699.99999999974
+gpucost_namespace_requested_gpu_seconds{namespace="rl"} 86699.99999999974
+gpucost_namespace_requested_gpu_seconds{namespace="search"} 86699.99999999974
+gpucost_namespace_requested_gpu_seconds{namespace="support"} 86699.99999999974
+gpucost_namespace_requested_gpu_seconds{namespace="training"} 43799.99999999996
+# HELP gpucost_namespace_waste_gpu_seconds GPU time of a namespace's pods the findings counted as waste.
+# TYPE gpucost_namespace_waste_gpu_seconds gauge
+gpucost_namespace_waste_gpu_seconds{namespace="batch"} 29099.999999999956
+gpucost_namespace_waste_gpu_seconds{namespace="ml"} 433499.99999999866
+gpucost_namespace_waste_gpu_seconds{namespace="research"} 86699.99999999974
+gpucost_namespace_waste_gpu_seconds{namespace="rl"} 60599.99999999982
+gpucost_namespace_waste_gpu_seconds{namespace="search"} 0
+gpucost_namespace_waste_gpu_seconds{namespace="support"} 46800
+gpucost_namespace_waste_gpu_seconds{namespace="training"} 0
+# HELP gpucost_namespace_requested_cost Price of the GPU time a namespace's pods requested.
+# TYPE gpucost_namespace_requested_cost gauge
+gpucost_namespace_requested_cost{namespace="batch",currency="USD"} 64.66666666666657
+gpucost_namespace_requested_cost{namespace="ml",currency="USD"} 1189.716666666663
+gpucost_namespace_requested_cost{namespace="research",currency="USD"} 96.33333333333304
+gpucost_namespace_requested_cost{namespace="rl",currency="USD"} 16.85833333333328
+gpucost_namespace_requested_cost{namespace="search",currency="USD"} 16.85833333333328
+gpucost_namespace_requested_cost{namespace="support",currency="USD"} 16.85833333333328
+gpucost_namespace_requested_cost{namespace="training",currency="USD"} 48.66666666666663
+# HELP gpucost_namespace_gpu_activity_ratio Average activity of a namespace's measured GPUs, 0 to 1.
+# TYPE gpucost_namespace_gpu_activity_ratio gauge
+gpucost_namespace_gpu_activity_ratio{namespace="batch"} 0.4423190721649484
+gpucost_namespace_gpu_activity_ratio{namespace="ml"} 0.4121091942659416
+gpucost_namespace_gpu_activity_ratio{namespace="research"} 0
+gpucost_namespace_gpu_activity_ratio{namespace="rl"} 0.15051903114186851
+gpucost_namespace_gpu_activity_ratio{namespace="search"} 0.11979757785467128
+gpucost_namespace_gpu_activity_ratio{namespace="support"} 0.22837370242214483
+gpucost_namespace_gpu_activity_ratio{namespace="training"} 0.9204575342465753
+# HELP gpucost_model_gpu_seconds GPU time the pods serving a model requested.
+# TYPE gpucost_model_gpu_seconds gauge
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/legacy-mistral",model="mistralai/Mistral-7B-Instruct-v0.3"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct"} 1.040399999999997e+06
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="search",workload="Deployment/embedder",model="(unnamed)"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4"} 86699.99999999974
+# HELP gpucost_model_cost_per_million_tokens What a million of a model's tokens cost in GPU time.
+# TYPE gpucost_model_cost_per_million_tokens gauge
+gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct",currency="USD"} 31.86825875735114
+gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct",currency="USD"} 71.29941661337124
+gpucost_model_cost_per_million_tokens{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b",currency="USD"} 8.67198216735251
+gpucost_model_cost_per_million_tokens{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4",currency="USD"} 7.804783950617259

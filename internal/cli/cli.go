@@ -2,12 +2,15 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -16,6 +19,7 @@ import (
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/price"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/push"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/report"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
@@ -39,6 +43,7 @@ Usage:
   gpucost scan    --snapshot FILE  [flags]   analyse a recorded window again, offline
   gpucost record  --prometheus URL -o FILE   save a window's raw metrics for later
   gpucost diff    BEFORE.json AFTER.json     compare two JSON reports: new, resolved, changed
+  gpucost render  REPORT.json -o FORMAT      write a saved JSON report as a table, Markdown, HTML or metrics
   gpucost doctor  --prometheus URL           check the cluster exports what gpucost needs
   gpucost explain [RULE]                     what a finding means and how to fix it
   gpucost version                            print the version
@@ -61,6 +66,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = runRecord(ctx, rest, stdout, stderr)
 	case "diff":
 		err = runDiff(rest, stdout, stderr)
+	case "render":
+		err = runRender(rest, stdout, stderr)
 	case "doctor":
 		err = runDoctor(ctx, rest, stdout, stderr)
 	case "explain":
@@ -205,14 +212,21 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	conn.register(fs)
 	snapPath := fs.String("snapshot", "", "analyse this recorded snapshot instead of querying Prometheus")
 	saveTo := fs.String("save-snapshot", "", "also save the collected snapshot to `FILE` (.gz to compress)")
-	output := fs.String("o", "table", "output format: table, json, markdown or csv")
+	output := fs.String("o", "table", "output format: table, json, markdown, csv, html or prometheus")
 	outFile := fs.String("out", "", "write the report to `FILE` instead of standard output")
+	pushURL := fs.String("pushgateway", "", "also send the report's metrics to the Prometheus Pushgateway at `URL`")
+	pushJob := fs.String("pushgateway-job", "gpucost", "the `job` the metrics are pushed under; its earlier metrics are replaced")
 	verbose := fs.Bool("verbose", false, "show advice findings, collection progress and the PromQL used")
 	pricesFile := fs.String("prices", "", "GPU prices CSV `FILE` (columns gpu, price_per_gpu_hour)")
-	var priceFlags, namespaces stringList
+	var priceFlags, namespaces, excluded, skipRules stringList
 	fs.Var(&priceFlags, "price", "a GPU price `key=price`, repeatable, for example h100-80gb=4.10 or *=2.5")
 	fs.Var(&namespaces, "namespace", "only report pods in this namespace, repeatable")
+	fs.Var(&excluded, "exclude-namespace", "leave this namespace's pods out of the report, repeatable")
+	fs.Var(&skipRules, "skip-rule", "turn a `rule` off, by ID or name such as GPU007 or oversized-gpu, repeatable")
+	acceptFile := fs.String("accept", "", "leave the findings listed in `FILE` out of the totals and the gates: lines of RULE TARGET [until=YYYY-MM-DD] [reason]")
 	currency := fs.String("currency", "USD", "currency the prices are in, for display")
+	carbon := fs.Float64("carbon-intensity", 0, "the grid's carbon intensity in `grams` of CO2e per kWh, to turn the GPUs' energy into emissions")
+	energyPrice := fs.Float64("energy-price", 0, "the `price` of a kWh, to turn the GPUs' energy into money")
 	var g gate
 	fs.Float64Var(&g.overCost, "fail-over-cost", 0, "exit 3 when recoverable waste costs more than this")
 	fs.Float64Var(&g.overGPUHours, "fail-over-gpu-hours", 0, "exit 3 when recoverable waste is more GPU-hours than this")
@@ -222,6 +236,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	fs.Float64Var(&th.IdleActivity, "idle-activity", th.IdleActivity, "a GPU is idle when its 95th-percentile activity is below this share")
 	fs.Float64Var(&th.MinHours, "min-hours", th.MinHours, "judge only pods that held GPUs at least this many hours")
 	fs.Float64Var(&th.KVTarget, "kv-target", th.KVTarget, "KV cache share one replica may fill at peak, for sizing replicas")
+	fs.Float64Var(&th.RestartLoop, "restart-loop", th.RestartLoop, "a pod whose containers restarted this many `times` in the window is in a restart loop; 0 turns the rule off")
 	fs.Float64Var(&th.IdleStretch, "idle-stretch", th.IdleStretch, "a model with no request for this many `hours` in a row could have scaled to zero; 0 turns the rule off")
 	fs.Float64Var(&th.LowDuty, "low-duty", th.LowDuty, "a serving pod is mostly idle when busy for less than this share of its time")
 	if err := fs.Parse(args); err != nil {
@@ -276,11 +291,49 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 
 	f := fleet.Build(snap)
-	opts := analyze.Options{Thresholds: th, Currency: *currency}
+	if *pushURL != "" {
+		if _, err := push.URL(*pushURL, *pushJob); err != nil {
+			return usagef("--pushgateway: %v", err)
+		}
+	}
+	if *carbon < 0 || *energyPrice < 0 {
+		return usagef("--carbon-intensity and --energy-price must not be negative")
+	}
+	opts := analyze.Options{Thresholds: th, Currency: *currency, CarbonIntensity: *carbon, EnergyPrice: *energyPrice}
 	if len(namespaces) > 0 {
 		opts.Namespaces = map[string]bool{}
 		for _, ns := range namespaces {
 			opts.Namespaces[ns] = true
+		}
+	}
+	if len(excluded) > 0 {
+		opts.ExcludeNamespaces = map[string]bool{}
+		for _, ns := range excluded {
+			if opts.Namespaces[ns] {
+				return usagef("--namespace and --exclude-namespace both name %s", ns)
+			}
+			opts.ExcludeNamespaces[ns] = true
+		}
+	}
+	if len(skipRules) > 0 {
+		opts.SkipRules = map[string]bool{}
+		for _, name := range skipRules {
+			rule, ok := analyze.FindRule(name)
+			if !ok {
+				return usagef("--skip-rule: no rule %q; gpucost explain lists them", name)
+			}
+			opts.SkipRules[rule.Rule] = true
+		}
+	}
+	if *acceptFile != "" {
+		af, err := os.Open(*acceptFile)
+		if err != nil {
+			return fmt.Errorf("--accept: %w", err)
+		}
+		opts.Accept, err = analyze.ParseAcceptances(af)
+		af.Close()
+		if err != nil {
+			return usagef("--accept %s: %v", *acceptFile, err)
 		}
 	}
 	rep := analyze.Run(f, snap, price.Resolve(table, f, snap), opts)
@@ -290,6 +343,23 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if *stepSummary != "" {
 		if err := appendSummary(*stepSummary, rep); err != nil {
 			return fmt.Errorf("step summary: %w", err)
+		}
+	}
+	if *pushURL != "" {
+		var metrics bytes.Buffer
+		if err := report.Prometheus(&metrics, rep); err != nil {
+			return err
+		}
+		timeout := conn.timeout
+		if timeout <= 0 {
+			timeout = 30 * time.Second
+		}
+		// A client of its own: the token and headers given for Prometheus are not the Pushgateway's to see.
+		if err := push.Metrics(ctx, &http.Client{Timeout: timeout}, *pushURL, *pushJob, metrics.Bytes()); err != nil {
+			return fmt.Errorf("pushgateway: %w", err)
+		}
+		if *verbose {
+			fmt.Fprintf(stderr, "pushed the metrics to %s as job %q\n", *pushURL, *pushJob)
 		}
 	}
 	if g.set() {
@@ -342,8 +412,12 @@ func renderer(format string, verbose bool) (func(io.Writer, *analyze.Report) err
 		return report.Markdown, nil
 	case "csv":
 		return report.CSV, nil
+	case "html":
+		return report.HTML, nil
+	case "prometheus", "prom":
+		return report.Prometheus, nil
 	}
-	return nil, usagef("-o %q: want table, json, markdown or csv", format)
+	return nil, usagef("-o %q: want table, json, markdown, csv, html or prometheus", format)
 }
 
 func checkThresholds(t analyze.Thresholds) error {
@@ -355,24 +429,55 @@ func checkThresholds(t analyze.Thresholds) error {
 	if t.MinHours < 0 {
 		return usagef("--min-hours must not be negative")
 	}
+	if t.RestartLoop < 0 {
+		return usagef("--restart-loop must not be negative")
+	}
 	if t.IdleStretch < 0 {
 		return usagef("--idle-stretch must not be negative")
 	}
 	return nil
 }
 
+// writeTo writes a report to standard output or to a file. A file is written beside its final place and renamed
+// into it, so that a reader, the node exporter's textfile collector for one, sees the old report or the new one and
+// never half of either; a write that fails leaves the old report as it was.
 func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err error) {
 	if path == "" {
 		return write(stdout)
 	}
-	f, err := os.Create(path)
+	// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
+	if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
+		f, err := os.OpenFile(path, os.O_WRONLY, 0)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := f.Close(); err == nil {
+				err = cerr
+			}
+		}()
+		return write(f)
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}
 	defer func() {
-		if cerr := f.Close(); err == nil {
-			err = cerr
+		if err != nil {
+			os.Remove(tmp.Name())
 		}
 	}()
-	return write(f)
+	if err = write(tmp); err != nil {
+		tmp.Close()
+		return err
+	}
+	// CreateTemp makes the file private to its owner; a report is to be read.
+	if err = tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err = tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }

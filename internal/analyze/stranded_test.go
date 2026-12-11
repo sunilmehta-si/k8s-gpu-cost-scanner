@@ -28,7 +28,7 @@ func TestStranded(t *testing.T) {
 		t.Errorf("severity = %s", got[0].Severity)
 	}
 	ev := strings.Join(got[0].Evidence, " | ")
-	if !strings.Contains(ev, "62.5%") || !strings.Contains(ev, "DCGM saw 1 GPUs on the node with no pod") {
+	if !strings.Contains(ev, "62.5%") || !strings.Contains(ev, "the DCGM exporter measured the node's GPUs for 11.0 GPU-hours of that: they averaged 0.0% activity") {
 		t.Errorf("evidence = %s", ev)
 	}
 }

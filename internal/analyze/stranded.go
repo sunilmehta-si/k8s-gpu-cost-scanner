@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 )
@@ -14,30 +15,38 @@ func (a *analysis) stranded() {
 		eq, _ := a.f.GPUEquivalents(p)
 		requested[p.Node] += eq
 	}
-	unmapped := map[string][]*fleet.GPU{}
+	// What the exporter saw on each node's GPUs while no pod held them: the steps measured, and their activity.
+	type seen struct{ steps, activity float64 }
+	loose := map[string]*seen{}
 	for _, g := range a.f.GPUs {
-		if g.Pod == nil && g.MIGInstance == "" {
-			unmapped[g.Node] = append(unmapped[g.Node], g)
+		for _, v := range g.Loose {
+			if loose[g.Node] == nil {
+				loose[g.Node] = &seen{}
+			}
+			loose[g.Node].steps++
+			loose[g.Node].activity += v
 		}
 	}
+	stepHours := a.f.Window.StepHours()
 	window := a.f.Window.Hours()
 	for _, n := range a.f.SortedNodes() {
 		offered := a.f.OfferedGPUHours(n)
-		left := offered - requested[n.Name]
+		// GPUs that ran work without a request were not idle: GPU012 reports them, and they are no waste here.
+		used := a.offBooksHours[n.Name]
+		left := offered - requested[n.Name] - used
 		if offered <= 0 || left < a.t.MinStrandedHours {
 			continue
 		}
 		ev := []string{
 			fmt.Sprintf("offered %s (%s GPUs at most); pods requested %s, %s on average",
 				hrs(offered), offeredText(n), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),
-			fmt.Sprintf("%s of the node's GPU time (%s) no pod requested", pct(left/offered), hrs(left)),
+			fmt.Sprintf("%s of the node's GPU time (%s) no pod requested", pct((left+used)/offered), hrs(left+used)),
 		}
-		if gs := unmapped[n.Name]; len(gs) > 0 {
-			busy := 0.0
-			for _, g := range gs {
-				busy += g.Activity.Avg
-			}
-			ev = append(ev, fmt.Sprintf("DCGM saw %d GPUs on the node with no pod, averaging %s activity", len(gs), pct(busy/float64(len(gs)))))
+		if used > 0 {
+			ev = append(ev, fmt.Sprintf("%s of it ran work all the same (see GPU012) and is not counted here: %s sat idle", hrs(used), hrs(left)))
+		} else if l := loose[n.Name]; l != nil {
+			ev = append(ev, fmt.Sprintf("the DCGM exporter measured the node's GPUs for %s of that: they averaged %s activity",
+				hrs(math.Min(l.steps*stepHours, left)), pct(l.activity/l.steps)))
 		}
 		fd := Finding{
 			Rule: "GPU004", Slug: "stranded-gpus", Title: "GPUs no pod requested",

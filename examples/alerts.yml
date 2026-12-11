@@ -1,0 +1,37 @@
+# Alerting rules over the metrics gpucost writes with -o prometheus or --pushgateway.
+#
+# Load it as a Prometheus rule file, or copy the rules into a PrometheusRule. The thresholds are examples: set the
+# monthly figure to what you are prepared to waste. hack/e2e.sh checks this file, and examples/alerts.test.yml,
+# with promtool.
+groups:
+  - name: gpucost
+    rules:
+      # The waste the last scan found, at that window's rate over a month. Needs prices.
+      - alert: GPUWasteOverBudget
+        expr: max by (currency) (gpucost_waste_cost_per_month) > 10000
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "GPU waste is running at {{ $value | printf \"%.0f\" }} {{ $labels.currency }} a month"
+          description: "gpucost's last scan found GPU time that is paid for and unused. Run gpucost scan for the findings."
+
+      # One finding that has stood for three days of scans: nobody acted on it, or it wants accepting with --accept.
+      - alert: GPUWasteFindingUnresolved
+        expr: gpucost_finding_waste_gpu_seconds{severity="high"} > 0
+        for: 3d
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.rule }} on {{ $labels.target }} has wasted GPUs for three days"
+          description: "{{ $value | humanizeDuration }} of GPU time in the last window. gpucost explain {{ $labels.rule }} says what it means and how to fix it."
+
+      # The scan itself stopped: every figure above is then old news that looks current.
+      - alert: GPUCostReportStale
+        expr: time() - max(gpucost_window_end_timestamp_seconds) > 2 * 86400
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "gpucost has not reported for {{ $value | humanizeDuration }}"
+          description: "The last window gpucost scanned ended more than two days ago. Check its CronJob."

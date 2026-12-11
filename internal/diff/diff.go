@@ -41,6 +41,13 @@ type FindingChange struct {
 	WasteGPUHours Change           `json:"waste_gpu_hours"`
 	WasteCost     Change           `json:"waste_cost"`
 	IdleGPUHours  Change           `json:"idle_gpu_hours"`
+	// BusyGPUHours is, for GPU012, the GPU-hours of work on GPUs no pod requested.
+	BusyGPUHours Change `json:"busy_gpu_hours"`
+}
+
+// moved is how far the finding's GPU-hours went, whichever kind it reports.
+func (c FindingChange) moved() float64 {
+	return math.Abs(c.WasteGPUHours.Delta) + math.Abs(c.IdleGPUHours.Delta) + math.Abs(c.BusyGPUHours.Delta)
 }
 
 // ModelChange is one model's cost in both reports. Status is "new" for a model only the later report has, "gone"
@@ -78,11 +85,14 @@ type Result struct {
 
 	// New are findings only the later report has; Resolved, only the earlier; Changed, both, with GPU-hours that
 	// moved by MinDelta or more or a severity that changed. Unchanged counts the rest.
-	New       []analyze.Finding `json:"new"`
-	Resolved  []analyze.Finding `json:"resolved"`
-	Changed   []FindingChange   `json:"changed"`
-	Unchanged int               `json:"unchanged"`
-	Models    []ModelChange     `json:"models"`
+	New      []analyze.Finding `json:"new"`
+	Resolved []analyze.Finding `json:"resolved"`
+	// Accepted are findings of the earlier report that the later one lists as accepted: still there, no longer
+	// counted, and so not resolved.
+	Accepted  []analyze.AcceptedFinding `json:"accepted,omitempty"`
+	Changed   []FindingChange           `json:"changed"`
+	Unchanged int                       `json:"unchanged"`
+	Models    []ModelChange             `json:"models"`
 }
 
 // Options tune the comparison.
@@ -144,27 +154,34 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		c := FindingChange{
 			Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity,
 			WasteGPUHours: change(b.WasteGPUHours, f.WasteGPUHours), WasteCost: change(b.WasteCost, f.WasteCost),
-			IdleGPUHours: change(b.IdleGPUHours, f.IdleGPUHours),
+			IdleGPUHours: change(b.IdleGPUHours, f.IdleGPUHours), BusyGPUHours: change(b.BusyGPUHours, f.BusyGPUHours),
 		}
 		if b.Severity != f.Severity {
 			c.Was = b.Severity
 		}
-		if c.Was == "" && math.Abs(c.WasteGPUHours.Delta) < o.MinDelta && math.Abs(c.IdleGPUHours.Delta) < o.MinDelta {
+		if c.Was == "" && math.Abs(c.WasteGPUHours.Delta) < o.MinDelta && math.Abs(c.IdleGPUHours.Delta) < o.MinDelta &&
+			math.Abs(c.BusyGPUHours.Delta) < o.MinDelta {
 			r.Unchanged++
 			continue
 		}
 		r.Changed = append(r.Changed, c)
 	}
+	accepted := map[string]analyze.AcceptedFinding{}
+	for _, af := range after.Accepted {
+		accepted[key(af.Finding)] = af
+	}
 	for _, f := range before.Findings {
-		if !seen[key(f)] {
-			r.Resolved = append(r.Resolved, f)
+		if seen[key(f)] {
+			continue
 		}
+		if af, ok := accepted[key(f)]; ok {
+			r.Accepted = append(r.Accepted, af)
+			continue
+		}
+		r.Resolved = append(r.Resolved, f)
 	}
 	// The biggest movement first, whichever way it went.
-	sort.SliceStable(r.Changed, func(i, j int) bool {
-		return math.Abs(r.Changed[i].WasteGPUHours.Delta)+math.Abs(r.Changed[i].IdleGPUHours.Delta) >
-			math.Abs(r.Changed[j].WasteGPUHours.Delta)+math.Abs(r.Changed[j].IdleGPUHours.Delta)
-	})
+	sort.SliceStable(r.Changed, func(i, j int) bool { return r.Changed[i].moved() > r.Changed[j].moved() })
 	r.Models = models(before, after, r.Priced)
 	return r, nil
 }

@@ -11,8 +11,14 @@ Fixes go into the latest release only.
 ## What gpucost touches
 
 - **It reads, and only reads, one Prometheus-compatible server**, through `/api/v1/query`, `/api/v1/query_range` and
-  `/api/v1/label/__name__/values`, all as POST so queries stay out of URLs and proxy logs. It never calls the
+  `/api/v1/label/__name__/values`. Queries go as POST, so they stay out of URLs and proxy logs. The label values
+  call is a GET, the only method Prometheus serves it to: its URL carries the window's start and end and the
+  list of metric names gpucost looks for, and no name from your cluster. It never calls the
   Kubernetes API and needs no Kubernetes credentials; the in-cluster CronJob mounts no service account token.
+- **It writes to one place, and only when told to.** `--pushgateway URL` sends the report's metrics to that
+  Prometheus Pushgateway with one PUT, replacing the job's earlier metrics there. The request carries no
+  credentials: the token and headers given for Prometheus are not sent to it. Without the flag gpucost sends
+  nothing anywhere.
 - **Credentials.** A bearer token comes from `--token-file`, read before each request, or `GPUCOST_PROMETHEUS_TOKEN`.
   Neither is ever printed, logged or written into a snapshot or report. A password in the Prometheus URL is
   replaced by `redacted` wherever the URL is shown or stored.

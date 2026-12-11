@@ -61,16 +61,22 @@ type Thresholds struct {
 	// have been scaled to zero. StretchGrace is the part of each stretch, in hours, not counted as waste.
 	IdleStretch  float64 `json:"idle_stretch_hours"`
 	StretchGrace float64 `json:"stretch_grace_hours"`
+	// RestartLoop: a pod whose containers restarted at least this many times in the window is in a restart loop;
+	// 0 turns the rule off.
+	RestartLoop float64 `json:"restart_loop"`
 	// HighHours and MediumHours set the severity of a finding by its wasted GPU-hours.
 	HighHours   float64 `json:"high_hours"`
 	MediumHours float64 `json:"medium_hours"`
 }
 
+// HoursPerMonth is the month waste is projected over: a twelfth of a year of 365 days.
+const HoursPerMonth = 730.0
+
 // Defaults are the thresholds gpucost uses unless told otherwise.
 func Defaults() Thresholds {
 	return Thresholds{
 		IdleActivity: 0.05, MinHours: 1, MinCoverage: 0.5, LowDuty: 0.25, KVTarget: 0.8, Oversized: 0.3,
-		MinStrandedHours: 1, IdleStretch: 2, StretchGrace: 0.5, HighHours: 24, MediumHours: 4,
+		MinStrandedHours: 1, IdleStretch: 2, StretchGrace: 0.5, RestartLoop: 5, HighHours: 24, MediumHours: 4,
 	}
 }
 
@@ -94,25 +100,45 @@ type Finding struct {
 	Priced    bool    `json:"priced"`
 	// IdleGPUHours, on advice findings, are GPU-hours spent idle that only scaling to zero or sharing the GPU
 	// would recover. They are not part of WasteGPUHours.
-	IdleGPUHours   float64 `json:"idle_gpu_hours,omitempty"`
+	IdleGPUHours float64 `json:"idle_gpu_hours,omitempty"`
+	// BusyGPUHours, on GPU012, are GPU-hours of work on GPUs no pod requested, and BusyCost their price: not
+	// waste, but work no workload is charged for.
+	BusyGPUHours   float64 `json:"busy_gpu_hours,omitempty"`
+	BusyCost       float64 `json:"busy_cost,omitempty"`
 	Recommendation string  `json:"recommendation"`
+
+	// claims are the GPU-hours the finding took from each pod, so that accepting it can give them back.
+	claims map[fleet.PodKey]float64
 }
 
 // Report is the result of a scan.
 type Report struct {
-	Tool       string            `json:"tool"`
-	Source     string            `json:"source"`
-	Window     snapshot.Window   `json:"window"`
-	Generated  time.Time         `json:"generated"`
-	Currency   string            `json:"currency"`
-	Thresholds Thresholds        `json:"thresholds"`
-	Summary    Summary           `json:"summary"`
-	Models     []ModelCost       `json:"models"`
-	Workloads  []WorkloadCost    `json:"workloads"`
-	Namespaces []NamespaceCost   `json:"namespaces"`
+	Tool       string          `json:"tool"`
+	Source     string          `json:"source"`
+	Window     snapshot.Window `json:"window"`
+	Generated  time.Time       `json:"generated"`
+	Currency   string          `json:"currency"`
+	Thresholds Thresholds      `json:"thresholds"`
+	Summary    Summary         `json:"summary"`
+	Models     []ModelCost     `json:"models"`
+	Workloads  []WorkloadCost  `json:"workloads"`
+	Namespaces []NamespaceCost `json:"namespaces"`
+	// WasteByRule is the findings' waste added up by rule.
+	WasteByRule []RuleWaste `json:"waste_by_rule"`
+	// Nodes is the fleet node by node.
+	Nodes []NodeUse `json:"nodes"`
+	// GPUModels is the fleet by GPU product.
+	GPUModels []GPUModelUse `json:"gpu_models"`
+	// Hours is the fleet by hour of the day: when its GPUs are requested, and when they work.
+	Hours      []HourUse         `json:"hours"`
 	Findings   []Finding         `json:"findings"`
 	BlindSpots []BlindSpot       `json:"blind_spots"`
 	Queries    map[string]string `json:"queries,omitempty"`
+	// SkippedRules are the rules turned off for this report, by ID.
+	SkippedRules []string `json:"skipped_rules,omitempty"`
+	// Accepted are the findings an acceptance covers, and AcceptNotes what is stale in the acceptances.
+	Accepted    []AcceptedFinding `json:"accepted,omitempty"`
+	AcceptNotes []string          `json:"accept_notes,omitempty"`
 }
 
 // Summary is the fleet in a few numbers.
@@ -136,11 +162,24 @@ type Summary struct {
 	// exporter reported power for. GPUs no pod requested draw power too; it is not counted here.
 	EnergyKWh    float64 `json:"energy_kwh"`
 	PoweredShare float64 `json:"powered_share"`
+	// EmissionsKg is EnergyKWh at CarbonIntensity (grams of CO2e per kWh), in kilograms of CO2e, and EnergyCost
+	// is EnergyKWh at EnergyPrice per kWh; each is there only when the scan was given the figure it needs.
+	EmissionsKg     float64 `json:"emissions_kg_co2e,omitempty"`
+	CarbonIntensity float64 `json:"carbon_intensity_g_per_kwh,omitempty"`
+	EnergyCost      float64 `json:"energy_cost,omitempty"`
+	EnergyPrice     float64 `json:"energy_price_per_kwh,omitempty"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`
 	// IdleGPUHours add up advice findings' idle GPU-hours, kept apart from waste.
 	IdleGPUHours float64 `json:"idle_gpu_hours"`
+	// WasteGPUHoursPerMonth and WasteCostPerMonth are the waste at the window's rate over a month of 730 hours:
+	// what the findings cost if the window is a typical one and nothing changes.
+	WasteGPUHoursPerMonth float64 `json:"waste_gpu_hours_per_month"`
+	WasteCostPerMonth     float64 `json:"waste_cost_per_month"`
+	// AcceptedGPUHours and AcceptedCost are the waste of accepted findings, which is not in WasteGPUHours.
+	AcceptedGPUHours float64 `json:"accepted_gpu_hours,omitempty"`
+	AcceptedCost     float64 `json:"accepted_cost,omitempty"`
 	// Findings counts findings by severity.
 	Findings map[Severity]int `json:"findings"`
 }
@@ -153,6 +192,18 @@ type Options struct {
 	// Namespaces, when set, limits pod-level findings and costs to these namespaces. Nodes are still judged on
 	// every pod, since a node's GPUs are shared.
 	Namespaces map[string]bool
+	// ExcludeNamespaces leaves these namespaces' pods out of pod-level findings and costs, in the same way.
+	ExcludeNamespaces map[string]bool
+	// SkipRules turns rules off, by ID such as GPU007. A skipped rule claims no waste, so a later, more general
+	// rule may report what it would have.
+	SkipRules map[string]bool
+	// CarbonIntensity is the grid's carbon intensity where the GPUs run, in grams of CO2e per kilowatt-hour, and
+	// EnergyPrice what a kilowatt-hour costs there, in the report's currency. Both are the caller's to know:
+	// Prometheus has neither. Zero leaves the figure they give out of the report.
+	CarbonIntensity float64
+	EnergyPrice     float64
+	// Accept lists the findings to take out of the report's findings, totals and gates: see Acceptance.
+	Accept []Acceptance
 }
 
 type analysis struct {
@@ -166,7 +217,10 @@ type analysis struct {
 	// stretched holds, per pod, the GPU-hours the idle-stretch rule counted, so the low-duty advice does not
 	// report the same idle hours again.
 	stretched map[fleet.PodKey]float64
-	findings  []Finding
+	// offBooksHours holds, per node, the GPU-hours of work on GPUs no pod requested, which the stranded rule
+	// must not count as waste.
+	offBooksHours map[string]float64
+	findings      []Finding
 }
 
 // Run analyses the fleet built from the snapshot.
@@ -180,10 +234,16 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}}
-	for _, rule := range rules {
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}}
+	var skipped []string
+	for i, rule := range rules {
+		if id := Rules[i].Rule; opts.SkipRules[id] {
+			skipped = append(skipped, id)
+			continue
+		}
 		rule(a)
 	}
+	sort.Strings(skipped)
 	sort.SliceStable(a.findings, func(i, j int) bool {
 		fi, fj := a.findings[i], a.findings[j]
 		if fi.Severity != fj.Severity {
@@ -194,27 +254,63 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		}
 		return fi.Target < fj.Target
 	})
+	var accepted []AcceptedFinding
+	var acceptNotes []string
+	if len(opts.Accept) > 0 {
+		a.findings, accepted, acceptNotes = accept(a.findings, opts.Accept, opts.Now)
+		// An accepted finding's hours are waste in no table either: its pods get them back.
+		for _, af := range accepted {
+			for key, hours := range af.claims {
+				a.claimed[key] -= hours
+			}
+		}
+	}
 	r := &Report{
+		Accepted: accepted, AcceptNotes: acceptNotes,
 		Tool: s.Tool, Source: s.Source, Window: s.Window, Generated: opts.Now, Currency: opts.Currency,
-		Thresholds: opts.Thresholds, Findings: a.findings, Queries: s.Queries,
+		Thresholds: opts.Thresholds, Findings: a.findings, Queries: s.Queries, SkippedRules: skipped,
 	}
 	if r.Findings == nil {
 		r.Findings = []Finding{}
 	}
 	r.Summary = a.summary()
+	if h := s.Window.Hours(); h > 0 {
+		r.Summary.WasteGPUHoursPerMonth = r.Summary.WasteGPUHours * HoursPerMonth / h
+		r.Summary.WasteCostPerMonth = r.Summary.WasteCost * HoursPerMonth / h
+	}
+	if opts.CarbonIntensity > 0 && r.Summary.EnergyKWh > 0 {
+		r.Summary.CarbonIntensity = opts.CarbonIntensity
+		r.Summary.EmissionsKg = r.Summary.EnergyKWh * opts.CarbonIntensity / 1000
+	}
+	if opts.EnergyPrice > 0 && r.Summary.EnergyKWh > 0 {
+		r.Summary.EnergyPrice = opts.EnergyPrice
+		r.Summary.EnergyCost = r.Summary.EnergyKWh * opts.EnergyPrice
+	}
+	for _, af := range accepted {
+		r.Summary.AcceptedGPUHours += af.WasteGPUHours
+		r.Summary.AcceptedCost += af.WasteCost
+	}
+	r.WasteByRule = wasteByRule(r.Findings)
 	r.Models, r.Workloads = a.costs()
 	r.Namespaces = a.namespaces()
+	r.Nodes = a.nodes()
+	r.GPUModels = gpuModels(r.Nodes)
+	r.Hours = a.hours()
 	r.BlindSpots = a.blindSpots()
 	return r
 }
 
-// rules run in this order, most specific cause first; see the package comment.
+// rules run in this order, most specific cause first; see the package comment. Rules documents them in the same
+// order, which is how a rule is found by its ID.
 var rules = []func(*analysis){
+	(*analysis).restartLoop,
 	(*analysis).asleep,
 	(*analysis).noTraffic,
 	(*analysis).idleStretch,
 	(*analysis).idle,
+	(*analysis).partlyIdle,
 	(*analysis).overprovisioned,
+	(*analysis).offBooks,
 	(*analysis).stranded,
 	(*analysis).unschedulable,
 	(*analysis).lowDuty,
@@ -225,11 +321,19 @@ var rules = []func(*analysis){
 func (a *analysis) pods() []*fleet.Pod {
 	var out []*fleet.Pod
 	for _, p := range a.f.SortedPods() {
-		if a.opts.Namespaces == nil || a.opts.Namespaces[p.Key.Namespace] {
+		if a.inScope(p.Key.Namespace) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// inScope reports whether the scan covers a namespace's pods.
+func (a *analysis) inScope(namespace string) bool {
+	if a.opts.ExcludeNamespaces[namespace] {
+		return false
+	}
+	return a.opts.Namespaces == nil || a.opts.Namespaces[namespace]
 }
 
 // unclaimed is the pod's GPU-hours no earlier rule counted as waste.
@@ -271,6 +375,7 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 		hours = left
 	}
 	a.claimed[p.Key] += hours
+	fd.claims = map[fleet.PodKey]float64{p.Key: hours}
 	fd.Target = p.Workload.String()
 	fd.Namespace = p.Key.Namespace
 	fd.Pods = []string{p.Key.Name}
@@ -288,6 +393,7 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Finding, hours float64) {
 	fd.Target, fd.Namespace = w, ns
 	fd.Priced = true
+	fd.claims = map[fleet.PodKey]float64{}
 	left := hours
 	for _, p := range pods {
 		fd.Pods = append(fd.Pods, p.Key.Name)
@@ -300,6 +406,7 @@ func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Find
 		}
 		left -= take
 		a.claimed[p.Key] += take
+		fd.claims[p.Key] = take
 		fd.WasteGPUHours += take
 		c, ok := a.cost(p.Node, take)
 		fd.WasteCost += c

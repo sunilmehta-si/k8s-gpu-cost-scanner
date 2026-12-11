@@ -35,7 +35,7 @@ func (a *analysis) unschedulable() {
 	free := map[int64]map[string]float64{}
 	groups := map[string]*waiting{}
 	for _, u := range a.f.Unscheduled {
-		if a.opts.Namespaces != nil && !a.opts.Namespaces[u.Key.Namespace] {
+		if !a.inScope(u.Key.Namespace) {
 			continue
 		}
 		key := u.Workload.String()

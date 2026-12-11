@@ -49,6 +49,10 @@ type Pod struct {
 	RunningHours float64   `json:"running_hours"`
 	FirstSeen    time.Time `json:"first_seen"`
 	LastSeen     time.Time `json:"last_seen"`
+	// Restarts is how many times the pod's containers restarted in the window. LastTerminated is why a container
+	// last terminated (OOMKilled, Error), when kube-state-metrics said; several reasons are joined by commas.
+	Restarts       float64 `json:"restarts,omitempty"`
+	LastTerminated string  `json:"last_terminated,omitempty"`
 	// Usage is how busy the pod's GPUs were, from the DCGM exporter.
 	Usage Usage `json:"usage"`
 	// Engine is what the pod's model server reported; nil for pods that run none of Engines.
@@ -89,6 +93,8 @@ type Node struct {
 	SlotShare float64 `json:"slot_share"`
 	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
 	whole map[int64]float64
+	// slots is everything the node offered at each step, whole GPUs and MIG slices alike.
+	slots map[int64]float64
 }
 
 // Unscheduled is a pod that asked for whole GPUs and that the scheduler could place on no node for some of the
@@ -184,7 +190,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		n := f.Nodes[name]
 		if n == nil {
-			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}}
+			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}, slots: map[int64]float64{}}
 			f.Nodes[name] = n
 		}
 		res := series.Labels["resource"]
@@ -195,6 +201,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 			if res == wholeGPU {
 				n.whole[pt.T] = pt.V
 			}
+			n.slots[pt.T] += pt.V
 			n.OfferedHours[res] += pt.V * stepHours
 			if pt.V > n.Offered[res] {
 				n.Offered[res] = pt.V
@@ -234,6 +241,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	sort.Slice(f.Unscheduled, func(i, j int) bool { return f.Unscheduled[i].Key.String() < f.Unscheduled[j].Key.String() })
 
 	f.resolveWorkloads(s)
+	f.attachRestarts(s)
 	f.attachDCGM(s)
 	f.attachEngines(s)
 	f.describeNodes(s)

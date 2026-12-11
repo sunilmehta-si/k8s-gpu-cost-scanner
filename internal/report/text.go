@@ -3,6 +3,8 @@ package report
 import (
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -33,8 +35,8 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	b.printf("gpucost · %s window ending %s · %s\n\n", windowText(r), r.Window.End.Format("2006-01-02 15:04 MST"), r.Source)
 
 	b.printf("GPU fleet\n")
-	b.printf("  %d nodes · %d GPU pods · %s GPU-hours offered · %s requested (%s)\n",
-		s.Nodes, s.Pods, hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
+	b.printf("  %s · %s · %s GPU-hours offered · %s requested (%s)\n",
+		plural(s.Nodes, "node"), plural(s.Pods, "GPU pod"), hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
 	if s.MeasuredGPUHours > 0 {
 		b.printf("  GPU activity %s, over the %s of requested GPU-hours DCGM measured\n", pct(s.Activity), share(s.MeasuredGPUHours, s.RequestedGPUHours))
 	}
@@ -46,14 +48,33 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	}
 	if s.EnergyKWh > 0 {
 		b.printf("  Energy %s kWh drawn by requested GPUs (power reported for %s of their GPU-hours)\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+		for _, line := range energyLines(r) {
+			b.printf("         %s\n", line)
+		}
 	}
 	waste := hours(s.WasteGPUHours) + " GPU-hours"
 	if s.PricedShare > 0 {
 		waste = money(s.WasteCost, r.Currency) + " · " + waste
 	}
 	b.printf("  Recoverable waste %s · %s\n", waste, findingCounts(s.Findings))
+	if line := monthly(r); line != "" {
+		b.printf("         %s\n", line)
+	}
 	if s.IdleGPUHours > 0 {
 		b.printf("  Idle time in serving pods %s GPU-hours (advice: only scaling to zero or sharing recovers it)\n", hours(s.IdleGPUHours))
+	}
+	if len(r.Accepted) > 0 {
+		b.printf("  Accepted, and in no total above: %s\n", acceptedTotal(r))
+	}
+
+	if rules := rulesWorthATable(r); len(rules) > 0 {
+		b.printf("\nWaste by rule\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  RULE\tWHAT\tFINDINGS\tGPU-HOURS\tCOST\n")
+		for _, rw := range rules {
+			fmt.Fprintf(tw, "  %s\t%s\t%d\t%s\t%s\n", rw.Rule, rw.Title, rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
+		}
+		tw.Flush()
 	}
 
 	b.printf("\nFindings\n")
@@ -71,6 +92,10 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			b.printf(" · %s GPU-hours\n", hours(f.WasteGPUHours))
 		case f.IdleGPUHours > 0:
 			b.printf(" · %s idle GPU-hours\n", hours(f.IdleGPUHours))
+		case f.BusyGPUHours > 0 && f.Priced:
+			b.printf(" · %s GPU-hours in use · %s charged to nobody\n", hours(f.BusyGPUHours), money(f.BusyCost, r.Currency))
+		case f.BusyGPUHours > 0:
+			b.printf(" · %s GPU-hours in use\n", hours(f.BusyGPUHours))
 		default:
 			b.printf("\n")
 		}
@@ -95,7 +120,11 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		b.printf("  None. Nothing held GPUs it did not use, by the thresholds in force.\n")
 	}
 	if hidden := len(r.Findings) - shown; hidden > 0 {
-		b.printf("  (%d more findings of severity info; --verbose shows them)\n", hidden)
+		noun, them := "findings", "them"
+		if hidden == 1 {
+			noun, them = "finding", "it"
+		}
+		b.printf("  (%d more %s of severity info; --verbose shows %s)\n", hidden, noun, them)
 	}
 
 	if len(r.Models) > 0 {
@@ -126,6 +155,33 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		tw.Flush()
 	}
 
+	if len(r.GPUModels) > 1 {
+		b.printf("\nGPU models\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  GPU\tNODES\tGPUS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for _, m := range r.GPUModels {
+			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s (%s)\t%s\t%s\t%s\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
+				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
+				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		tw.Flush()
+	}
+	if len(r.Nodes) > 1 {
+		b.printf("\nNodes\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  NODE\tGPU\tGPUS\tPODS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for i, n := range r.Nodes {
+			if i == o.MaxWorkloads {
+				fmt.Fprintf(tw, "  … %d more\t\t\t\t\t\t\t\t\n", len(r.Nodes)-i)
+				break
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%d\t%s\t%s (%s)\t%s\t%s\t%s\n", truncate(n.Node, 40), gpuCell(n.GPU), trimFloat(n.GPUs), n.Pods,
+				hours(n.OfferedGPUHours), hours(n.RequestedGPUHours), share(n.RequestedGPUHours, n.OfferedGPUHours),
+				activityCell(n.Activity, n.Measured), costCell(n.Cost, n.Priced, r.Currency), hours(n.WasteGPUHours))
+		}
+		tw.Flush()
+	}
+
 	if len(r.Workloads) > 0 {
 		b.printf("\nWorkloads by GPU-hours\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
@@ -141,6 +197,13 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		tw.Flush()
 	}
 
+	if lines := hourLines(r); len(lines) > 0 {
+		b.printf("\nGPUs by hour of day (UTC)\n")
+		for _, line := range lines {
+			b.printf("  %s\n", line)
+		}
+	}
+
 	if len(r.BlindSpots) > 0 {
 		b.printf("\nBlind spots: what gpucost could not see\n")
 		for _, bs := range r.BlindSpots {
@@ -153,6 +216,29 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 				b.printf("       %s\n", line)
 			}
 		}
+	}
+
+	if len(r.Accepted) > 0 || len(r.AcceptNotes) > 0 {
+		b.printf("\nAccepted findings\n")
+		for _, af := range r.Accepted {
+			b.printf("  %s %s · %s%s\n", af.Rule, af.Title, af.Target, acceptedSize(af, r.Currency))
+			for _, line := range wrap(acceptedWhy(af), o.Width-9) {
+				b.printf("         %s\n", line)
+			}
+		}
+		for _, n := range r.AcceptNotes {
+			for i, line := range wrap(n, o.Width-4) {
+				lead := "  ! "
+				if i > 0 {
+					lead = "    "
+				}
+				b.printf("%s%s\n", lead, line)
+			}
+		}
+	}
+
+	if len(r.SkippedRules) > 0 {
+		b.printf("\nRules turned off: %s\n", strings.Join(r.SkippedRules, ", "))
 	}
 
 	if o.Verbose && len(r.Queries) > 0 {
@@ -271,3 +357,98 @@ func (e *errWriter) Write(p []byte) (int, error) {
 }
 
 func (e *errWriter) printf(format string, args ...any) { fmt.Fprintf(e, format, args...) }
+
+// acceptedTotal is what the accepted findings add up to: "2 findings · $112.00 · 28.0 GPU-hours".
+func acceptedTotal(r *analyze.Report) string {
+	out := plural(len(r.Accepted), "finding")
+	if r.Summary.AcceptedGPUHours <= 0 {
+		return out
+	}
+	if r.Summary.PricedShare > 0 {
+		out += " · " + money(r.Summary.AcceptedCost, r.Currency)
+	}
+	return out + " · " + hours(r.Summary.AcceptedGPUHours) + " GPU-hours"
+}
+
+// acceptedSize is an accepted finding's waste, as a suffix to its line.
+func acceptedSize(af analyze.AcceptedFinding, currency string) string {
+	switch {
+	case af.WasteGPUHours > 0 && af.Priced:
+		return fmt.Sprintf(" · %s GPU-hours · %s", hours(af.WasteGPUHours), money(af.WasteCost, currency))
+	case af.WasteGPUHours > 0:
+		return fmt.Sprintf(" · %s GPU-hours", hours(af.WasteGPUHours))
+	}
+	return ""
+}
+
+// acceptedWhy says for how long and why a finding is accepted.
+func acceptedWhy(af analyze.AcceptedFinding) string {
+	out := "accepted with no end date"
+	if af.Until != "" {
+		out = "accepted until " + af.Until
+	}
+	if af.Reason != "" {
+		out += ": " + af.Reason
+	}
+	return out
+}
+
+// energyLines turn the energy into emissions and into money, for a scan that was given the grid's carbon intensity
+// or the price of a kilowatt-hour.
+func energyLines(r *analyze.Report) []string {
+	s := r.Summary
+	var out []string
+	if s.EmissionsKg > 0 {
+		out = append(out, fmt.Sprintf("%s kg CO2e at %s g CO2e/kWh", grouped(s.EmissionsKg, 1), grouped(s.CarbonIntensity, 0)))
+	}
+	if s.EnergyCost > 0 {
+		out = append(out, fmt.Sprintf("%s of electricity at %s/kWh", money(s.EnergyCost, r.Currency), money(s.EnergyPrice, r.Currency)))
+	}
+	return out
+}
+
+// gpuCell is a node's GPU product, or a dash when no source named it.
+func gpuCell(product string) string {
+	if product == "" || product == "unknown" {
+		return "-"
+	}
+	return product
+}
+
+// trimFloat is a count that is usually whole: "8", and "2.5" for a node of shared GPUs.
+func trimFloat(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }
+
+// monthly is the waste at the window's rate over a month. Nothing for a window of a month or more, which needs no
+// projecting, and for a fleet that wastes nothing.
+func monthly(r *analyze.Report) string {
+	s := r.Summary
+	if s.WasteGPUHoursPerMonth <= 0 || r.Window.Hours() >= analyze.HoursPerMonth {
+		return ""
+	}
+	if s.PricedShare > 0 && s.WasteCostPerMonth > 0 {
+		return fmt.Sprintf("at this rate %s a month (%s GPU-hours over 730 hours)", money(s.WasteCostPerMonth, r.Currency), grouped(s.WasteGPUHoursPerMonth, 0))
+	}
+	return fmt.Sprintf("at this rate %s GPU-hours a month (730 hours)", grouped(s.WasteGPUHoursPerMonth, 0))
+}
+
+// rulesWorthATable is the waste by rule when it says more than the findings do: when some rule has several
+// findings. With one finding to a rule the table would be the list of findings over again.
+func rulesWorthATable(r *analyze.Report) []analyze.RuleWaste {
+	for _, rw := range r.WasteByRule {
+		if rw.Findings > 1 {
+			return r.WasteByRule
+		}
+	}
+	return nil
+}
+
+// ruleCost is a rule's waste in money: at least so much, when some of its findings have no price.
+func ruleCost(rw analyze.RuleWaste, currency string) string {
+	switch {
+	case rw.Priced:
+		return money(rw.WasteCost, currency)
+	case rw.WasteCost > 0:
+		return "at least " + money(rw.WasteCost, currency)
+	}
+	return "unpriced"
+}
