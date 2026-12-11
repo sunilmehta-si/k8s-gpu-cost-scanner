@@ -133,7 +133,8 @@ analysis runs on a fixed input. The [methodology](docs/methodology.md) explains 
 ## Trust
 
 - **Read-only.** Only the Prometheus query and label APIs are called. The in-cluster CronJob mounts no service
-  account token and has no RBAC.
+  account token and has no RBAC. The one thing gpucost can send is its own metrics, to a Pushgateway you name
+  with `--pushgateway`.
 - **No dependencies.** The binary is the Go standard library and this repository; there is nothing else to audit.
 - **Tested against a real Prometheus.** A synthetic fleet is backfilled into Prometheus 3.15.1 and scanned in CI, and
   each finding is checked against the answer the fleet was built to have. Unit tests cover every rule, golden files

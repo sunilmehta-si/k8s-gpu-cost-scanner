@@ -2,11 +2,13 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,6 +19,7 @@ import (
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/price"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/push"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/report"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
@@ -208,6 +211,8 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	saveTo := fs.String("save-snapshot", "", "also save the collected snapshot to `FILE` (.gz to compress)")
 	output := fs.String("o", "table", "output format: table, json, markdown, csv, html or prometheus")
 	outFile := fs.String("out", "", "write the report to `FILE` instead of standard output")
+	pushURL := fs.String("pushgateway", "", "also send the report's metrics to the Prometheus Pushgateway at `URL`")
+	pushJob := fs.String("pushgateway-job", "gpucost", "the `job` the metrics are pushed under; its earlier metrics are replaced")
 	verbose := fs.Bool("verbose", false, "show advice findings, collection progress and the PromQL used")
 	pricesFile := fs.String("prices", "", "GPU prices CSV `FILE` (columns gpu, price_per_gpu_hour)")
 	var priceFlags, namespaces, excluded, skipRules stringList
@@ -283,6 +288,11 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 
 	f := fleet.Build(snap)
+	if *pushURL != "" {
+		if _, err := push.URL(*pushURL, *pushJob); err != nil {
+			return usagef("--pushgateway: %v", err)
+		}
+	}
 	if *carbon < 0 || *energyPrice < 0 {
 		return usagef("--carbon-intensity and --energy-price must not be negative")
 	}
@@ -330,6 +340,23 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if *stepSummary != "" {
 		if err := appendSummary(*stepSummary, rep); err != nil {
 			return fmt.Errorf("step summary: %w", err)
+		}
+	}
+	if *pushURL != "" {
+		var metrics bytes.Buffer
+		if err := report.Prometheus(&metrics, rep); err != nil {
+			return err
+		}
+		timeout := conn.timeout
+		if timeout <= 0 {
+			timeout = 30 * time.Second
+		}
+		// A client of its own: the token and headers given for Prometheus are not the Pushgateway's to see.
+		if err := push.Metrics(ctx, &http.Client{Timeout: timeout}, *pushURL, *pushJob, metrics.Bytes()); err != nil {
+			return fmt.Errorf("pushgateway: %w", err)
+		}
+		if *verbose {
+			fmt.Fprintf(stderr, "pushed the metrics to %s as job %q\n", *pushURL, *pushJob)
 		}
 	}
 	if g.set() {
