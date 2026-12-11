@@ -54,6 +54,7 @@ it into a real Prometheus and scans it on every push; the full output in every f
 
 | Rule | Finding | Counted as waste |
 |---|---|---|
+| GPU011 | **Pod kept restarting while holding GPUs**: five restarts or more; a pod in CrashLoopBackOff keeps its GPUs | all its GPU-hours, when it did no work between restarts |
 | GPU008 | **Model idle for hours at a stretch**: had traffic, then no request on any replica for 2 hours or more | the stretches, less 30 minutes each |
 | GPU001 | **GPUs held but never used**: activity under 5% at the 95th percentile for the pod's whole time | all its GPU-hours |
 | GPU010 | **Pod used only some of its GPUs**: asked for four, drove two, the rest under 5% | the idle GPUs, for the hours the pod ran |
@@ -117,7 +118,7 @@ flowchart LR
   C --> S[snapshot]
   S -->|optional: record, redact, share| S
   S --> F[fleet: pods, GPUs, engines, nodes]
-  F --> A[analyse: 10 rules, waste counted once]
+  F --> A[analyse: 11 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
   A --> R[report: table, Markdown, JSON, CSV]
 ```

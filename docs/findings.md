@@ -6,6 +6,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 
 | Rule | Finding | Counted as waste |
 |---|---|---|
+| [GPU011](#gpu011-restart-loop) | Pod kept restarting while holding GPUs | yes |
 | [GPU003](#gpu003-engine-asleep) | Engine asleep while holding GPUs | yes |
 | [GPU002](#gpu002-no-traffic) | Model served no traffic | yes |
 | [GPU008](#gpu008-idle-stretch) | Model idle for hours at a stretch | yes |
@@ -16,6 +17,14 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
+
+## GPU011 restart-loop
+
+A pod's containers restarted --restart-loop (5) times or more in the window while the pod held GPUs for at least --min-hours.
+
+**How it is found.** Reads increase() of kube-state-metrics' kube_pod_container_status_restarts_total over the window, for pods that requested GPUs, and the last termination reason when kube-state-metrics exports it. A pod in CrashLoopBackOff stays Running, so its GPUs stay requested. Waste is all the pod's GPU-hours when it did no work between restarts: a model server that answered nothing, or any other pod whose GPU activity stayed under --idle-activity. A pod that worked between restarts, or whose activity was not measured, gets the finding with no waste.
+
+**Fix.** Read the crashed container's logs (kubectl logs --previous) and fix the crash; for OOMKilled raise the container's memory limit or load less into host memory. Until it is fixed, scale the workload to zero.
 
 ## GPU003 engine-asleep
 

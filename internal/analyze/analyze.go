@@ -61,6 +61,9 @@ type Thresholds struct {
 	// have been scaled to zero. StretchGrace is the part of each stretch, in hours, not counted as waste.
 	IdleStretch  float64 `json:"idle_stretch_hours"`
 	StretchGrace float64 `json:"stretch_grace_hours"`
+	// RestartLoop: a pod whose containers restarted at least this many times in the window is in a restart loop;
+	// 0 turns the rule off.
+	RestartLoop float64 `json:"restart_loop"`
 	// HighHours and MediumHours set the severity of a finding by its wasted GPU-hours.
 	HighHours   float64 `json:"high_hours"`
 	MediumHours float64 `json:"medium_hours"`
@@ -70,7 +73,7 @@ type Thresholds struct {
 func Defaults() Thresholds {
 	return Thresholds{
 		IdleActivity: 0.05, MinHours: 1, MinCoverage: 0.5, LowDuty: 0.25, KVTarget: 0.8, Oversized: 0.3,
-		MinStrandedHours: 1, IdleStretch: 2, StretchGrace: 0.5, HighHours: 24, MediumHours: 4,
+		MinStrandedHours: 1, IdleStretch: 2, StretchGrace: 0.5, RestartLoop: 5, HighHours: 24, MediumHours: 4,
 	}
 }
 
@@ -210,6 +213,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 
 // rules run in this order, most specific cause first; see the package comment.
 var rules = []func(*analysis){
+	(*analysis).restartLoop,
 	(*analysis).asleep,
 	(*analysis).noTraffic,
 	(*analysis).idleStretch,

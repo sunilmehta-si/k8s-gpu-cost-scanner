@@ -20,6 +20,10 @@ type RuleDoc struct {
 
 // Rules documents every rule, in the order they run.
 var Rules = []RuleDoc{
+	{"GPU011", "restart-loop", "Pod kept restarting while holding GPUs", true,
+		"A pod's containers restarted --restart-loop (5) times or more in the window while the pod held GPUs for at least --min-hours.",
+		"Reads increase() of kube-state-metrics' kube_pod_container_status_restarts_total over the window, for pods that requested GPUs, and the last termination reason when kube-state-metrics exports it. A pod in CrashLoopBackOff stays Running, so its GPUs stay requested. Waste is all the pod's GPU-hours when it did no work between restarts: a model server that answered nothing, or any other pod whose GPU activity stayed under --idle-activity. A pod that worked between restarts, or whose activity was not measured, gets the finding with no waste.",
+		"Read the crashed container's logs (kubectl logs --previous) and fix the crash; for OOMKilled raise the container's memory limit or load less into host memory. Until it is fixed, scale the workload to zero."},
 	{"GPU003", "engine-asleep", "Engine asleep while holding GPUs", true,
 		"A vLLM engine spent a tenth of its time or more in sleep mode while its pod kept its GPUs.",
 		"Reads vllm:engine_sleep_state{sleep_state=\"awake\"} at each step the pod held GPUs. Waste is the pod's GPU-hours times the share of time asleep. Skipped when the GPU stayed busy anyway (average activity at least twice the idle threshold), since another engine in the pod may be using it.",

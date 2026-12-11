@@ -19,6 +19,7 @@
     "min_stranded_hours": 1,
     "idle_stretch_hours": 2,
     "stretch_grace_hours": 0.5,
+    "restart_loop": 5,
     "high_hours": 24,
     "medium_hours": 4
   },

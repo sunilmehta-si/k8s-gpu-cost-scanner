@@ -20,11 +20,11 @@ func TestRuleDocsFollowRuleOrder(t *testing.T) {
 		full := runtime.FuncForPC(reflect.ValueOf(r).Pointer()).Name()
 		names = append(names, full[strings.LastIndex(full, ".")+1:])
 	}
-	want := []string{"asleep", "noTraffic", "idleStretch", "idle", "partlyIdle", "overprovisioned", "stranded", "unschedulable", "lowDuty", "oversized"}
+	want := []string{"restartLoop", "asleep", "noTraffic", "idleStretch", "idle", "partlyIdle", "overprovisioned", "stranded", "unschedulable", "lowDuty", "oversized"}
 	if !reflect.DeepEqual(names, want) {
 		t.Errorf("rules run in order %v", names)
 	}
-	ids := []string{"GPU003", "GPU002", "GPU008", "GPU001", "GPU010", "GPU005", "GPU004", "GPU009", "GPU006", "GPU007"}
+	ids := []string{"GPU011", "GPU003", "GPU002", "GPU008", "GPU001", "GPU010", "GPU005", "GPU004", "GPU009", "GPU006", "GPU007"}
 	for i, r := range Rules {
 		if r.Rule != ids[i] {
 			t.Errorf("Rules[%d] = %s, want %s", i, r.Rule, ids[i])

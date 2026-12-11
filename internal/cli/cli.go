@@ -222,6 +222,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	fs.Float64Var(&th.IdleActivity, "idle-activity", th.IdleActivity, "a GPU is idle when its 95th-percentile activity is below this share")
 	fs.Float64Var(&th.MinHours, "min-hours", th.MinHours, "judge only pods that held GPUs at least this many hours")
 	fs.Float64Var(&th.KVTarget, "kv-target", th.KVTarget, "KV cache share one replica may fill at peak, for sizing replicas")
+	fs.Float64Var(&th.RestartLoop, "restart-loop", th.RestartLoop, "a pod whose containers restarted this many `times` in the window is in a restart loop; 0 turns the rule off")
 	fs.Float64Var(&th.IdleStretch, "idle-stretch", th.IdleStretch, "a model with no request for this many `hours` in a row could have scaled to zero; 0 turns the rule off")
 	fs.Float64Var(&th.LowDuty, "low-duty", th.LowDuty, "a serving pod is mostly idle when busy for less than this share of its time")
 	if err := fs.Parse(args); err != nil {
@@ -354,6 +355,9 @@ func checkThresholds(t analyze.Thresholds) error {
 	}
 	if t.MinHours < 0 {
 		return usagef("--min-hours must not be negative")
+	}
+	if t.RestartLoop < 0 {
+		return usagef("--restart-loop must not be negative")
 	}
 	if t.IdleStretch < 0 {
 		return usagef("--idle-stretch must not be negative")
