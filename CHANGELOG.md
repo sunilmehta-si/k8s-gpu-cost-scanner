@@ -11,10 +11,14 @@
   restarts all its GPU-hours count as waste, under this rule and not as an idle pod or a model without traffic.
   The evidence gives the restart count, the interval and the last termination reason, and the advice differs for
   OOMKilled. Reads `kube_pod_container_status_restarts_total` and `kube_pod_container_status_last_terminated_reason`.
+- `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed
 - The demo fleet has a distillation job that asks for two GPUs and trains on one, so its report shows GPU010. Its
   totals moved with it: 11 GPU pods, $727.41 of recoverable waste over 226.3 GPU-hours, 10 findings.
+
+### Fixed
+- Counts read in the singular: "1 node", "1 GPU pod", "1 more finding".
 
 ## [0.2.0] - 2026-12-10
 

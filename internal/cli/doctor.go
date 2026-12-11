@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"io"
 	"strings"
 
@@ -98,6 +99,24 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	if len(s.Range["node_gpu_allocatable"]) == 0 {
 		add("warn", "kube-state-metrics: no allocatable GPUs per node, so GPUs no pod requested cannot be found",
 			"Scrape kube_node_status_allocatable; it is on by default.")
+	}
+	if len(f.Pods) > 0 {
+		if _, ok := s.Queries["pod_restarts"]; ok {
+			looping := 0
+			for _, p := range f.Pods {
+				if p.Restarts >= analyze.Defaults().RestartLoop {
+					looping++
+				}
+			}
+			if looping > 0 {
+				add("ok", fmt.Sprintf("kube-state-metrics: container restarts counted; %s restarted %.0f times or more in the window", pods(looping), analyze.Defaults().RestartLoop), "")
+			} else {
+				add("ok", "kube-state-metrics: container restarts counted; no GPU pod is in a restart loop", "")
+			}
+		} else {
+			add("skip", "kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",
+				"Scrape kube_pod_container_status_restarts_total; it is on by default in kube-state-metrics.")
+		}
 	}
 
 	// DCGM exporter.
