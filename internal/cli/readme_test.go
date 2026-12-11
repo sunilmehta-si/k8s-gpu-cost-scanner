@@ -185,3 +185,27 @@ func TestRunningDocHoursExampleIsRealOutput(t *testing.T) {
 		}
 	}
 }
+
+// TestRunningDocAcceptExampleParses checks the acceptances shown in docs/running.md are lines the parser reads,
+// and that the flags of the command beside them exist.
+func TestRunningDocAcceptExampleParses(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	start := strings.Index(doc, "```text\n# RULE  TARGET")
+	if start < 0 {
+		t.Fatal("no acceptances example in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	list, err := analyze.ParseAcceptances(strings.NewReader(doc[start+8 : start+8+end]))
+	if err != nil || len(list) != 2 || list[0].Until.IsZero() || list[1].Target != "research/Pod/notebook-*" {
+		t.Errorf("parsed %+v: %v", list, err)
+	}
+	if !strings.Contains(doc, "gpucost scan --prometheus http://localhost:9090 --prices prices.csv --accept accepted.txt --fail-on high") {
+		t.Error("the command beside the example changed: check its flags still exist")
+	}
+	_, help, errOut := run("scan", "--help")
+	for _, flag := range []string{"-accept", "-prices", "-fail-on"} {
+		if !strings.Contains(help+errOut, "  "+flag+" ") {
+			t.Errorf("scan has no %s flag", flag)
+		}
+	}
+}

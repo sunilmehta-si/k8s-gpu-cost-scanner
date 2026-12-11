@@ -135,6 +135,31 @@ not scale with its load. Over a window of several days each hour is the average 
 pattern and hides a weekly one. Active GPUs are requested GPUs weighted by the activity the DCGM exporter measured;
 an hour it measured nothing in is drawn as a dot.
 
+## Accepting a finding
+
+Some waste is a decision: headroom kept for a launch, a model held as a rollback target. List such findings in a
+file and pass it with `--accept`, so they stop tripping the gates and hiding the findings nobody has decided on:
+
+```text
+# RULE  TARGET  [until=YYYY-MM-DD]  [reason]
+GPU004 node/gpu-h100-b until=2027-01-31 reserved for the January launch
+GPU001 research/Pod/notebook-* until=2027-03-31 culled weekly by the notebook controller
+```
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv --accept accepted.txt --fail-on high
+```
+
+The target is the one the report prints; `*` stands for any run of characters but a slash, so `research/*/*`
+covers a namespace and `research/*` covers nothing. An accepted finding leaves the findings, the recoverable
+waste and the gates, and is listed under "Accepted findings" with its reason. The namespace and workload tables
+still count its GPU-hours: they were wasted all the same.
+
+Give every line a last day. The day after it the finding is back in the report, with a note that the acceptance
+ran out; a line that covers no finding any more is pointed out so the file does not outlive what it was written
+for. `gpucost diff` lists a finding accepted between two reports apart from the resolved ones.
+[`examples/accepted.txt`](../examples/accepted.txt) is a file to start from.
+
 ## Narrowing a scan
 
 `--namespace ml` reports only that namespace's pods, and `--exclude-namespace kube-system` leaves a namespace's
