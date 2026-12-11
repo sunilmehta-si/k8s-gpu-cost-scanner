@@ -17,6 +17,8 @@
 - GPUs by hour of day: the report draws, for each hour (UTC), the GPUs offered, requested and active, and names
   the hours with the fewest and the most GPUs at work. The JSON report carries the same as `hours`. Over a window
   of several days each hour is the average of the days.
+- `--exclude-namespace` leaves a namespace's pods out of a scan, and `--skip-rule` turns a rule off by ID or name.
+  The report lists the rules that were off.
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed

@@ -87,6 +87,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		}
 		b.printf("\n")
 	}
+	if len(r.SkippedRules) > 0 {
+		b.printf("Rules turned off: %s\n\n", strings.Join(r.SkippedRules, ", "))
+	}
 	b.printf("<sub>%s · thresholds: idle under %s activity at the 95th percentile, replicas sized to %s KV cache use</sub>\n",
 		cell(r.Tool), pct(r.Thresholds.IdleActivity), pct(r.Thresholds.KVTarget))
 	return b.err

@@ -209,9 +209,11 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	outFile := fs.String("out", "", "write the report to `FILE` instead of standard output")
 	verbose := fs.Bool("verbose", false, "show advice findings, collection progress and the PromQL used")
 	pricesFile := fs.String("prices", "", "GPU prices CSV `FILE` (columns gpu, price_per_gpu_hour)")
-	var priceFlags, namespaces stringList
+	var priceFlags, namespaces, excluded, skipRules stringList
 	fs.Var(&priceFlags, "price", "a GPU price `key=price`, repeatable, for example h100-80gb=4.10 or *=2.5")
 	fs.Var(&namespaces, "namespace", "only report pods in this namespace, repeatable")
+	fs.Var(&excluded, "exclude-namespace", "leave this namespace's pods out of the report, repeatable")
+	fs.Var(&skipRules, "skip-rule", "turn a `rule` off, by ID or name such as GPU007 or oversized-gpu, repeatable")
 	currency := fs.String("currency", "USD", "currency the prices are in, for display")
 	var g gate
 	fs.Float64Var(&g.overCost, "fail-over-cost", 0, "exit 3 when recoverable waste costs more than this")
@@ -282,6 +284,25 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		opts.Namespaces = map[string]bool{}
 		for _, ns := range namespaces {
 			opts.Namespaces[ns] = true
+		}
+	}
+	if len(excluded) > 0 {
+		opts.ExcludeNamespaces = map[string]bool{}
+		for _, ns := range excluded {
+			if opts.Namespaces[ns] {
+				return usagef("--namespace and --exclude-namespace both name %s", ns)
+			}
+			opts.ExcludeNamespaces[ns] = true
+		}
+	}
+	if len(skipRules) > 0 {
+		opts.SkipRules = map[string]bool{}
+		for _, name := range skipRules {
+			rule, ok := analyze.FindRule(name)
+			if !ok {
+				return usagef("--skip-rule: no rule %q; gpucost explain lists them", name)
+			}
+			opts.SkipRules[rule.Rule] = true
 		}
 	}
 	rep := analyze.Run(f, snap, price.Resolve(table, f, snap), opts)

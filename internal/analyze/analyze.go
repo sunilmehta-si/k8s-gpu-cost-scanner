@@ -122,6 +122,8 @@ type Report struct {
 	Findings   []Finding         `json:"findings"`
 	BlindSpots []BlindSpot       `json:"blind_spots"`
 	Queries    map[string]string `json:"queries,omitempty"`
+	// SkippedRules are the rules turned off for this report, by ID.
+	SkippedRules []string `json:"skipped_rules,omitempty"`
 }
 
 // Summary is the fleet in a few numbers.
@@ -162,6 +164,11 @@ type Options struct {
 	// Namespaces, when set, limits pod-level findings and costs to these namespaces. Nodes are still judged on
 	// every pod, since a node's GPUs are shared.
 	Namespaces map[string]bool
+	// ExcludeNamespaces leaves these namespaces' pods out of pod-level findings and costs, in the same way.
+	ExcludeNamespaces map[string]bool
+	// SkipRules turns rules off, by ID such as GPU007. A skipped rule claims no waste, so a later, more general
+	// rule may report what it would have.
+	SkipRules map[string]bool
 }
 
 type analysis struct {
@@ -193,9 +200,15 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		opts.Now = time.Now().UTC()
 	}
 	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}}
-	for _, rule := range rules {
+	var skipped []string
+	for i, rule := range rules {
+		if id := Rules[i].Rule; opts.SkipRules[id] {
+			skipped = append(skipped, id)
+			continue
+		}
 		rule(a)
 	}
+	sort.Strings(skipped)
 	sort.SliceStable(a.findings, func(i, j int) bool {
 		fi, fj := a.findings[i], a.findings[j]
 		if fi.Severity != fj.Severity {
@@ -208,7 +221,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	})
 	r := &Report{
 		Tool: s.Tool, Source: s.Source, Window: s.Window, Generated: opts.Now, Currency: opts.Currency,
-		Thresholds: opts.Thresholds, Findings: a.findings, Queries: s.Queries,
+		Thresholds: opts.Thresholds, Findings: a.findings, Queries: s.Queries, SkippedRules: skipped,
 	}
 	if r.Findings == nil {
 		r.Findings = []Finding{}
@@ -221,7 +234,8 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	return r
 }
 
-// rules run in this order, most specific cause first; see the package comment.
+// rules run in this order, most specific cause first; see the package comment. Rules documents them in the same
+// order, which is how a rule is found by its ID.
 var rules = []func(*analysis){
 	(*analysis).restartLoop,
 	(*analysis).asleep,
@@ -241,11 +255,19 @@ var rules = []func(*analysis){
 func (a *analysis) pods() []*fleet.Pod {
 	var out []*fleet.Pod
 	for _, p := range a.f.SortedPods() {
-		if a.opts.Namespaces == nil || a.opts.Namespaces[p.Key.Namespace] {
+		if a.inScope(p.Key.Namespace) {
 			out = append(out, p)
 		}
 	}
 	return out
+}
+
+// inScope reports whether the scan covers a namespace's pods.
+func (a *analysis) inScope(namespace string) bool {
+	if a.opts.ExcludeNamespaces[namespace] {
+		return false
+	}
+	return a.opts.Namespaces == nil || a.opts.Namespaces[namespace]
 }
 
 // unclaimed is the pod's GPU-hours no earlier rule counted as waste.

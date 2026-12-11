@@ -161,6 +161,15 @@ func (w *world) runIn(namespaces ...string) *Report {
 	return Run(f, w.s, price.Resolve(tb, f, w.s), Options{Namespaces: only, Now: time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)})
 }
 
+// runOpts analyses the world with the given options, a flat price of 2 per GPU-hour and the default thresholds.
+func (w *world) runOpts(o Options) *Report {
+	f := fleet.Build(w.s)
+	tb := price.NewTable()
+	tb.Set("*", 2, "test")
+	o.Now = time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)
+	return Run(f, w.s, price.Resolve(tb, f, w.s), o)
+}
+
 func findings(r *Report, rule string) []Finding {
 	var out []Finding
 	for _, f := range r.Findings {

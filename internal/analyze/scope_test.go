@@ -1,0 +1,71 @@
+package analyze
+
+import (
+	"reflect"
+	"testing"
+)
+
+// scopeWorld has an idle notebook in research, an idle pod in kube-system and a busy trainer in ml.
+func scopeWorld(t *testing.T) *world {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	w.pod("research", "notebook-0", "n1", "", 1, always)
+	w.activity("research", "notebook-0", "GPU-1", constant(0))
+	w.pod("kube-system", "canary-0", "n1", "", 1, always)
+	w.activity("kube-system", "canary-0", "GPU-2", constant(0))
+	w.pod("ml", "trainer-0", "n1", "", 2, always)
+	w.activity("ml", "trainer-0", "GPU-3", constant(0.9))
+	w.activity("ml", "trainer-0", "GPU-4", constant(0.9))
+	return w
+}
+
+func TestExcludeNamespaces(t *testing.T) {
+	w := scopeWorld(t)
+	all := w.run()
+	if got := findings(all, "GPU001"); len(got) != 2 || all.Summary.Pods != 3 {
+		t.Fatalf("idle = %+v, pods %d", got, all.Summary.Pods)
+	}
+	r := w.runOpts(Options{ExcludeNamespaces: map[string]bool{"kube-system": true}})
+	got := findings(r, "GPU001")
+	if len(got) != 1 || got[0].Target != "research/Pod/notebook-0" {
+		t.Errorf("idle = %+v", got)
+	}
+	// The excluded pod is in no total, cost or table; the node is still judged on every pod.
+	if r.Summary.Pods != 2 || !near(r.Summary.RequestedGPUHours, 33) || len(r.Namespaces) != 2 {
+		t.Errorf("summary = %+v, namespaces %+v", r.Summary, r.Namespaces)
+	}
+	if st := findings(r, "GPU004"); len(st) != 0 {
+		t.Errorf("the node's GPUs are all requested, yet: %+v", st)
+	}
+	// Only and exclude together: the namespace has to pass both.
+	both := w.runOpts(Options{Namespaces: map[string]bool{"research": true, "kube-system": true}, ExcludeNamespaces: map[string]bool{"kube-system": true}})
+	if both.Summary.Pods != 1 {
+		t.Errorf("pods = %d", both.Summary.Pods)
+	}
+}
+
+func TestSkipRules(t *testing.T) {
+	w := scopeWorld(t)
+	// A server in a restart loop that served nothing: GPU011 names it, unless that rule is off.
+	w.node("n2", "", 1)
+	w.pod("ml", "broken-0", "n2", "broken", 1, always)
+	w.activity("ml", "broken-0", "GPU-9", constant(0))
+	w.restarts("ml", "broken-0", 30, "Error")
+
+	r := w.run()
+	if len(findings(r, "GPU011")) != 1 || len(r.SkippedRules) != 0 {
+		t.Fatalf("findings = %+v, skipped %v", r.Findings, r.SkippedRules)
+	}
+	off := w.runOpts(Options{SkipRules: map[string]bool{"GPU011": true, "GPU007": true}})
+	if got := findings(off, "GPU011"); len(got) != 0 {
+		t.Errorf("GPU011 ran: %+v", got)
+	}
+	// The waste is still found, by the next rule that fits, and the total is the same.
+	idle := findings(off, "GPU001")
+	if len(idle) != 3 || !near(off.Summary.WasteGPUHours, r.Summary.WasteGPUHours) {
+		t.Errorf("idle = %+v, waste %v, want %v", idle, off.Summary.WasteGPUHours, r.Summary.WasteGPUHours)
+	}
+	if !reflect.DeepEqual(off.SkippedRules, []string{"GPU007", "GPU011"}) {
+		t.Errorf("skipped = %v", off.SkippedRules)
+	}
+}

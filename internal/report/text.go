@@ -170,6 +170,10 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		}
 	}
 
+	if len(r.SkippedRules) > 0 {
+		b.printf("\nRules turned off: %s\n", strings.Join(r.SkippedRules, ", "))
+	}
+
 	if o.Verbose && len(r.Queries) > 0 {
 		b.printf("\nQueries\n")
 		for _, name := range sortedKeys(r.Queries) {

@@ -166,3 +166,30 @@ func TestHelpAndReadmeNameEveryModelServer(t *testing.T) {
 		}
 	}
 }
+
+func TestScanSkipRuleAndExcludeNamespace(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--price", "*=2", "--skip-rule", "gpu001", "--skip-rule", "stranded-gpus", "--exclude-namespace", "rl")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, gone := range []string{" GPU001 ", " GPU004 ", "rl/Deployment/policy-server"} {
+		if strings.Contains(out, gone) {
+			t.Errorf("report still has %q:\n%s", gone, out)
+		}
+	}
+	for _, want := range []string{"\nRules turned off: GPU001, GPU004\n", " GPU005 ", "10 GPU pods"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+	for _, args := range [][]string{
+		{"--skip-rule", "GPU999"},
+		{"--namespace", "ml", "--exclude-namespace", "ml"},
+	} {
+		code, _, errOut := run(append([]string{"scan", "--snapshot", demo}, args...)...)
+		if code != 2 {
+			t.Errorf("%v: exit %d, want 2: %s", args, code, errOut)
+		}
+	}
+}

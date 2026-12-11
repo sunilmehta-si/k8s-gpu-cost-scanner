@@ -135,6 +135,14 @@ not scale with its load. Over a window of several days each hour is the average 
 pattern and hides a weekly one. Active GPUs are requested GPUs weighted by the activity the DCGM exporter measured;
 an hour it measured nothing in is drawn as a dot.
 
+## Narrowing a scan
+
+`--namespace ml` reports only that namespace's pods, and `--exclude-namespace kube-system` leaves a namespace's
+out; both repeat. Nodes are judged on every pod either way, since a node's GPUs are shared. `--skip-rule GPU007`
+turns a rule off, by ID or by name (`oversized-gpu`), and the report says which rules were off. A rule that is off
+claims no waste, so a later, more general rule may report what it would have: with GPU011 off, a pod in a restart
+loop is reported as idle.
+
 ## Choosing a window
 
 A day finds idle GPUs and stranded nodes; a week catches models busy only on some days and workloads that scale
