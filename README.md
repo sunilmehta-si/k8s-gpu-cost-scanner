@@ -124,7 +124,7 @@ flowchart LR
   S --> F[fleet: pods, GPUs, engines, nodes]
   F --> A[analyse: 12 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
-  A --> R[report: table, Markdown, JSON, CSV]
+  A --> R[report: table, Markdown, HTML, JSON, CSV, Prometheus metrics]
 ```
 
 A scan first collects a snapshot of one window's raw metrics, then analyses it. Keeping the two apart means a window

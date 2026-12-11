@@ -219,3 +219,14 @@ func TestServersScenario(t *testing.T) {
 		t.Errorf("blind spots: %+v", r.BlindSpots)
 	}
 }
+
+// scenarioReport analyses one of the committed recordings, unpriced.
+func scenarioReport(t *testing.T, name string) *Report {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", name+".snapshot.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := fleet.Build(s)
+	return Run(f, s, price.Resolve(price.NewTable(), f, s), Options{Now: time.Now()})
+}

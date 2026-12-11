@@ -74,3 +74,37 @@ func TestGPUModels(t *testing.T) {
 		t.Errorf("products do not add up to the nodes")
 	}
 }
+
+// The methodology's account of the tables: the nodes' waste adds up to the total, and the namespaces' to the total
+// less the GPUs no pod requested, which belong to no namespace.
+func TestTablesAgreeWithTheTotal(t *testing.T) {
+	for _, name := range []string{"demo", "servers", "faults"} {
+		r := scenarioReport(t, name)
+		var nodes, namespaces, workloads, models, stranded, byRule float64
+		for _, n := range r.Nodes {
+			nodes += n.WasteGPUHours
+		}
+		for _, n := range r.Namespaces {
+			namespaces += n.WasteGPUHours
+		}
+		for _, w := range r.Workloads {
+			workloads += w.WasteGPUHours
+		}
+		for _, m := range r.GPUModels {
+			models += m.WasteGPUHours
+		}
+		for _, rw := range r.WasteByRule {
+			byRule += rw.WasteGPUHours
+		}
+		for _, f := range r.Findings {
+			if f.Rule == "GPU004" {
+				stranded += f.WasteGPUHours
+			}
+		}
+		total := r.Summary.WasteGPUHours
+		if !near(nodes, total) || !near(models, total) || !near(byRule, total) || !near(namespaces, total-stranded) || !near(workloads, total-stranded) {
+			t.Errorf("%s: total %.2f (%.2f of it GPU004), nodes %.2f, GPU models %.2f, rules %.2f, namespaces %.2f, workloads %.2f",
+				name, total, stranded, nodes, models, byRule, namespaces, workloads)
+		}
+	}
+}

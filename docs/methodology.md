@@ -177,6 +177,25 @@ only with a figure from you: `--carbon-intensity` in grams of CO2e per kWh gives
 a grid's intensity moves by the hour: take the result as an estimate of that precision. A cloud GPU's price already
 includes its electricity; the energy price is for fleets that pay their own.
 
+## The tables
+
+Each table cuts the same GPU-hours another way, and their waste columns come from the findings, so they agree
+with the total.
+
+- **Waste by rule** adds each rule's findings up. It is shown when some rule has more than one finding; with one
+  finding to a rule it would repeat the list of findings. A rule with a finding on an unpriced node gives its cost
+  as "at least".
+- **GPU models** adds the nodes up by GPU product: the L4s may be all requested and a tenth active while the H100s
+  sit a quarter unrequested, and those call for different fixes.
+- **Nodes** has, for each node, what it offered and what pods requested of it, the node with the most unrequested
+  GPU-hours first. A node's waste is its pods' and its unrequested GPUs' together. A node's GPUs are shared by
+  every namespace, so its pods and requested GPU-hours count all of them even in a scan limited with
+  `--namespace`; otherwise a full node would look empty.
+- **Namespaces** and **workloads** have what their pods requested and wasted. A node's unrequested GPUs belong to
+  no namespace and are not shared out, so the namespaces' waste adds up to the total less GPU004's.
+
+An accepted finding's GPU-hours are out of every waste column.
+
 ## By hour of day
 
 The report lays the window out by hour of the day, UTC. For every step it adds up the GPUs nodes offered, the GPUs
