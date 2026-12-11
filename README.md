@@ -72,9 +72,15 @@ Each GPU-hour is counted as waste once: rules run from the most specific cause t
 rule counts are not counted again. `gpucost explain RULE` and the [findings reference](docs/findings.md) say how
 each is found and fixed.
 
-It also reports cost per model and per million output tokens at the utilization actually seen, cost and waste per
-workload and per namespace, the energy the GPUs drew in kilowatt-hours, and its **blind spots**: GPU time it had no activity data or price for, and anything
-it could not collect. A blind spot can only hide waste; gpucost never counts a GPU-hour as waste on a guess.
+It also reports cost per model and per million output tokens at the utilization actually seen; cost and waste per
+workload, namespace, node and GPU model; the GPUs offered, requested and at work by hour of the day; what the waste
+comes to in a month; the energy the GPUs drew in kilowatt-hours, and with a figure from you its emissions and its
+price; and its **blind spots**: GPU time it had no activity data or price for, and anything it could not collect.
+A blind spot can only hide waste; gpucost never counts a GPU-hour as waste on a guess.
+
+A finding you have decided to live with goes in a file with a reason and a last day
+([accepting a finding](docs/running.md#accepting-a-finding)), and is then out of the totals and the gates until
+that day.
 
 ## Quick start
 
@@ -92,7 +98,8 @@ gpucost render this-week.json -o markdown                # a saved JSON report i
 Release archives for Linux, macOS and Windows (amd64 and arm64) and a container image are built by the release
 workflow, with provenance you can check with `gh attestation verify`. [Running gpucost](docs/running.md) covers
 Thanos, Mimir, Grafana Cloud and managed Prometheus, an in-cluster CronJob, a scheduled CI job with a budget gate,
-comparing one week's report with the next, and recording a window to analyse offline or share redacted.
+comparing one week's report with the next, the HTML report, putting the figures back into Prometheus as metrics
+with [alerting rules](examples/alerts.yml), and recording a window to analyse offline or share redacted.
 
 ## What it needs
 
