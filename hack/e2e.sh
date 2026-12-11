@@ -96,4 +96,10 @@ echo "e2e: comparing the reports with the committed ones"
 GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
   GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" GPUCOST_E2E_FAULTS_SNAPSHOT="$work/faults.snapshot.json.gz" \
   go test -count=1 -run 'TestDemo|TestServers|TestFaults' ./internal/analyze ./internal/cli
+
+echo "e2e: checking the metrics gpucost writes with promtool"
+for name in demo servers faults; do
+  go run ./cmd/gpucost scan --snapshot "$work/$name.snapshot.json.gz" --prices testdata/demo.prices.csv -o prometheus > "$work/$name.prom"
+  "$dir/promtool" check metrics < "$work/$name.prom"
+done
 echo "e2e: passed"

@@ -25,6 +25,9 @@
   under each, the tables, and a chart of GPUs offered, requested and active by hour of day with a hover readout
   and a table view. It fetches nothing, so it opens from a file or a CI artifact; it follows the reader's light or
   dark setting.
+- `-o prometheus` writes the report's figures in the Prometheus text format, for the node exporter's textfile
+  collector or a Pushgateway: totals, findings by severity, each finding's waste, and per-namespace and per-model
+  figures, as gauges in base units (GPU-seconds, joules). The end-to-end script checks them with `promtool`.
 - The summary gives the waste at the window's rate over a month of 730 hours, in money when priced and in
   GPU-hours otherwise (`waste_cost_per_month`, `waste_gpu_hours_per_month` in the JSON).
 - A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,

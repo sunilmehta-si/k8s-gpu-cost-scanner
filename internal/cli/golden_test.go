@@ -20,7 +20,7 @@ func TestDemoGolden(t *testing.T) {
 		snap = filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
 	}
 	prices := filepath.Join("..", "..", "testdata", "demo.prices.csv")
-	for _, c := range []struct{ format, file string }{{"table", "demo.txt"}, {"markdown", "demo.md"}, {"json", "demo.json"}, {"csv", "demo.csv"}, {"html", "demo.html"}} {
+	for _, c := range []struct{ format, file string }{{"table", "demo.txt"}, {"markdown", "demo.md"}, {"json", "demo.json"}, {"csv", "demo.csv"}, {"html", "demo.html"}, {"prometheus", "demo.prom"}} {
 		code, out, errOut := run("scan", "--snapshot", snap, "--prices", prices, "-o", c.format, "--verbose")
 		if code != 0 {
 			t.Fatalf("%s: exit %d: %s", c.format, code, errOut)
@@ -90,6 +90,7 @@ var volatile = []struct {
 	{regexp.MustCompile(`generated \d{4}-\d\d-\d\d \d\d:\d\d [A-Z]+`), `generated GENERATED`},
 	{regexp.MustCompile(`http://127\.0\.0\.1:\d+`), `http://prometheus`},
 	{regexp.MustCompile(`gpucost (dev|v[0-9][^ "<|]*)`), `gpucost VERSION`},
+	{regexp.MustCompile(`gpucost_info\{version="[^"]*"\}`), `gpucost_info{version="VERSION"}`},
 }
 
 func normalize(b []byte) []byte {

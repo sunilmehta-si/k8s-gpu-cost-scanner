@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -297,7 +299,36 @@ func TestScanHTML(t *testing.T) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
-	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "pdf"); code != 2 || !strings.Contains(errOut, "want table, json, markdown, csv or html") {
+	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "pdf"); code != 2 || !strings.Contains(errOut, "want table, json, markdown, csv, html or prometheus") {
 		t.Errorf("an unknown format: exit %d: %s", code, errOut)
+	}
+}
+
+func TestScanPrometheusMetrics(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "prometheus")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"gpucost_nodes 4\n", "gpucost_gpu_pods 11\n", `gpucost_findings{severity="high"} 4` + "\n",
+		`gpucost_finding_waste_gpu_seconds{rule="GPU004",slug="stranded-gpus",severity="high",target="node/gpu-h100-b"} `,
+		`gpucost_namespace_requested_gpu_seconds{namespace="ml"} `,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+	// The waste in the metrics is the report's: 226.3 GPU-hours and $727.41.
+	for name, want := range map[string]float64{"gpucost_waste_gpu_seconds": 226.3 * 3600, `gpucost_waste_cost{currency="USD"}`: 727.41} {
+		i := strings.Index(out, "\n"+name+" ")
+		if i < 0 {
+			t.Fatalf("no %s", name)
+		}
+		var got float64
+		fmt.Sscanf(out[i+len(name)+2:], "%g", &got)
+		if math.Abs(got-want) > want*0.0005 {
+			t.Errorf("%s = %v, want about %v", name, got, want)
+		}
 	}
 }
