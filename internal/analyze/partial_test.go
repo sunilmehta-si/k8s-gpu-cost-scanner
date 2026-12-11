@@ -1,0 +1,116 @@
+package analyze
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+)
+
+// gpu adds a DCGM activity series for one of a pod's GPUs, with the GPU's index on the node.
+func (w *world) gpu(ns, pod, index string, vals func(int) float64) {
+	w.s.Range["gpu_activity"] = append(w.s.Range["gpu_activity"], prom.Series{
+		Labels: prom.Labels{"exported_namespace": ns, "exported_pod": pod, "UUID": "GPU-" + pod + "-" + index, "gpu": index, "modelName": "NVIDIA H100 80GB HBM3"},
+		Points: w.series(vals),
+	})
+}
+
+func TestPartlyIdle(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 16)
+	// Asks for four GPUs and trains on two: 2 idle GPUs × 11 h = 22 GPU-hours.
+	w.pod("training", "distill-0", "n1", "", 4, always)
+	w.gpu("training", "distill-0", "0", constant(0.9))
+	w.gpu("training", "distill-0", "1", constant(0.85))
+	w.gpu("training", "distill-0", "2", constant(0))
+	w.gpu("training", "distill-0", "3", constant(0.01))
+	// Uses all four, two of them lightly: nothing to report.
+	w.pod("training", "even-0", "n1", "", 4, always)
+	for i, v := range []float64{0.9, 0.9, 0.2, 0.2} {
+		w.gpu("training", "even-0", string(rune('0'+i)), constant(v))
+	}
+	// Uses none: that is GPU001's finding, not this rule's.
+	w.pod("research", "notebook-0", "n1", "", 2, always)
+	w.gpu("research", "notebook-0", "0", constant(0))
+	w.gpu("research", "notebook-0", "1", constant(0))
+	// One GPU: nothing to compare.
+	w.pod("ml", "single-0", "n1", "", 1, always)
+	w.gpu("ml", "single-0", "0", constant(0.7))
+
+	r := w.runWith(func(t *Thresholds) { t.MinStrandedHours = 1e9 })
+	got := findings(r, "GPU010")
+	if len(got) != 1 {
+		t.Fatalf("findings = %+v", got)
+	}
+	f := got[0]
+	if f.Target != "training/Pod/distill-0" || !near(f.WasteGPUHours, 22) || !near(f.WasteCost, 44) {
+		t.Errorf("finding = %+v", f)
+	}
+	ev := strings.Join(f.Evidence, "\n")
+	for _, want := range []string{"held 4 GPUs for 11.0 hours and used 2 of them: GPU 2, GPU 3 stayed under 5.0%", "(peak 1.0%)", "the 2 GPUs it used averaged up to 90.0%"} {
+		if !strings.Contains(ev, want) {
+			t.Errorf("evidence lacks %q:\n%s", want, ev)
+		}
+	}
+	// The exporter reported no memory: the finding does not guess what was loaded.
+	if strings.Contains(ev, "memory") {
+		t.Errorf("evidence speaks of memory nobody measured:\n%s", ev)
+	}
+	if idle := findings(r, "GPU001"); len(idle) != 1 || idle[0].Target != "research/Pod/notebook-0" {
+		t.Errorf("idle findings = %+v", idle)
+	}
+	// 22 GPU-hours here and 22 for the notebook, each counted once.
+	if !near(r.Summary.WasteGPUHours, 44) {
+		t.Errorf("waste = %v", r.Summary.WasteGPUHours)
+	}
+}
+
+func TestPartlyIdleNeedsMeasuredGPUs(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 8)
+	// The second GPU reported on three steps of eleven: too little to call it idle.
+	w.pod("training", "gappy-0", "n1", "", 2, always)
+	w.gpu("training", "gappy-0", "0", constant(0.9))
+	w.s.Range["gpu_activity"] = append(w.s.Range["gpu_activity"], prom.Series{
+		Labels: prom.Labels{"exported_namespace": "training", "exported_pod": "gappy-0", "UUID": "GPU-gappy-1", "gpu": "1"},
+		Points: w.series(constant(0))[:3],
+	})
+	// A burst on the otherwise quiet GPU at the 95th percentile: it is used.
+	w.pod("training", "bursty-0", "n1", "", 2, always)
+	w.gpu("training", "bursty-0", "0", constant(0.9))
+	w.gpu("training", "bursty-0", "1", func(i int) float64 {
+		if i >= 9 {
+			return 0.7
+		}
+		return 0
+	})
+	// Held for two steps, under the minimum set below.
+	w.pod("training", "blip-0", "n1", "", 2, func(i int) bool { return i < 2 })
+	w.gpu("training", "blip-0", "0", constant(0.9))
+	w.gpu("training", "blip-0", "1", constant(0))
+	if got := findings(w.runWith(func(t *Thresholds) { t.MinHours = 4 }), "GPU010"); len(got) != 0 {
+		t.Errorf("findings = %+v", got)
+	}
+}
+
+// A model server on four GPUs with two idle is found by this rule, and its idle GPUs' memory is read.
+func TestPartlyIdleServingPod(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	w.pod("ml", "llama-0", "n1", "llama", 4, always)
+	for i, v := range []float64{0.6, 0.6, 0, 0} {
+		w.gpu("ml", "llama-0", string(rune('0'+i)), constant(v))
+	}
+	w.vllm("ml", "llama-0", "m", constant(4), constant(0.3), 2e6, 500)
+	for _, idx := range []string{"2", "3"} {
+		w.s.Instant["gpu_memory_total_bytes"] = append(w.s.Instant["gpu_memory_total_bytes"], prom.Sample{Labels: prom.Labels{"UUID": "GPU-llama-0-" + idx}, Value: 80e9})
+		w.s.Range["gpu_memory_used_bytes"] = append(w.s.Range["gpu_memory_used_bytes"], prom.Series{Labels: prom.Labels{"UUID": "GPU-llama-0-" + idx}, Points: w.series(constant(1e9))})
+	}
+	got := findings(w.run(), "GPU010")
+	if len(got) != 1 || got[0].Target != "ml/Deployment/llama" || !near(got[0].WasteGPUHours, 22) {
+		t.Fatalf("findings = %+v", got)
+	}
+	if ev := strings.Join(got[0].Evidence, "\n"); !strings.Contains(ev, "next to no memory in use: the workload never touched them") {
+		t.Errorf("evidence = %s", ev)
+	}
+}

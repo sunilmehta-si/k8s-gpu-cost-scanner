@@ -214,6 +214,7 @@ var rules = []func(*analysis){
 	(*analysis).noTraffic,
 	(*analysis).idleStretch,
 	(*analysis).idle,
+	(*analysis).partlyIdle,
 	(*analysis).overprovisioned,
 	(*analysis).stranded,
 	(*analysis).unschedulable,

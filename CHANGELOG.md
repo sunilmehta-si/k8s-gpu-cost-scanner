@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- GPU010, pod used only some of its GPUs: a pod that held two or more GPUs, drove some and left the others under
+  `--idle-activity` for its whole time, such as a job that asks for four GPUs and trains on two. The pod's average
+  activity hides it; each GPU is now read on its own. The idle GPUs count as waste for the hours the pod ran.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

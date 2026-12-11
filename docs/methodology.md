@@ -75,7 +75,7 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from nine rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from ten rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
@@ -85,11 +85,12 @@ The [findings reference](findings.md) has each rule's exact test.
 | 2 | GPU002 no traffic | all the pod's GPU-hours |
 | 3 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
 | 4 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 5 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
-| 6 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
-| 7 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 8 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
-| 9 | GPU007 oversized | none: advice |
+| 5 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
+| 6 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
+| 7 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested |
+| 8 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 9 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 10 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
 
@@ -101,6 +102,13 @@ engine did not report, or spent in sleep mode, ends one, and a stretch in which 
 `--idle-activity` or more is dropped. Each stretch of at least `--idle-stretch` hours (2) is waste, less its first
 30 minutes: an autoscaler waits before it scales to zero, and the model has to load again at the end. Shorter gaps
 stay with GPU006 as advice, since recovering them costs a cold start each.
+
+**Pods that used some of their GPUs (GPU010).** A pod's activity is the average of its GPUs, so a pod that drives
+two of four at 90% reads 45% and no rule on the average faults it. GPU010 reads each GPU on its own over the steps
+the pod held it: under `--idle-activity` at the 95th percentile is idle, anything else busy, and a GPU measured for
+less than half the pod's time is neither. A pod with idle and busy GPUs wastes the idle ones for the hours it ran.
+The evidence names them by their index on the node and says, when the exporter reports memory, whether anything was
+loaded on them while the pod held them. MIG slices are not judged this way.
 
 **Pods that could not be scheduled (GPU009).** kube-state-metrics marks a pod the scheduler could place on no node
 (`kube_pod_status_unschedulable`). For each such pod asking for whole GPUs, and each step it waited, gpucost

@@ -54,8 +54,11 @@ type GPUUse struct {
 	// share of the pod's steps those were.
 	Activity Stats
 	Coverage float64
-	// MemoryPeak is the most memory in use on the GPU, as a share of capacity, over the whole window.
-	MemoryPeak float64
+	// MemoryPeak is the most memory in use on the GPU while the pod held it, as a share of capacity; over the
+	// whole window when the exporter's memory series do not name the pod. MemoryKnown is false when the exporter
+	// reported no memory for the GPU, and MemoryPeak is then zero.
+	MemoryPeak  float64
+	MemoryKnown bool
 }
 
 // podOf returns the pod a DCGM sample is attributed to. When Prometheus scrapes the exporter without
@@ -135,16 +138,34 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			pairPower[key][id] = smp.Value
 		}
 	}
-	memPeak := map[string]float64{}
+	// Memory in use, as a share of capacity: the peak for each GPU whoever held it, and for each pair of GPU and
+	// pod where the series names the pod, so a GPU that changed hands does not lend one pod the other's memory.
+	type pair struct {
+		pod PodKey
+		gpu string
+	}
+	memPeak, memKnown := map[string]float64{}, map[string]bool{}
+	pairPeak, pairKnown := map[pair]float64{}, map[pair]bool{}
 	for _, series := range s.Range["gpu_memory_used_bytes"] {
 		id := gpuID(series.Labels)
 		total := memTotal[id]
 		if total <= 0 {
 			continue
 		}
+		memKnown[id] = memKnown[id] || len(series.Points) > 0
+		key, named := podOf(series.Labels)
+		named = named && f.Pods[key] != nil
+		pr := pair{key, id}
 		for _, pt := range series.Points {
-			if r := pt.V / total; r > memPeak[id] {
+			r := pt.V / total
+			if r > memPeak[id] {
 				memPeak[id] = r
+			}
+			if named && f.Pods[key].Held(pt.T) {
+				pairKnown[pr] = true
+				if r > pairPeak[pr] {
+					pairPeak[pr] = r
+				}
 			}
 		}
 	}
@@ -243,7 +264,10 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		}
 		for id, vs := range perGPU[key] {
 			g := gpus[id]
-			use := GPUUse{Index: g.Index, UUID: g.UUID, MIG: g.MIGInstance != "", Activity: Summarize(vs), MemoryPeak: g.MemoryPeak}
+			use := GPUUse{Index: g.Index, UUID: g.UUID, MIG: g.MIGInstance != "", Activity: Summarize(vs), MemoryPeak: g.MemoryPeak, MemoryKnown: memKnown[id]}
+			if pr := (pair{key, id}); pairKnown[pr] {
+				use.MemoryPeak = pairPeak[pr]
+			}
 			if held := len(pod.held); held > 0 {
 				use.Coverage = float64(len(vs)) / float64(held)
 			}

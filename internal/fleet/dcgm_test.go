@@ -119,3 +119,36 @@ func TestPowerFollowsThePodThatHeldTheGPU(t *testing.T) {
 		t.Errorf("power = %v W and %v W, want 350 and 70", a, b)
 	}
 }
+
+// A GPU's memory while one pod held it is not the next pod's.
+func TestPerGPUMemoryFollowsThePod(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, nan, nan, nan)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "b", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, nan, nan, 1, 1, 1)},
+	}
+	on := func(pod string) prom.Labels {
+		return prom.Labels{"UUID": "GPU-a", "gpu": "0", "Hostname": "n1", "exported_namespace": "ml", "exported_pod": pod}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("a"), Points: points(ts, 0.9, 0.9, nan, nan, nan)},
+		{Labels: on("b"), Points: points(ts, nan, nan, 0, 0, 0)},
+	}
+	s.Instant["gpu_memory_total_bytes"] = []prom.Sample{{Labels: prom.Labels{"UUID": "GPU-a"}, Value: 80e9}}
+	s.Range["gpu_memory_used_bytes"] = []prom.Series{
+		{Labels: on("a"), Points: points(ts, 72e9, 72e9, nan, nan, nan)},
+		{Labels: on("b"), Points: points(ts, nan, nan, 0.4e9, 0.4e9, 0.4e9)},
+	}
+	f := Build(s)
+	a, b := f.Pods[PodKey{"ml", "a"}].Usage.PerGPU, f.Pods[PodKey{"ml", "b"}].Usage.PerGPU
+	if len(a) != 1 || !close(a[0].MemoryPeak, 0.9) || !a[0].MemoryKnown {
+		t.Errorf("pod a = %+v", a)
+	}
+	if len(b) != 1 || !close(b[0].MemoryPeak, 0.005) || !b[0].MemoryKnown {
+		t.Errorf("pod b = %+v", b)
+	}
+	// The GPU's own peak still covers the whole window.
+	if !close(f.GPUs[0].MemoryPeak, 0.9) {
+		t.Errorf("GPU peak = %v", f.GPUs[0].MemoryPeak)
+	}
+}
