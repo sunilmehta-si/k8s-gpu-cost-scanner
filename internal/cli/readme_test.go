@@ -231,3 +231,35 @@ func TestDocsUseOutputFormatsThatExist(t *testing.T) {
 		}
 	}
 }
+
+// TestExampleAlertsUseMetricsThatExist checks every gpucost metric the example alerting rules and their unit tests
+// name is one -o prometheus writes for the demo fleet. hack/e2e.sh runs the rules through promtool.
+func TestExampleAlertsUseMetricsThatExist(t *testing.T) {
+	_, metrics, _ := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"),
+		"--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "prometheus")
+	name := regexp.MustCompile(`gpucost_[a-z0-9_]+`)
+	for _, file := range []string{"alerts.yml", "alerts.test.yml"} {
+		used := name.FindAllString(read(t, "examples", file), -1)
+		if len(used) == 0 {
+			t.Errorf("examples/%s names no gpucost metric", file)
+		}
+		for _, m := range used {
+			if !strings.Contains(metrics, "# TYPE "+m+" gauge\n") {
+				t.Errorf("examples/%s uses %s, which gpucost does not write", file, m)
+			}
+		}
+	}
+	// The label values the rules match on are ones the metrics carry.
+	for _, want := range []string{`severity="high"`, `currency="USD"`} {
+		if !strings.Contains(metrics, want) {
+			t.Errorf("no metric has %s", want)
+		}
+	}
+	// The running guide's two commands use flags scan has.
+	_, _, help := run("scan", "-h")
+	for _, flag := range []string{"-pushgateway ", "-pushgateway-job ", "-out "} {
+		if !strings.Contains(help, "  "+flag) {
+			t.Errorf("scan has no %s", flag)
+		}
+	}
+}

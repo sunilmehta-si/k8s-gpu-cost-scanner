@@ -168,6 +168,39 @@ turns a rule off, by ID or by name (`oversized-gpu`), and the report says which 
 claims no waste, so a later, more general rule may report what it would have: with GPU011 off, a pod in a restart
 loop is reported as idle.
 
+## Graphs and alerts
+
+A report is a document; to graph waste over months or be paged about it, put its figures back into Prometheus.
+`-o prometheus` writes them in the text format: totals, findings by severity, each finding's waste, and
+per-namespace and per-model figures, all gauges over the scanned window, in base units (GPU-seconds and joules:
+divide by 3,600 for GPU-hours and by 3.6 million for kWh). There are two ways in.
+
+On a machine with the node exporter, write the file into its textfile collector's directory. `--out` replaces the
+file whole, so the collector never reads half of one:
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o prometheus --out /var/lib/node_exporter/textfile/gpucost.prom
+```
+
+From a CronJob, which has no such directory, push them to a Pushgateway while the report goes to the log as
+before:
+
+```bash
+gpucost scan --prometheus http://prometheus:9090 --prices prices.csv -o markdown --pushgateway http://pushgateway.monitoring:9091
+```
+
+The push replaces everything the job `gpucost` pushed before, so a finding that is fixed disappears. It carries
+no credentials. In the cluster, add the Pushgateway to the NetworkPolicy's egress, which allows only Prometheus
+and DNS as shipped.
+
+[`examples/alerts.yml`](../examples/alerts.yml) has three rules over these metrics: waste running over a monthly
+budget, a high finding that has stood for three days, and gpucost itself gone quiet, which matters because a
+Pushgateway keeps serving the last figures for ever. Each is unit-tested in
+[`examples/alerts.test.yml`](../examples/alerts.test.yml).
+
+The metrics name namespaces, workloads and models, like the report. Each finding is one series, so the count
+grows with findings, not with pods.
+
 ## Choosing a window
 
 A day finds idle GPUs and stranded nodes; a week catches models busy only on some days and workloads that scale

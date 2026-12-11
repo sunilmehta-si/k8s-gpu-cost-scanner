@@ -102,4 +102,6 @@ for name in demo servers faults; do
   go run ./cmd/gpucost scan --snapshot "$work/$name.snapshot.json.gz" --prices testdata/demo.prices.csv -o prometheus > "$work/$name.prom"
   "$dir/promtool" check metrics < "$work/$name.prom"
 done
+"$dir/promtool" check rules examples/alerts.yml
+"$dir/promtool" test rules examples/alerts.test.yml
 echo "e2e: passed"
