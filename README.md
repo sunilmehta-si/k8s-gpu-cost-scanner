@@ -46,8 +46,8 @@ Models
   Qwen/Qwen2.5-7B-Instruct            ml/Deployment/qwen-7b             1.0 (max 1)  24.1       $16.86     2.5   7.7%      12.8%   236.4K         $71.30
 ```
 
-That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: four GPU nodes, eight workloads
-built to have one problem each, at illustrative prices of $4.00 per H100-hour and $0.70 per L4-hour. CI backfills
+That report is the [synthetic demo fleet](internal/synth/scenario.go), trimmed: four GPU nodes and ten workloads,
+nine of them built to have one problem each, at illustrative prices of $4.00 per H100-hour and $0.70 per L4-hour. CI backfills
 it into a real Prometheus and scans it on every push; the full output in every format is in
 [testdata/golden](testdata/golden).
 

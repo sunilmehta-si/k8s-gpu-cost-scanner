@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -260,6 +261,39 @@ func TestExampleAlertsUseMetricsThatExist(t *testing.T) {
 	for _, flag := range []string{"-pushgateway ", "-pushgateway-job ", "-out "} {
 		if !strings.Contains(help, "  "+flag) {
 			t.Errorf("scan has no %s", flag)
+		}
+	}
+}
+
+// TestDemoFleetIsAsDescribed checks the README's and the methodology's count of the demo fleet: four GPU nodes and
+// ten workloads, nine of them with a finding.
+func TestDemoFleetIsAsDescribed(t *testing.T) {
+	_, out, _ := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"), "-o", "json")
+	var rep struct {
+		Summary   struct{ Nodes int }
+		Workloads []struct{ Namespace, Kind, Name string }
+		Findings  []struct{ Target string }
+	}
+	if err := json.Unmarshal([]byte(out), &rep); err != nil {
+		t.Fatal(err)
+	}
+	workloads, troubled := map[string]bool{}, map[string]bool{}
+	for _, w := range rep.Workloads {
+		workloads[w.Namespace+"/"+w.Kind+"/"+w.Name] = true
+	}
+	for _, f := range rep.Findings {
+		// A workload that never got a GPU, the unschedulable job, is in no table and is a workload all the same.
+		if !strings.HasPrefix(f.Target, "node/") {
+			workloads[f.Target], troubled[f.Target] = true, true
+		}
+	}
+	if rep.Summary.Nodes != 4 || len(workloads) != 10 || len(troubled) != 9 {
+		t.Errorf("the demo fleet has %d nodes and %d workloads, %d with a finding; the docs say 4, 10 and 9", rep.Summary.Nodes, len(workloads), len(troubled))
+	}
+	for _, doc := range [][]string{{"README.md"}, {"docs", "methodology.md"}} {
+		text := strings.Join(strings.Fields(read(t, doc...)), " ")
+		if !strings.Contains(text, "ten workloads") || !strings.Contains(text, "nine of them") || !regexp.MustCompile(`(?i)four (GPU )?nodes`).MatchString(text) {
+			t.Errorf("%s does not describe the demo fleet as four nodes, ten workloads, nine of them with a problem", filepath.Join(doc...))
 		}
 	}
 }
