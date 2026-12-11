@@ -214,6 +214,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	fs.Var(&namespaces, "namespace", "only report pods in this namespace, repeatable")
 	fs.Var(&excluded, "exclude-namespace", "leave this namespace's pods out of the report, repeatable")
 	fs.Var(&skipRules, "skip-rule", "turn a `rule` off, by ID or name such as GPU007 or oversized-gpu, repeatable")
+	acceptFile := fs.String("accept", "", "leave the findings listed in `FILE` out of the totals and the gates: lines of RULE TARGET [until=YYYY-MM-DD] [reason]")
 	currency := fs.String("currency", "USD", "currency the prices are in, for display")
 	var g gate
 	fs.Float64Var(&g.overCost, "fail-over-cost", 0, "exit 3 when recoverable waste costs more than this")
@@ -303,6 +304,17 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 				return usagef("--skip-rule: no rule %q; gpucost explain lists them", name)
 			}
 			opts.SkipRules[rule.Rule] = true
+		}
+	}
+	if *acceptFile != "" {
+		af, err := os.Open(*acceptFile)
+		if err != nil {
+			return fmt.Errorf("--accept: %w", err)
+		}
+		opts.Accept, err = analyze.ParseAcceptances(af)
+		af.Close()
+		if err != nil {
+			return usagef("--accept %s: %v", *acceptFile, err)
 		}
 	}
 	rep := analyze.Run(f, snap, price.Resolve(table, f, snap), opts)

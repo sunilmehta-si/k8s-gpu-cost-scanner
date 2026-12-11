@@ -55,6 +55,9 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	if s.IdleGPUHours > 0 {
 		b.printf("  Idle time in serving pods %s GPU-hours (advice: only scaling to zero or sharing recovers it)\n", hours(s.IdleGPUHours))
 	}
+	if len(r.Accepted) > 0 {
+		b.printf("  Accepted, and in no total above: %s\n", acceptedTotal(r))
+	}
 
 	b.printf("\nFindings\n")
 	shown := 0
@@ -166,6 +169,25 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			b.printf("\n")
 			for _, line := range wrap(bs.Detail, o.Width-7) {
 				b.printf("       %s\n", line)
+			}
+		}
+	}
+
+	if len(r.Accepted) > 0 || len(r.AcceptNotes) > 0 {
+		b.printf("\nAccepted findings\n")
+		for _, af := range r.Accepted {
+			b.printf("  %s %s · %s%s\n", af.Rule, af.Title, af.Target, acceptedSize(af, r.Currency))
+			for _, line := range wrap(acceptedWhy(af), o.Width-9) {
+				b.printf("         %s\n", line)
+			}
+		}
+		for _, n := range r.AcceptNotes {
+			for i, line := range wrap(n, o.Width-4) {
+				lead := "  ! "
+				if i > 0 {
+					lead = "    "
+				}
+				b.printf("%s%s\n", lead, line)
 			}
 		}
 	}
@@ -290,3 +312,38 @@ func (e *errWriter) Write(p []byte) (int, error) {
 }
 
 func (e *errWriter) printf(format string, args ...any) { fmt.Fprintf(e, format, args...) }
+
+// acceptedTotal is what the accepted findings add up to: "2 findings · $112.00 · 28.0 GPU-hours".
+func acceptedTotal(r *analyze.Report) string {
+	out := plural(len(r.Accepted), "finding")
+	if r.Summary.AcceptedGPUHours <= 0 {
+		return out
+	}
+	if r.Summary.PricedShare > 0 {
+		out += " · " + money(r.Summary.AcceptedCost, r.Currency)
+	}
+	return out + " · " + hours(r.Summary.AcceptedGPUHours) + " GPU-hours"
+}
+
+// acceptedSize is an accepted finding's waste, as a suffix to its line.
+func acceptedSize(af analyze.AcceptedFinding, currency string) string {
+	switch {
+	case af.WasteGPUHours > 0 && af.Priced:
+		return fmt.Sprintf(" · %s GPU-hours · %s", hours(af.WasteGPUHours), money(af.WasteCost, currency))
+	case af.WasteGPUHours > 0:
+		return fmt.Sprintf(" · %s GPU-hours", hours(af.WasteGPUHours))
+	}
+	return ""
+}
+
+// acceptedWhy says for how long and why a finding is accepted.
+func acceptedWhy(af analyze.AcceptedFinding) string {
+	out := "accepted with no end date"
+	if af.Until != "" {
+		out = "accepted until " + af.Until
+	}
+	if af.Reason != "" {
+		out += ": " + af.Reason
+	}
+	return out
+}

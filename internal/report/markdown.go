@@ -33,6 +33,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if s.IdleGPUHours > 0 {
 		b.printf("| Idle time in serving pods | %s GPU-hours (advice) |\n", hours(s.IdleGPUHours))
 	}
+	if len(r.Accepted) > 0 {
+		b.printf("| Accepted, in no total above | %s |\n", acceptedTotal(r))
+	}
 	b.printf("| Findings | %s |\n\n", findingCounts(s.Findings))
 
 	if len(r.Findings) > 0 {
@@ -86,6 +89,23 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 			b.printf(": %s\n", bs.Detail)
 		}
 		b.printf("\n")
+	}
+	if len(r.Accepted) > 0 || len(r.AcceptNotes) > 0 {
+		b.printf("### Accepted findings\n\n")
+		if len(r.Accepted) > 0 {
+			b.printf("| Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|\n")
+			for _, af := range r.Accepted {
+				b.printf("| %s | %s | `%s` | %s | %s |\n", af.Rule, cell(af.Title), cell(af.Target), wasteCell(af.Finding, r.Currency),
+					cell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
+			}
+			b.printf("\n")
+		}
+		for _, n := range r.AcceptNotes {
+			b.printf("- %s\n", n)
+		}
+		if len(r.AcceptNotes) > 0 {
+			b.printf("\n")
+		}
 	}
 	if len(r.SkippedRules) > 0 {
 		b.printf("Rules turned off: %s\n\n", strings.Join(r.SkippedRules, ", "))

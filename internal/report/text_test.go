@@ -179,3 +179,43 @@ func TestFormatsSayGPUHoursInUse(t *testing.T) {
 		t.Errorf("unpriced:\n%s", text.String())
 	}
 }
+
+// Accepted findings are listed apart, with why and until when, in text and Markdown.
+func TestFormatsListAcceptedFindings(t *testing.T) {
+	r := sampleReport()
+	r.Accepted = []analyze.AcceptedFinding{
+		{Finding: r.Findings[0], Reason: "launch headroom", Until: "2027-01-31"},
+		{Finding: r.Findings[2]},
+	}
+	r.Findings = r.Findings[1:2]
+	r.Summary.AcceptedGPUHours, r.Summary.AcceptedCost = 144, 576
+	r.AcceptNotes = []string{"line 9: the acceptance of GPU004 on node/gone covers no finding of this report and can go"}
+	var text, md strings.Builder
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"  Accepted, and in no total above: 2 findings · $576.00 · 144.0 GPU-hours\n",
+		"\nAccepted findings\n  GPU004 GPUs no pod requested · node/gpu-b · 144.0 GPU-hours · $576.00\n         accepted until 2027-01-31: launch headroom\n",
+		"  GPU007 Work much smaller than the GPU · ml/small-0\n         accepted with no end date\n",
+		"  ! line 9: the acceptance of GPU004 on node/gone covers no finding",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"| Accepted, in no total above | 2 findings · $576.00 · 144.0 GPU-hours |",
+		"### Accepted findings\n\n| Rule | Finding | Target | Waste | Accepted |",
+		"| GPU004 | GPUs no pod requested | `node/gpu-b` | $576.00 (144.0 GPU-h) | until 2027-01-31: launch headroom |",
+		"| GPU007 | Work much smaller than the GPU | `ml/small-0` | advice | with no end date |",
+		"- line 9: the acceptance of GPU004 on node/gone covers no finding of this report and can go\n",
+	} {
+		if !strings.Contains(md.String(), want) {
+			t.Errorf("markdown lacks %q:\n%s", want, md.String())
+		}
+	}
+}

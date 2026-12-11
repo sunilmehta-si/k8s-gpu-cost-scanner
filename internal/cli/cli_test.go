@@ -193,3 +193,70 @@ func TestScanSkipRuleAndExcludeNamespace(t *testing.T) {
 		}
 	}
 }
+
+// The example acceptances file is read as it stands, and does what its comments say on the demo fleet.
+func TestScanAcceptExampleFile(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	accepted := filepath.Join("..", "..", "examples", "accepted.txt")
+	_, plain, _ := run("scan", "--snapshot", demo, "--price", "h100-80gb=4", "--price", "l4=0.7")
+	code, out, errOut := run("scan", "--snapshot", demo, "--price", "h100-80gb=4", "--price", "l4=0.7", "--accept", accepted)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"  Accepted, and in no total above: 3 findings · ",
+		"\nAccepted findings\n",
+		"  GPU004 GPUs no pod requested · node/gpu-h100-b · ",
+		"         accepted until 2027-01-31: reserved for the January launch\n",
+		"  GPU001 GPUs held but never used · research/Pod/notebook-ana · ",
+		"  GPU002 Model served no traffic · ml/Deployment/legacy-mistral · ",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out)
+		}
+	}
+	// The three are in the plain report's findings and not in this one's.
+	head := out[:strings.Index(out, "\nAccepted findings\n")]
+	for _, target := range []string{"node/gpu-h100-b", "research/Pod/notebook-ana", "ml/Deployment/legacy-mistral"} {
+		if !strings.Contains(plain, "· "+target+" · ") {
+			t.Errorf("the plain report has no finding on %s", target)
+		}
+		if strings.Contains(head[strings.Index(head, "\nFindings\n"):strings.Index(head, "\nModels\n")], "· "+target+" · ") {
+			t.Errorf("%s is still among the findings:\n%s", target, head)
+		}
+	}
+	if strings.Contains(out, "  ! ") {
+		t.Errorf("a stale acceptance in the example:\n%s", out)
+	}
+}
+
+func TestScanAcceptGatesAndErrors(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	// Every high finding accepted: the gate on high findings passes, and it failed without.
+	all := write("all.txt", "GPU005 ml/*/* \nGPU004 node/* \nGPU002 */*/* \nGPU001 */*/* \n")
+	if code, _, _ := run("scan", "--snapshot", demo, "--fail-on", "high"); code != 3 {
+		t.Fatalf("the demo fleet passes --fail-on high: exit %d", code)
+	}
+	if code, out, errOut := run("scan", "--snapshot", demo, "--fail-on", "high", "--accept", all); code != 0 {
+		t.Errorf("exit %d with every high finding accepted: %s\n%s", code, errOut, out)
+	}
+	// A stale line is pointed out; a broken one stops the scan.
+	stale := write("stale.txt", "GPU004 node/retired-node until=2026-01-01 old\n")
+	if _, out, _ := run("scan", "--snapshot", demo, "--accept", stale); !strings.Contains(out, "  ! line 1: the acceptance of GPU004 on node/retired-node covers no finding of this report") {
+		t.Errorf("no note on the stale line:\n%s", out)
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "--accept", write("bad.txt", "GPU004\n")); code != 2 || !strings.Contains(errOut, "line 1: want a rule and a target") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "--accept", filepath.Join(dir, "missing.txt")); code == 0 || !strings.Contains(errOut, "--accept") {
+		t.Errorf("exit %d: %s", code, errOut)
+	}
+}
