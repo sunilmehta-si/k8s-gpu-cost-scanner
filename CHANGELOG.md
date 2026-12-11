@@ -21,6 +21,8 @@
   totals and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
   reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
   a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
+- A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,
+  activity, cost and wasted GPU-hours, the node with the most unrequested GPU-hours first. `nodes` in the JSON.
 - `--carbon-intensity` (grams of CO2e per kWh) and `--energy-price` (per kWh) turn the energy the GPUs drew into
   kilograms of CO2e and into an electricity cost, in the summary and the JSON report.
 - `--exclude-namespace` leaves a namespace's pods out of a scan, and `--skip-rule` turns a rule off by ID or name.

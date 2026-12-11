@@ -219,3 +219,39 @@ func TestFormatsListAcceptedFindings(t *testing.T) {
 		}
 	}
 }
+
+// The node table is there for a fleet of several nodes, in text and Markdown, and left out for one node.
+func TestFormatsShowNodes(t *testing.T) {
+	r := sampleReport()
+	r.Nodes = []analyze.NodeUse{
+		{Node: "gpu-b", GPU: "h100-80gb", GPUs: 8, Pods: 1, OfferedGPUHours: 192, RequestedGPUHours: 48, Activity: 0.41, Measured: true, Cost: 768, Priced: true, WasteGPUHours: 144},
+		{Node: "gpu-a", GPU: "unknown", GPUs: 2.5, Pods: 2, OfferedGPUHours: 192, RequestedGPUHours: 192},
+	}
+	var text, md strings.Builder
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\nNodes\n  NODE   GPU        GPUS  PODS  OFFERED  REQUESTED       ACTIVITY  COST      WASTE GPU-HOURS\n",
+		"  gpu-b  h100-80gb  8     1     192.0    48.0 (25.0%)    41.0%     $768.00   144.0\n",
+		"  gpu-a  -          2.5   2     192.0    192.0 (100.0%)  n/a       unpriced  0.0\n",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := "| gpu-b | h100-80gb | 8 | 1 | 192.0 | 48.0 (25.0%) | 41.0% | $768.00 | 144.0 GPU-h |"; !strings.Contains(md.String(), want) {
+		t.Errorf("markdown lacks %q:\n%s", want, md.String())
+	}
+	r.Nodes = r.Nodes[:1]
+	text.Reset()
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(text.String(), "\nNodes\n") {
+		t.Errorf("a table for one node:\n%s", text.String())
+	}
+}

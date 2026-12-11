@@ -3,6 +3,8 @@ package report
 import (
 	"fmt"
 	"io"
+	"math"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 
@@ -136,6 +138,22 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			}
 			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s\t%s\t%s\n", ns.Namespace, ns.Pods, hours(ns.GPUHours),
 				costCell(ns.Cost, ns.Priced, r.Currency), energyCell(ns.EnergyKWh), activityCell(ns.Activity, ns.Measured), waste)
+		}
+		tw.Flush()
+	}
+
+	if len(r.Nodes) > 1 {
+		b.printf("\nNodes\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  NODE\tGPU\tGPUS\tPODS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for i, n := range r.Nodes {
+			if i == o.MaxWorkloads {
+				fmt.Fprintf(tw, "  … %d more\t\t\t\t\t\t\t\t\n", len(r.Nodes)-i)
+				break
+			}
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%d\t%s\t%s (%s)\t%s\t%s\t%s\n", truncate(n.Node, 40), gpuCell(n.GPU), trimFloat(n.GPUs), n.Pods,
+				hours(n.OfferedGPUHours), hours(n.RequestedGPUHours), share(n.RequestedGPUHours, n.OfferedGPUHours),
+				activityCell(n.Activity, n.Measured), costCell(n.Cost, n.Priced, r.Currency), hours(n.WasteGPUHours))
 		}
 		tw.Flush()
 	}
@@ -364,3 +382,14 @@ func energyLines(r *analyze.Report) []string {
 	}
 	return out
 }
+
+// gpuCell is a node's GPU product, or a dash when no source named it.
+func gpuCell(product string) string {
+	if product == "" || product == "unknown" {
+		return "-"
+	}
+	return product
+}
+
+// trimFloat is a count that is usually whole: "8", and "2.5" for a node of shared GPUs.
+func trimFloat(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }

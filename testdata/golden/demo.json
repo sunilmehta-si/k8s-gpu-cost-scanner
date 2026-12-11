@@ -396,6 +396,60 @@
       "waste_cost": 0
     }
   ],
+  "nodes": [
+    {
+      "node": "gpu-h100-b",
+      "gpu": "h100-80gb",
+      "gpus": 8,
+      "pods": 4,
+      "offered_gpu_hours": 192.6666666666661,
+      "requested_gpu_hours": 148.7499999999996,
+      "activity": 0.43052907563025206,
+      "measured": true,
+      "cost": 770.6666666666644,
+      "priced": true,
+      "waste_gpu_hours": 76.08333333333307
+    },
+    {
+      "node": "gpu-h100-a",
+      "gpu": "h100-80gb",
+      "gpus": 8,
+      "pods": 2,
+      "offered_gpu_hours": 192.6666666666661,
+      "requested_gpu_hours": 192.6666666666661,
+      "activity": 0.47443602941176477,
+      "measured": true,
+      "cost": 770.6666666666644,
+      "priced": true,
+      "waste_gpu_hours": 96.33333333333304
+    },
+    {
+      "node": "gpu-l4-a",
+      "gpu": "l4",
+      "gpus": 4,
+      "pods": 4,
+      "offered_gpu_hours": 96.33333333333304,
+      "requested_gpu_hours": 96.33333333333304,
+      "activity": 0.08678330449826992,
+      "measured": true,
+      "cost": 67.43333333333312,
+      "priced": true,
+      "waste_gpu_hours": 40.91666666666654
+    },
+    {
+      "node": "gpu-l4-b",
+      "gpu": "l4",
+      "gpus": 1,
+      "pods": 1,
+      "offered_gpu_hours": 24.08333333333326,
+      "requested_gpu_hours": 24.08333333333326,
+      "activity": 0.22837370242214483,
+      "measured": true,
+      "cost": 16.85833333333328,
+      "priced": true,
+      "waste_gpu_hours": 13
+    }
+  ],
   "hours": [
     {
       "hour": 0,

@@ -113,6 +113,13 @@ Namespaces
   batch      1     16.2       $64.67     5.2    44.2%     $32.33 (8.1 GPU-h)
   training   1     12.2       $48.67     7.4    92.0%     0.0 GPU-h
 
+Nodes
+  NODE        GPU        GPUS  PODS  OFFERED  REQUESTED       ACTIVITY  COST     WASTE GPU-HOURS
+  gpu-h100-b  h100-80gb  8     4     192.7    148.7 (77.2%)   43.1%     $770.67  76.1
+  gpu-h100-a  h100-80gb  8     2     192.7    192.7 (100.0%)  47.4%     $770.67  96.3
+  gpu-l4-a    l4         4     4     96.3     96.3 (100.0%)   8.7%      $67.43   40.9
+  gpu-l4-b    l4         1     1     24.1     24.1 (100.0%)   22.8%     $16.86   13.0
+
 Workloads by GPU-hours
   WORKLOAD                          PODS  GPU-HOURS  COST       KWH   ACTIVITY  WASTE GPU-HOURS
   ml/Deployment/llama-70b           3     289.0      $1,156.00  99.7  47.4%     96.3

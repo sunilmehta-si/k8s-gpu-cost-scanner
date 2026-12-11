@@ -78,6 +78,16 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("\n")
 	}
 
+	if len(r.Nodes) > 1 {
+		b.printf("### Nodes\n\n| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|\n")
+		for _, n := range r.Nodes {
+			b.printf("| %s | %s | %s | %d | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(n.Node), gpuCell(n.GPU), trimFloat(n.GPUs), n.Pods,
+				hours(n.OfferedGPUHours), hours(n.RequestedGPUHours), share(n.RequestedGPUHours, n.OfferedGPUHours),
+				activityCell(n.Activity, n.Measured), costCell(n.Cost, n.Priced, r.Currency), hours(n.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
 	if lines := hourLines(r); len(lines) > 0 {
 		b.printf("### GPUs by hour of day (UTC)\n\n```text\n%s\n```\n\n", strings.Join(lines, "\n"))
 	}

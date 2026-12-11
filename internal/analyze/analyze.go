@@ -117,6 +117,8 @@ type Report struct {
 	Models     []ModelCost     `json:"models"`
 	Workloads  []WorkloadCost  `json:"workloads"`
 	Namespaces []NamespaceCost `json:"namespaces"`
+	// Nodes is the fleet node by node.
+	Nodes []NodeUse `json:"nodes"`
 	// Hours is the fleet by hour of the day: when its GPUs are requested, and when they work.
 	Hours      []HourUse         `json:"hours"`
 	Findings   []Finding         `json:"findings"`
@@ -266,6 +268,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	}
 	r.Models, r.Workloads = a.costs()
 	r.Namespaces = a.namespaces()
+	r.Nodes = a.nodes()
 	r.Hours = a.hours()
 	r.BlindSpots = a.blindSpots()
 	return r
