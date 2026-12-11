@@ -280,3 +280,24 @@ func TestScanCarbonIntensityAndEnergyPrice(t *testing.T) {
 		t.Errorf("a negative intensity: exit %d", code)
 	}
 }
+
+func TestScanHTML(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	out := filepath.Join(t.TempDir(), "report.html")
+	code, _, errOut := run("scan", "--snapshot", demo, "--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "-o", "html", "--out", out)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<!DOCTYPE html>", "<h2>Findings</h2>", "<td>GPU005</td>", "<h2>GPUs by hour of day (UTC)</h2>", "<h2>Nodes</h2>", "<td>gpu-h100-a</td>", "</html>"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "pdf"); code != 2 || !strings.Contains(errOut, "want table, json, markdown, csv or html") {
+		t.Errorf("an unknown format: exit %d: %s", code, errOut)
+	}
+}

@@ -21,6 +21,10 @@
   totals and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
   reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
   a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
+- `-o html` writes the report as one self-contained page: summary tiles, findings with their evidence folded
+  under each, the tables, and a chart of GPUs offered, requested and active by hour of day with a hover readout
+  and a table view. It fetches nothing, so it opens from a file or a CI artifact; it follows the reader's light or
+  dark setting.
 - The summary gives the waste at the window's rate over a month of 730 hours, in money when priced and in
   GPU-hours otherwise (`waste_cost_per_month`, `waste_gpu_hours_per_month` in the JSON).
 - A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,

@@ -205,7 +205,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	conn.register(fs)
 	snapPath := fs.String("snapshot", "", "analyse this recorded snapshot instead of querying Prometheus")
 	saveTo := fs.String("save-snapshot", "", "also save the collected snapshot to `FILE` (.gz to compress)")
-	output := fs.String("o", "table", "output format: table, json, markdown or csv")
+	output := fs.String("o", "table", "output format: table, json, markdown, csv or html")
 	outFile := fs.String("out", "", "write the report to `FILE` instead of standard output")
 	verbose := fs.Bool("verbose", false, "show advice findings, collection progress and the PromQL used")
 	pricesFile := fs.String("prices", "", "GPU prices CSV `FILE` (columns gpu, price_per_gpu_hour)")
@@ -381,8 +381,10 @@ func renderer(format string, verbose bool) (func(io.Writer, *analyze.Report) err
 		return report.Markdown, nil
 	case "csv":
 		return report.CSV, nil
+	case "html":
+		return report.HTML, nil
 	}
-	return nil, usagef("-o %q: want table, json, markdown or csv", format)
+	return nil, usagef("-o %q: want table, json, markdown, csv or html", format)
 }
 
 func checkThresholds(t analyze.Thresholds) error {

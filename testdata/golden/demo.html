@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU cost report · 1d window ending 2026-11-01 00:00 UTC</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+  --series-1: #257de0; --series-2: #f47230;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+    --series-1: #338ced; --series-2: #e76624;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 48px; }
+h1 { font-size: 20px; margin: 0 0 2px; }
+h2 { font-size: 15px; margin: 0 0 10px; }
+.sub, .note, th, .legend, caption { color: var(--ink-2); }
+.sub { margin: 0 0 20px; }
+section, .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
+section { padding: 16px; margin: 0 0 16px; overflow-x: auto; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 0 0 16px; }
+.tile { padding: 12px 14px; }
+.tile .label { color: var(--ink-2); font-size: 12px; }
+.tile .value { font-size: 22px; font-weight: 600; line-height: 1.3; }
+.tile .note { font-size: 12px; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: 6px 12px 6px 0; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { font-weight: 500; font-size: 12px; white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr:last-child td { border-bottom: 0; }
+code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; overflow-wrap: anywhere; }
+details { margin: 4px 0 0; }
+summary { cursor: pointer; color: var(--ink-2); font-size: 12px; }
+ul { margin: 6px 0; padding-left: 18px; }
+.sev { white-space: nowrap; }
+.chart { position: relative; max-width: 760px; }
+svg { display: block; width: 100%; height: auto; }
+svg text { fill: var(--ink-2); font-size: 11px; }
+.grid { stroke: var(--grid); stroke-width: 1; }
+.base { stroke: var(--axis); stroke-width: 1; }
+.line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.requested { stroke: var(--series-1); }
+.active { stroke: var(--series-2); }
+.offered { stroke: var(--axis); stroke-width: 1; fill: none; }
+.area { fill: var(--series-2); opacity: 0.1; }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.dot.requested { fill: var(--series-1); } .dot.active { fill: var(--series-2); } .dot.offered { fill: var(--axis); }
+.cross { stroke: var(--axis); stroke-width: 1; }
+.hover { display: none; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12px; margin: 0 0 6px; }
+.key { display: inline-block; width: 14px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.key.requested { border-color: var(--series-1); } .key.active { border-color: var(--series-2); } .key.offered { border-color: var(--axis); border-top-width: 1px; }
+.tip { position: absolute; top: 8px; display: none; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 6px; padding: 6px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.12); white-space: nowrap; }
+.tip b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tip .row { display: flex; align-items: center; gap: 6px; }
+.tip .name { color: var(--ink-2); }
+footer { color: var(--ink-2); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+<h1>GPU cost report</h1>
+<p class="sub">1d window ending 2026-11-01 00:00 UTC · http://prometheus</p>
+
+<div class="tiles">
+<div class="tile"><div class="label">Recoverable waste</div><div class="value">$727.41</div><div class="note">226.3 GPU-hours · 10 findings (4 high, 3 medium, 1 low, 2 info)</div></div>
+<div class="tile"><div class="label">Requested</div><div class="value">461.8 GPU-hours</div><div class="note">91.3% of the 505.7 offered</div></div>
+<div class="tile"><div class="label">GPU activity</div><div class="value">36.7%</div><div class="note">over the 100.0% of requested GPU-hours DCGM measured</div></div>
+<div class="tile"><div class="label">Cost</div><div class="value">$1,449.96</div><div class="note">$1,625.62 for every allocatable GPU</div></div>
+<div class="tile"><div class="label">Energy</div><div class="value">129.3 kWh</div><div class="note">power reported for 100.0% of GPU-hours</div></div>
+</div>
+<section>
+<ul><li>Waste at this rate $22,125.34 a month (6,884 GPU-hours over 730 hours)</li><li>Idle time in serving pods: 21.0 GPU-hours (advice: only scaling to zero or sharing recovers it)</li>
+</ul>
+</section>
+
+<section>
+<h2>Findings</h2>
+<table>
+<thead><tr><th>Severity</th><th>Rule</th><th>Finding</th><th class="n">Waste</th></tr></thead>
+<tbody>
+<tr>
+<td class="sev">▲ high</td>
+<td>GPU005</td>
+<td>More replicas than the peak load needed<br><code>ml/Deployment/llama-70b</code>
+<details><summary>Evidence and fix</summary><ul><li>ran up to 3 replicas of meta-llama/Llama-3.3-70B-Instruct</li><li>the KV cache in use across all replicas peaked at 105.0% of one replica&#39;s cache</li><li>at most 2 replicas were needed to keep each under 80.0% KV use, at the busiest step</li><li>no request waited in a queue at any replica</li></ul><p>Cap the workload at 2 replicas, or let an autoscaler follow the load: scale on KV cache use or requests in the system, which track an LLM server&#39;s capacity, not on CPU. Keep a replica of headroom if the peak in this window was not the busiest you expect.</p></details></td>
+<td class="n">$385.33 (96.3 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">▲ high</td>
+<td>GPU004</td>
+<td>GPUs no pod requested<br><code>node/gpu-h100-b</code>
+<details><summary>Evidence and fix</summary><ul><li>offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average</li><li>22.8% of the node&#39;s GPU time (43.9 GPU-hours) no pod requested</li><li>the DCGM exporter measured the node&#39;s GPUs for 43.9 GPU-hours of that: they averaged 0.0% activity</li></ul><p>Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. If pods are pending at the same time, the free GPUs are split across nodes in pieces too small for them.</p></details></td>
+<td class="n">$175.67 (43.9 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">▲ high</td>
+<td>GPU002</td>
+<td>Model served no traffic<br><code>ml/Deployment/legacy-mistral</code>
+<details><summary>Evidence and fix</summary><ul><li>held 1 GPU for 24.1 hours of the window</li><li>vLLM (mistralai/Mistral-7B-Instruct-v0.3) finished 0 requests and generated 0 tokens in the window</li><li>GPU activity averaged 0.0%</li></ul><p>Scale the model to zero while nothing calls it (KServe minReplicas: 0, a KEDA ScaledObject with minReplicaCount: 0, or Knative), or remove it if nothing should. Check first that clients are not failing to reach it: a broken route also shows as no traffic.</p></details></td>
+<td class="n">$16.86 (24.1 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">▲ high</td>
+<td>GPU001</td>
+<td>GPUs held but never used<br><code>research/Pod/notebook-ana</code>
+<details><summary>Evidence and fix</summary><ul><li>held 1 GPU for 24.1 hours of the window</li><li>GPU activity: average 0.0%, 95th percentile 0.0%, peak 0.0% (DCGM, 100.0% of the time measured)</li><li>average power draw 60 W across its GPUs</li><li>GPU memory peaked at 2.0% of capacity: something was loaded, nothing ran on it</li></ul><p>Find out why the pod holds GPUs it does not use (a finished job waiting to be cleaned up, a notebook left running, a GPU request on a container that needs none) and release them: delete the pod, set a TTL on finished Jobs, or cull idle notebooks.</p></details></td>
+<td class="n">$96.33 (24.1 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">◆ medium</td>
+<td>GPU003</td>
+<td>Engine asleep while holding GPUs<br><code>rl/Deployment/policy-server</code>
+<details><summary>Evidence and fix</summary><ul><li>held 1 GPU for 24.1 hours of the window</li><li>vLLM engine for rl/policy-8b was asleep 69.9% of that time (vllm:engine_sleep_state)</li><li>GPU activity averaged 0.0% while the engine slept</li></ul><p>Sleep mode releases GPU memory, not the GPU. If the model sleeps this much, scale the pod to zero and back instead, or run the models that take turns sleeping in one pod so they share the GPU.</p></details></td>
+<td class="n">$11.78 (16.8 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">◆ medium</td>
+<td>GPU008</td>
+<td>Model idle for hours at a stretch<br><code>support/Deployment/helpdesk-phi4</code>
+<details><summary>Evidence and fix</summary><ul><li>vLLM (microsoft/phi-4) had no request running on any replica for 14.0 hours, in 2 stretches of 2.0 hours or more</li><li>idle Oct 31 00:00 to 07:55 UTC (8.0 h), Oct 31 18:00 to Nov 1 00:00 UTC (6.0 h)</li><li>GPU activity averaged 0.0% in those stretches</li><li>counted without the first 30 minutes of each stretch, for the delay before scaling down and the start after</li></ul><p>Scale the model to zero while nothing calls it and back when a request comes: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the request rate at the gateway, or on a cron trigger when the idle hours are the same every day. The first request after a stretch waits for the model to load, so check that start time is acceptable.</p></details></td>
+<td class="n">$9.10 (13.0 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">◆ medium</td>
+<td>GPU010</td>
+<td>Pod used only some of its GPUs<br><code>batch/Job/distill-bert</code>
+<details><summary>Evidence and fix</summary><ul><li>held 2 GPUs for 8.1 hours and used 1 of them: GPU 6 stayed under 5.0% activity at the 95th percentile (peak 0.0%)</li><li>the GPU it used averaged 88.5%</li><li>the idle GPU had next to no memory in use: the workload never touched it</li></ul><p>Request the GPUs the workload uses, or make it use the ones it has: check the tensor-parallel size or device list a model server was started with, the number of processes a training job launches (one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the container.</p></details></td>
+<td class="n">$32.33 (8.1 GPU-h)</td>
+</tr>
+<tr>
+<td class="sev">● low</td>
+<td>GPU006</td>
+<td>Serving pod busy for a small share of its time<br><code>ml/Deployment/qwen-7b</code>
+<details><summary>Evidence and fix</summary><ul><li>held 1 GPU for 24.1 hours of the window</li><li>vLLM (Qwen/Qwen2.5-7B-Instruct) had a request running in 12.8% of the steps, at most 2 at once</li><li>finished 1075 requests and generated 236444 tokens</li></ul><p>If the traffic comes in bursts, scale to zero between them (KServe, KEDA or Knative), weighing the model&#39;s cold start against the idle hours. Otherwise share the GPU: run several small models on one GPU, use MIG slices, or route this model&#39;s traffic to a pool that serves others.</p></details></td>
+<td class="n">21.0 idle GPU-h</td>
+</tr>
+<tr>
+<td class="sev">○ info</td>
+<td>GPU009</td>
+<td>GPU pods unschedulable while GPUs sat free<br><code>eval/Job/sweep</code>
+<details><summary>Evidence and fix</summary><ul><li>1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours</li><li>for 6.1 of those hours 1 to 3 GPUs were free in the fleet, fewer than the pod asks for</li></ul><p>The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs the other findings name (idle pods, a model nobody calls, replicas beyond the peak) before adding nodes, or let the workload run on fewer GPUs.</p></details></td>
+<td class="n">advice</td>
+</tr>
+<tr>
+<td class="sev">○ info</td>
+<td>GPU007</td>
+<td>Work much smaller than the GPU<br><code>search/Deployment/embedder</code>
+<details><summary>Evidence and fix</summary><ul><li>GPU activity: average 12.0%, 95th percentile 12.5% over 24.1 hours</li></ul><p>Try a MIG slice or a smaller GPU type for this workload, or share the GPU with another workload. Check the model&#39;s weights fit first: GPU memory use does not show it, because inference servers reserve most of the memory up front.</p></details></td>
+<td class="n">advice</td>
+</tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>GPUs by hour of day (UTC)</h2>
+<div class="legend"><span><i class="key requested"></i>requested</span><span><i class="key active"></i>active (requested × activity)</span><span><i class="key offered"></i>offered</span></div>
+<div class="chart" id="hours">
+<svg viewBox="0 0 760 240" role="img" tabindex="0" aria-label="GPUs offered, requested and active by hour of day. Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.">
+<line class="grid" x1="40" x2="652" y1="204" y2="204"/><text x="40" dx="-6" y="204" dy="4" text-anchor="end">0</text>
+<line class="grid" x1="40" x2="652" y1="166" y2="166"/><text x="40" dx="-6" y="166" dy="4" text-anchor="end">5</text>
+<line class="grid" x1="40" x2="652" y1="128" y2="128"/><text x="40" dx="-6" y="128" dy="4" text-anchor="end">10</text>
+<line class="grid" x1="40" x2="652" y1="90" y2="90"/><text x="40" dx="-6" y="90" dy="4" text-anchor="end">15</text>
+<line class="grid" x1="40" x2="652" y1="52" y2="52"/><text x="40" dx="-6" y="52" dy="4" text-anchor="end">20</text>
+<line class="grid" x1="40" x2="652" y1="14" y2="14"/><text x="40" dx="-6" y="14" dy="4" text-anchor="end">25</text>
+<line class="base" x1="40" x2="652" y1="204" y2="204"/>
+<text x="40" y="204" dy="16" text-anchor="middle">00:00</text>
+<text x="199.7" y="204" dy="16" text-anchor="middle">06:00</text>
+<text x="359.3" y="204" dy="16" text-anchor="middle">12:00</text>
+<text x="519" y="204" dy="16" text-anchor="middle">18:00</text>
+<text x="652" y="204" dy="16" text-anchor="middle">23:00</text>
+<path class="area" d="M40.0 173.8L66.6 178.6L93.2 164.9L119.8 166.1L146.4 163.6L173.0 162.1L199.7 157.4L226.3 153.7L252.9 152.3L279.5 149.4L306.1 143.1L332.7 139.6L359.3 134.5L385.9 133.0L412.5 130.5L439.1 134.5L465.7 128.6L492.3 132.5L519.0 139.4L545.6 145.0L572.2 149.0L598.8 155.5L625.4 159.4L652.0 165.4L652.0 204.0L40.0 204.0Z"/>
+<path class="offered" d="M40.0 44.4L66.6 44.4L93.2 44.4L119.8 44.4L146.4 44.4L173.0 44.4L199.7 44.4L226.3 44.4L252.9 44.4L279.5 44.4L306.1 44.4L332.7 44.4L359.3 44.4L385.9 44.4L412.5 44.4L439.1 44.4L465.7 44.4L492.3 44.4L519.0 44.4L545.6 44.4L572.2 44.4L598.8 44.4L625.4 44.4L652.0 44.4"/>
+<path class="line requested" d="M40.0 66.0L66.6 67.2L93.2 52.0L119.8 52.0L146.4 52.0L173.0 52.0L199.7 52.0L226.3 52.0L252.9 65.9L279.5 67.2L306.1 67.2L332.7 67.2L359.3 67.2L385.9 67.2L412.5 67.2L439.1 67.2L465.7 52.0L492.3 52.0L519.0 52.0L545.6 52.0L572.2 52.0L598.8 52.0L625.4 52.0L652.0 52.0"/>
+<path class="line active" d="M40.0 173.8L66.6 178.6L93.2 164.9L119.8 166.1L146.4 163.6L173.0 162.1L199.7 157.4L226.3 153.7L252.9 152.3L279.5 149.4L306.1 143.1L332.7 139.6L359.3 134.5L385.9 133.0L412.5 130.5L439.1 134.5L465.7 128.6L492.3 132.5L519.0 139.4L545.6 145.0L572.2 149.0L598.8 155.5L625.4 159.4L652.0 165.4"/>
+<text x="652" dx="8" y="169.4">active 5.1</text>
+<text x="652" dx="8" y="56">requested 20.0</text>
+<g class="hover"><line class="cross" y1="14" y2="204"/><circle class="dot offered" r="4"/><circle class="dot requested" r="4"/><circle class="dot active" r="4"/></g>
+</svg>
+<div class="tip" role="status"></div>
+</div>
+<p class="note">Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.</p>
+<details><summary>Table view</summary>
+<table><thead><tr><th>Hour (UTC)</th><th class="n">Offered GPUs</th><th class="n">Requested GPUs</th><th class="n">Active GPUs</th></tr></thead>
+<tbody><tr><td>00:00</td><td class="n">21.0</td><td class="n">18.2</td><td class="n">4.0</td></tr><tr><td>01:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">3.3</td></tr><tr><td>02:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.1</td></tr><tr><td>03:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.0</td></tr><tr><td>04:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.3</td></tr><tr><td>05:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.5</td></tr><tr><td>06:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">6.1</td></tr><tr><td>07:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">6.6</td></tr><tr><td>08:00</td><td class="n">21.0</td><td class="n">18.2</td><td class="n">6.8</td></tr><tr><td>09:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">7.2</td></tr><tr><td>10:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">8.0</td></tr><tr><td>11:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">8.5</td></tr><tr><td>12:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">9.1</td></tr><tr><td>13:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">9.3</td></tr><tr><td>14:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">9.7</td></tr><tr><td>15:00</td><td class="n">21.0</td><td class="n">18.0</td><td class="n">9.2</td></tr><tr><td>16:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">9.9</td></tr><tr><td>17:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">9.4</td></tr><tr><td>18:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">8.5</td></tr><tr><td>19:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">7.8</td></tr><tr><td>20:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">7.2</td></tr><tr><td>21:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">6.4</td></tr><tr><td>22:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.9</td></tr><tr><td>23:00</td><td class="n">21.0</td><td class="n">20.0</td><td class="n">5.1</td></tr></tbody></table>
+</details>
+<script>
+(function () {
+  var points = [{"hour":0,"x":40,"Offered":"21.0","Requested":"18.2","Active":"4.0","yo":44.4,"yr":66,"ya":173.8,"measured":true},{"hour":1,"x":66.6,"Offered":"21.0","Requested":"18.0","Active":"3.3","yo":44.4,"yr":67.2,"ya":178.6,"measured":true},{"hour":2,"x":93.2,"Offered":"21.0","Requested":"20.0","Active":"5.1","yo":44.4,"yr":52,"ya":164.9,"measured":true},{"hour":3,"x":119.8,"Offered":"21.0","Requested":"20.0","Active":"5.0","yo":44.4,"yr":52,"ya":166.1,"measured":true},{"hour":4,"x":146.4,"Offered":"21.0","Requested":"20.0","Active":"5.3","yo":44.4,"yr":52,"ya":163.6,"measured":true},{"hour":5,"x":173,"Offered":"21.0","Requested":"20.0","Active":"5.5","yo":44.4,"yr":52,"ya":162.1,"measured":true},{"hour":6,"x":199.7,"Offered":"21.0","Requested":"20.0","Active":"6.1","yo":44.4,"yr":52,"ya":157.4,"measured":true},{"hour":7,"x":226.3,"Offered":"21.0","Requested":"20.0","Active":"6.6","yo":44.4,"yr":52,"ya":153.7,"measured":true},{"hour":8,"x":252.9,"Offered":"21.0","Requested":"18.2","Active":"6.8","yo":44.4,"yr":65.9,"ya":152.3,"measured":true},{"hour":9,"x":279.5,"Offered":"21.0","Requested":"18.0","Active":"7.2","yo":44.4,"yr":67.2,"ya":149.4,"measured":true},{"hour":10,"x":306.1,"Offered":"21.0","Requested":"18.0","Active":"8.0","yo":44.4,"yr":67.2,"ya":143.1,"measured":true},{"hour":11,"x":332.7,"Offered":"21.0","Requested":"18.0","Active":"8.5","yo":44.4,"yr":67.2,"ya":139.6,"measured":true},{"hour":12,"x":359.3,"Offered":"21.0","Requested":"18.0","Active":"9.1","yo":44.4,"yr":67.2,"ya":134.5,"measured":true},{"hour":13,"x":385.9,"Offered":"21.0","Requested":"18.0","Active":"9.3","yo":44.4,"yr":67.2,"ya":133,"measured":true},{"hour":14,"x":412.5,"Offered":"21.0","Requested":"18.0","Active":"9.7","yo":44.4,"yr":67.2,"ya":130.5,"measured":true},{"hour":15,"x":439.1,"Offered":"21.0","Requested":"18.0","Active":"9.2","yo":44.4,"yr":67.2,"ya":134.5,"measured":true},{"hour":16,"x":465.7,"Offered":"21.0","Requested":"20.0","Active":"9.9","yo":44.4,"yr":52,"ya":128.6,"measured":true},{"hour":17,"x":492.3,"Offered":"21.0","Requested":"20.0","Active":"9.4","yo":44.4,"yr":52,"ya":132.5,"measured":true},{"hour":18,"x":519,"Offered":"21.0","Requested":"20.0","Active":"8.5","yo":44.4,"yr":52,"ya":139.4,"measured":true},{"hour":19,"x":545.6,"Offered":"21.0","Requested":"20.0","Active":"7.8","yo":44.4,"yr":52,"ya":145,"measured":true},{"hour":20,"x":572.2,"Offered":"21.0","Requested":"20.0","Active":"7.2","yo":44.4,"yr":52,"ya":149,"measured":true},{"hour":21,"x":598.8,"Offered":"21.0","Requested":"20.0","Active":"6.4","yo":44.4,"yr":52,"ya":155.5,"measured":true},{"hour":22,"x":625.4,"Offered":"21.0","Requested":"20.0","Active":"5.9","yo":44.4,"yr":52,"ya":159.4,"measured":true},{"hour":23,"x":652,"Offered":"21.0","Requested":"20.0","Active":"5.1","yo":44.4,"yr":52,"ya":165.4,"measured":true}], root = document.getElementById("hours"), svg = root.querySelector("svg");
+  var hover = svg.querySelector(".hover"), cross = hover.querySelector("line"), tip = root.querySelector(".tip");
+  var dots = { YO: hover.querySelector(".offered"), YR: hover.querySelector(".requested"), YA: hover.querySelector(".active") };
+  var at = -1;
+  function row(cls, value, name) {
+    var r = document.createElement("div"), k = document.createElement("i"), b = document.createElement("b"), n = document.createElement("span");
+    r.className = "row"; k.className = "key " + cls; b.textContent = value; n.className = "name"; n.textContent = name;
+    r.appendChild(k); r.appendChild(b); r.appendChild(n); return r;
+  }
+  function show(i) {
+    if (i < 0 || i >= points.length) { return; }
+    at = i;
+    var p = points[i], scale = svg.getBoundingClientRect().width /  760 ;
+    hover.style.display = "block";
+    cross.setAttribute("x1", p.x); cross.setAttribute("x2", p.x);
+    dots.YO.setAttribute("cx", p.x); dots.YO.setAttribute("cy", p.yo);
+    dots.YR.setAttribute("cx", p.x); dots.YR.setAttribute("cy", p.yr);
+    dots.YA.setAttribute("cx", p.x); dots.YA.setAttribute("cy", p.ya);
+    dots.YA.style.display = p.measured ? "" : "none";
+    tip.textContent = "";
+    var head = document.createElement("div"); head.className = "name";
+    head.textContent = ("0" + p.hour).slice(-2) + ":00 UTC"; tip.appendChild(head);
+    tip.appendChild(row("offered", p.Offered, "offered"));
+    tip.appendChild(row("requested", p.Requested, "requested"));
+    tip.appendChild(row("active", p.Active, "active"));
+    tip.style.display = "block";
+    var left = p.x * scale + 12;
+    if (left + tip.offsetWidth > root.clientWidth) { left = p.x * scale - tip.offsetWidth - 12; }
+    tip.style.left = Math.max(0, left) + "px";
+  }
+  function hide() { hover.style.display = "none"; tip.style.display = "none"; at = -1; }
+  svg.addEventListener("pointermove", function (e) {
+    var box = svg.getBoundingClientRect(), x = (e.clientX - box.left) *  760  / box.width, best = 0;
+    for (var i = 1; i < points.length; i++) { if (Math.abs(points[i].x - x) < Math.abs(points[best].x - x)) { best = i; } }
+    show(best);
+  });
+  svg.addEventListener("pointerleave", hide);
+  svg.addEventListener("focus", function () { show(at < 0 ? 0 : at); });
+  svg.addEventListener("blur", hide);
+  svg.addEventListener("keydown", function (e) {
+    if (e.key === "ArrowRight") { show(Math.min(points.length - 1, at + 1)); e.preventDefault(); }
+    if (e.key === "ArrowLeft") { show(Math.max(0, at - 1)); e.preventDefault(); }
+  });
+})();
+</script>
+</section>
+
+<section>
+<h2>Nodes</h2>
+<table>
+<thead><tr><th>Node</th><th>GPU</th><th class="n">GPUs</th><th class="n">Pods</th><th class="n">Offered</th><th class="n">Requested</th><th class="n">Activity</th><th class="n">Cost</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+<tr><td>gpu-h100-b</td><td>h100-80gb</td><td class="n">8</td><td class="n">4</td><td class="n">192.7</td><td class="n">148.7 (77.2%)</td><td class="n">43.1%</td><td class="n">$770.67</td><td class="n">76.1</td></tr>
+<tr><td>gpu-h100-a</td><td>h100-80gb</td><td class="n">8</td><td class="n">2</td><td class="n">192.7</td><td class="n">192.7 (100.0%)</td><td class="n">47.4%</td><td class="n">$770.67</td><td class="n">96.3</td></tr>
+<tr><td>gpu-l4-a</td><td>l4</td><td class="n">4</td><td class="n">4</td><td class="n">96.3</td><td class="n">96.3 (100.0%)</td><td class="n">8.7%</td><td class="n">$67.43</td><td class="n">40.9</td></tr>
+<tr><td>gpu-l4-b</td><td>l4</td><td class="n">1</td><td class="n">1</td><td class="n">24.1</td><td class="n">24.1 (100.0%)</td><td class="n">22.8%</td><td class="n">$16.86</td><td class="n">13.0</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>Models</h2>
+<table>
+<thead><tr><th>Model</th><th>Workload</th><th class="n">Replicas</th><th class="n">GPU-hours</th><th class="n">Cost</th><th class="n">kWh</th><th class="n">Activity</th><th class="n">Busy</th><th class="n">Output tokens</th><th class="n">Per 1M tokens</th></tr></thead>
+<tbody>
+<tr><td><code>meta-llama/Llama-3.3-70B-Instruct</code></td><td>ml/Deployment/llama-70b</td><td class="n">3.0 (max 3)</td><td class="n">289.0</td><td class="n">$1,156.00</td><td class="n">99.7</td><td class="n">47.4%</td><td class="n">100.0%</td><td class="n">36.3M</td><td class="n">$31.87</td></tr>
+<tr><td><code>(unnamed)</code></td><td>search/Deployment/embedder</td><td class="n">1.0 (max 1)</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.2</td><td class="n">12.0%</td><td class="n">100.0%</td><td class="n">15.6M input</td><td class="n">$1.08 input</td></tr>
+<tr><td><code>microsoft/phi-4</code></td><td>support/Deployment/helpdesk-phi4</td><td class="n">1.0 (max 1)</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">4.8</td><td class="n">22.8%</td><td class="n">41.5%</td><td class="n">2.2M</td><td class="n">$7.80</td></tr>
+<tr><td><code>mistralai/Mistral-7B-Instruct-v0.3</code></td><td>ml/Deployment/legacy-mistral</td><td class="n">1.0 (max 1)</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">1.4</td><td class="n">0.0%</td><td class="n">0.0%</td><td class="n">0</td><td class="n">no output</td></tr>
+<tr><td><code>rl/policy-8b</code></td><td>rl/Deployment/policy-server</td><td class="n">1.0 (max 1)</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.6</td><td class="n">15.1%</td><td class="n">30.1%</td><td class="n">1.9M</td><td class="n">$8.67</td></tr>
+<tr><td><code>Qwen/Qwen2.5-7B-Instruct</code></td><td>ml/Deployment/qwen-7b</td><td class="n">1.0 (max 1)</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">2.5</td><td class="n">7.7%</td><td class="n">12.8%</td><td class="n">236.4K</td><td class="n">$71.30</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>Namespaces</h2>
+<table>
+<thead><tr><th>Namespace</th><th class="n">Pods</th><th class="n">GPU-hours</th><th class="n">Cost</th><th class="n">kWh</th><th class="n">Activity</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+<tr><td>ml</td><td class="n">5</td><td class="n">337.2</td><td class="n">$1,189.72</td><td class="n">103.7</td><td class="n">41.2%</td><td class="n">120.4</td></tr>
+<tr><td>research</td><td class="n">1</td><td class="n">24.1</td><td class="n">$96.33</td><td class="n">1.4</td><td class="n">0.0%</td><td class="n">24.1</td></tr>
+<tr><td>rl</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.6</td><td class="n">15.1%</td><td class="n">16.8</td></tr>
+<tr><td>search</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.2</td><td class="n">12.0%</td><td class="n">0.0</td></tr>
+<tr><td>support</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">4.8</td><td class="n">22.8%</td><td class="n">13.0</td></tr>
+<tr><td>batch</td><td class="n">1</td><td class="n">16.2</td><td class="n">$64.67</td><td class="n">5.2</td><td class="n">44.2%</td><td class="n">8.1</td></tr>
+<tr><td>training</td><td class="n">1</td><td class="n">12.2</td><td class="n">$48.67</td><td class="n">7.4</td><td class="n">92.0%</td><td class="n">0.0</td></tr>
+</tbody>
+</table>
+</section>
+
+<section>
+<h2>Workloads by GPU-hours</h2>
+<table>
+<thead><tr><th>Workload</th><th class="n">Pods</th><th class="n">GPU-hours</th><th class="n">Cost</th><th class="n">kWh</th><th class="n">Activity</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+<tr><td>ml/Deployment/llama-70b</td><td class="n">3</td><td class="n">289.0</td><td class="n">$1,156.00</td><td class="n">99.7</td><td class="n">47.4%</td><td class="n">96.3</td></tr>
+<tr><td>ml/Deployment/legacy-mistral</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">1.4</td><td class="n">0.0%</td><td class="n">24.1</td></tr>
+<tr><td>ml/Deployment/qwen-7b</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">2.5</td><td class="n">7.7%</td><td class="n">0.0</td></tr>
+<tr><td>research/Pod/notebook-ana</td><td class="n">1</td><td class="n">24.1</td><td class="n">$96.33</td><td class="n">1.4</td><td class="n">0.0%</td><td class="n">24.1</td></tr>
+<tr><td>rl/Deployment/policy-server</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.6</td><td class="n">15.1%</td><td class="n">16.8</td></tr>
+<tr><td>search/Deployment/embedder</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">3.2</td><td class="n">12.0%</td><td class="n">0.0</td></tr>
+<tr><td>support/Deployment/helpdesk-phi4</td><td class="n">1</td><td class="n">24.1</td><td class="n">$16.86</td><td class="n">4.8</td><td class="n">22.8%</td><td class="n">13.0</td></tr>
+<tr><td>batch/Job/distill-bert</td><td class="n">1</td><td class="n">16.2</td><td class="n">$64.67</td><td class="n">5.2</td><td class="n">44.2%</td><td class="n">8.1</td></tr>
+<tr><td>training/Job/finetune-llama</td><td class="n">1</td><td class="n">12.2</td><td class="n">$48.67</td><td class="n">7.4</td><td class="n">92.0%</td><td class="n">0.0</td></tr>
+</tbody>
+</table>
+</section>
+
+<footer>gpucost VERSION · generated GENERATED · thresholds: idle under 5.0% activity at the 95th percentile, replicas sized to 80.0% KV cache use</footer>
+</main>
+</body>
+</html>
