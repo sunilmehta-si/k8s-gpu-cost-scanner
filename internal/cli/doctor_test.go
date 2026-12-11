@@ -12,10 +12,10 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	for _, want := range []string{
-		"✓ kube-state-metrics: GPU requests for 1 pods on 1 nodes",
+		"✓ kube-state-metrics: GPU requests for 1 pod on 1 node",
 		"! kube-state-metrics: no pod owners",
 		"✓ DCGM exporter before 4.9: graphics-engine activity",
-		"✓ DCGM exporter: activity for 1 of 1 GPU pods, 100.0% of GPU-hours",
+		"✓ DCGM exporter: activity for 1 of 1 GPU pod, 100.0% of GPU-hours",
 		"- DCGM exporter: no power draw (DCGM_FI_DEV_POWER_USAGE), so the report leaves energy out",
 		"- Model servers: none found (vLLM, SGLang, TGI, llama.cpp, TEI or Triton)",
 		"- OpenCost: not found",

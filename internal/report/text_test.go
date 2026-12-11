@@ -23,7 +23,7 @@ func TestText(t *testing.T) {
 		"meta-llama/Llama-3.1-8B-Instruct",
 		"12.3M",
 		"$15.61",
-		"(1 more findings of severity info; --verbose shows them)",
+		"(1 more finding of severity info; --verbose shows it)",
 		"B001 GPU time without activity data · 12.0 GPU-hours (5.0%)",
 	} {
 		if !strings.Contains(out, want) {
@@ -133,5 +133,18 @@ func TestModelsTableShowsRequestsWhereThereAreNoTokenCounts(t *testing.T) {
 		if strings.Count(got, "no output") != 1 {
 			t.Errorf("%s: want one row with no output\n%s", name, got)
 		}
+	}
+}
+
+// One node and one pod are not "1 nodes" and "1 GPU pods".
+func TestTextCountsInTheSingular(t *testing.T) {
+	r := sampleReport()
+	r.Summary.Nodes, r.Summary.Pods = 1, 1
+	var b strings.Builder
+	if err := Text(&b, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.String(), "  1 node · 1 GPU pod · ") || !strings.Contains(b.String(), "(1 more finding of severity info; --verbose shows it)") {
+		t.Errorf("summary line:\n%s", b.String())
 	}
 }

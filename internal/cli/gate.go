@@ -51,7 +51,7 @@ func (g gate) check(r *analyze.Report) error {
 			}
 		}
 		if n > 0 {
-			why = append(why, fmt.Sprintf("%d findings of severity %s or above", n, g.onSeverity))
+			why = append(why, fmt.Sprintf("%s of severity %s or above", count(n, "finding"), g.onSeverity))
 		}
 	}
 	if len(why) == 0 {

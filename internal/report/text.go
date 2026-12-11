@@ -33,8 +33,8 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	b.printf("gpucost · %s window ending %s · %s\n\n", windowText(r), r.Window.End.Format("2006-01-02 15:04 MST"), r.Source)
 
 	b.printf("GPU fleet\n")
-	b.printf("  %d nodes · %d GPU pods · %s GPU-hours offered · %s requested (%s)\n",
-		s.Nodes, s.Pods, hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
+	b.printf("  %s · %s · %s GPU-hours offered · %s requested (%s)\n",
+		plural(s.Nodes, "node"), plural(s.Pods, "GPU pod"), hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
 	if s.MeasuredGPUHours > 0 {
 		b.printf("  GPU activity %s, over the %s of requested GPU-hours DCGM measured\n", pct(s.Activity), share(s.MeasuredGPUHours, s.RequestedGPUHours))
 	}
@@ -95,7 +95,11 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		b.printf("  None. Nothing held GPUs it did not use, by the thresholds in force.\n")
 	}
 	if hidden := len(r.Findings) - shown; hidden > 0 {
-		b.printf("  (%d more findings of severity info; --verbose shows them)\n", hidden)
+		noun, them := "findings", "them"
+		if hidden == 1 {
+			noun, them = "finding", "it"
+		}
+		b.printf("  (%d more %s of severity info; --verbose shows %s)\n", hidden, noun, them)
 	}
 
 	if len(r.Models) > 0 {
