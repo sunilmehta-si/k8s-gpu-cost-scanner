@@ -72,6 +72,10 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("\n")
 	}
 
+	if lines := hourLines(r); len(lines) > 0 {
+		b.printf("### GPUs by hour of day (UTC)\n\n```text\n%s\n```\n\n", strings.Join(lines, "\n"))
+	}
+
 	if len(r.BlindSpots) > 0 {
 		b.printf("### Blind spots\n\n")
 		for _, bs := range r.BlindSpots {

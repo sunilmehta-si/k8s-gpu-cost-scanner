@@ -149,6 +149,13 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		tw.Flush()
 	}
 
+	if lines := hourLines(r); len(lines) > 0 {
+		b.printf("\nGPUs by hour of day (UTC)\n")
+		for _, line := range lines {
+			b.printf("  %s\n", line)
+		}
+	}
+
 	if len(r.BlindSpots) > 0 {
 		b.printf("\nBlind spots: what gpucost could not see\n")
 		for _, bs := range r.BlindSpots {

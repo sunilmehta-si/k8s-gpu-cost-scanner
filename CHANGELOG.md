@@ -14,6 +14,9 @@
 - GPU012, GPUs busy that no pod requested: a node's GPUs ran work at times the scheduler believed them free, from a
   container that reaches GPUs without requesting them or a process on the host. The finding gives the GPU-hours in
   use, what they cost, the GPUs, and the pods the DCGM exporter names on them. It counts no waste.
+- GPUs by hour of day: the report draws, for each hour (UTC), the GPUs offered, requested and active, and names
+  the hours with the fewest and the most GPUs at work. The JSON report carries the same as `hours`. Over a window
+  of several days each hour is the average of the days.
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed

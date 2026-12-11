@@ -150,4 +150,14 @@
 | batch | 1 | 16.2 | $64.67 | 5.2 | 44.2% | 8.1 GPU-h |
 | training | 1 | 12.2 | $48.67 | 7.4 | 92.0% | 0.0 GPU-h |
 
+### GPUs by hour of day (UTC)
+
+```text
+hour       00    06    12    18
+offered    ████████████████████████  21.0 GPUs on average
+requested  ▇▇██████▇▇▇▇▇▇▇▇████████  19.2 GPUs on average
+active     ▂▂▂▂▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▃▃▃▃▂  7.0 GPUs on average
+Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.
+```
+
 <sub>gpucost VERSION · thresholds: idle under 5.0% activity at the 95th percentile, replicas sized to 80.0% KV cache use</sub>
