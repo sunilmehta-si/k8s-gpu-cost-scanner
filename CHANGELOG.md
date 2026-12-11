@@ -21,6 +21,8 @@
   totals and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
   reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
   a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
+- `gpucost render REPORT.json -o FORMAT` writes a report saved with `-o json` in any other format, without
+  querying or analysing again: one scan can feed a job summary, an HTML page and a metrics file.
 - `-o html` writes the report as one self-contained page: summary tiles, findings with their evidence folded
   under each, the tables, and a chart of GPUs offered, requested and active by hour of day with a hover readout
   and a table view. It fetches nothing, so it opens from a file or a CI artifact; it follows the reader's light or

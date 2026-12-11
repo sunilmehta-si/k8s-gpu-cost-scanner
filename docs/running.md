@@ -222,3 +222,13 @@ has the same numbers. The page follows the reader's light or dark setting. Names
 ```bash
 gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o html --out gpu-report.html
 ```
+
+One scan can feed every format. Save the JSON, then `gpucost render` writes it as anything else without asking
+Prometheus again; what it writes is, byte for byte, what the scan would have written in that format. It also reads
+a report long after Prometheus has dropped the metrics behind it.
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o json --out report.json
+gpucost render -o html --out report.html report.json
+gpucost render -o prometheus --out /var/lib/node_exporter/textfile/gpucost.prom report.json
+```

@@ -43,6 +43,7 @@ Usage:
   gpucost scan    --snapshot FILE  [flags]   analyse a recorded window again, offline
   gpucost record  --prometheus URL -o FILE   save a window's raw metrics for later
   gpucost diff    BEFORE.json AFTER.json     compare two JSON reports: new, resolved, changed
+  gpucost render  REPORT.json -o FORMAT      write a saved JSON report as a table, Markdown, HTML or metrics
   gpucost doctor  --prometheus URL           check the cluster exports what gpucost needs
   gpucost explain [RULE]                     what a finding means and how to fix it
   gpucost version                            print the version
@@ -65,6 +66,8 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		err = runRecord(ctx, rest, stdout, stderr)
 	case "diff":
 		err = runDiff(rest, stdout, stderr)
+	case "render":
+		err = runRender(rest, stdout, stderr)
 	case "doctor":
 		err = runDoctor(ctx, rest, stdout, stderr)
 	case "explain":
