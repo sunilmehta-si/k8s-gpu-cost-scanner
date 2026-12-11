@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 )
 
-// version is set at release build time with -ldflags "-X .../internal/cli.version=v0.2.0".
+// version is set at release build time with -ldflags "-X .../internal/cli.version=v0.3.0".
 var version = "dev"
 
 // Version is gpucost's version: the release it was built as, the module version "go install" recorded, or "dev".

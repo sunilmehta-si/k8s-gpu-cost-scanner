@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.3.0] - 2026-12-11
 
 ### Added
 - GPU010, pod used only some of its GPUs: a pod that held two or more GPUs, drove some and left the others under
@@ -18,7 +18,7 @@
   the hours with the fewest and the most GPUs at work. The JSON report carries the same as `hours`. Over a window
   of several days each hour is the average of the days.
 - `gpucost scan --accept FILE` takes findings the fleet's owners have decided to keep out of the findings, the
-  totals and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
+  totals, the tables' waste columns and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
   reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
   a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
 - `gpucost render REPORT.json -o FORMAT` writes a report saved with `-o json` in any other format, without
@@ -50,8 +50,6 @@
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed
-- An accepted finding's GPU-hours are out of the waste columns of the namespace, workload and node tables as
-  well as the total.
 - The methodology says how NVIDIA NIM for LLMs is read: as the vLLM or SGLang engine inside it, whose metrics
   it serves unchanged.
 - `--out FILE` writes the report beside the file and renames it into place, so a reader never sees half a report
@@ -62,6 +60,8 @@
 
 ### Fixed
 - Counts read in the singular: "1 node", "1 GPU pod", "1 more finding".
+- SECURITY.md said every call to Prometheus was a POST; the label values call has been a GET since 0.2.0.
+- The README and the methodology counted eight workloads in the demo fleet; it has ten.
 
 ## [0.2.0] - 2026-12-10
 
