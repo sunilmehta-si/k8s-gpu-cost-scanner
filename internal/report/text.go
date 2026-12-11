@@ -71,6 +71,10 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			b.printf(" · %s GPU-hours\n", hours(f.WasteGPUHours))
 		case f.IdleGPUHours > 0:
 			b.printf(" · %s idle GPU-hours\n", hours(f.IdleGPUHours))
+		case f.BusyGPUHours > 0 && f.Priced:
+			b.printf(" · %s GPU-hours in use · %s charged to nobody\n", hours(f.BusyGPUHours), money(f.BusyCost, r.Currency))
+		case f.BusyGPUHours > 0:
+			b.printf(" · %s GPU-hours in use\n", hours(f.BusyGPUHours))
 		default:
 			b.printf("\n")
 		}

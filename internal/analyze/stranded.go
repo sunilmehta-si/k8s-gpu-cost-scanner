@@ -23,16 +23,20 @@ func (a *analysis) stranded() {
 	window := a.f.Window.Hours()
 	for _, n := range a.f.SortedNodes() {
 		offered := a.f.OfferedGPUHours(n)
-		left := offered - requested[n.Name]
+		// GPUs that ran work without a request were not idle: GPU012 reports them, and they are no waste here.
+		used := a.offBooksHours[n.Name]
+		left := offered - requested[n.Name] - used
 		if offered <= 0 || left < a.t.MinStrandedHours {
 			continue
 		}
 		ev := []string{
 			fmt.Sprintf("offered %s (%s GPUs at most); pods requested %s, %s on average",
 				hrs(offered), offeredText(n), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),
-			fmt.Sprintf("%s of the node's GPU time (%s) no pod requested", pct(left/offered), hrs(left)),
+			fmt.Sprintf("%s of the node's GPU time (%s) no pod requested", pct((left+used)/offered), hrs(left+used)),
 		}
-		if gs := unmapped[n.Name]; len(gs) > 0 {
+		if used > 0 {
+			ev = append(ev, fmt.Sprintf("%s of it ran work all the same (see GPU012) and is not counted here: %s sat idle", hrs(used), hrs(left)))
+		} else if gs := unmapped[n.Name]; len(gs) > 0 {
 			busy := 0.0
 			for _, g := range gs {
 				busy += g.Activity.Avg

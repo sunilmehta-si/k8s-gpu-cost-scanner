@@ -172,6 +172,8 @@ func findingSize(f analyze.Finding, d *diff.Result) string {
 		return fmt.Sprintf(" · %s GPU-hours", hours(f.WasteGPUHours))
 	case f.IdleGPUHours > 0:
 		return fmt.Sprintf(" · %s idle GPU-hours", hours(f.IdleGPUHours))
+	case f.BusyGPUHours > 0:
+		return fmt.Sprintf(" · %s GPU-hours in use", hours(f.BusyGPUHours))
 	}
 	return ""
 }

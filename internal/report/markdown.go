@@ -96,6 +96,8 @@ func wasteCell(f analyze.Finding, currency string) string {
 		return hours(f.WasteGPUHours) + " GPU-h"
 	case f.IdleGPUHours > 0:
 		return hours(f.IdleGPUHours) + " idle GPU-h"
+	case f.BusyGPUHours > 0:
+		return hours(f.BusyGPUHours) + " GPU-h in use, not waste"
 	}
 	return "advice"
 }

@@ -97,7 +97,11 @@ type Finding struct {
 	Priced    bool    `json:"priced"`
 	// IdleGPUHours, on advice findings, are GPU-hours spent idle that only scaling to zero or sharing the GPU
 	// would recover. They are not part of WasteGPUHours.
-	IdleGPUHours   float64 `json:"idle_gpu_hours,omitempty"`
+	IdleGPUHours float64 `json:"idle_gpu_hours,omitempty"`
+	// BusyGPUHours, on GPU012, are GPU-hours of work on GPUs no pod requested, and BusyCost their price: not
+	// waste, but work no workload is charged for.
+	BusyGPUHours   float64 `json:"busy_gpu_hours,omitempty"`
+	BusyCost       float64 `json:"busy_cost,omitempty"`
 	Recommendation string  `json:"recommendation"`
 }
 
@@ -169,7 +173,10 @@ type analysis struct {
 	// stretched holds, per pod, the GPU-hours the idle-stretch rule counted, so the low-duty advice does not
 	// report the same idle hours again.
 	stretched map[fleet.PodKey]float64
-	findings  []Finding
+	// offBooksHours holds, per node, the GPU-hours of work on GPUs no pod requested, which the stranded rule
+	// must not count as waste.
+	offBooksHours map[string]float64
+	findings      []Finding
 }
 
 // Run analyses the fleet built from the snapshot.
@@ -183,7 +190,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}}
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}}
 	for _, rule := range rules {
 		rule(a)
 	}
@@ -220,6 +227,7 @@ var rules = []func(*analysis){
 	(*analysis).idle,
 	(*analysis).partlyIdle,
 	(*analysis).overprovisioned,
+	(*analysis).offBooks,
 	(*analysis).stranded,
 	(*analysis).unschedulable,
 	(*analysis).lowDuty,

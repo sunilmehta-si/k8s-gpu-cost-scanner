@@ -13,6 +13,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | [GPU001](#gpu001-idle-gpu) | GPUs held but never used | yes |
 | [GPU010](#gpu010-partly-idle) | Pod used only some of its GPUs | yes |
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
+| [GPU012](#gpu012-unrequested-use) | GPUs busy that no pod requested | no, advice |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
 | [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
@@ -73,6 +74,14 @@ A serving workload ran more replicas than its busiest step needed.
 **How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or lack KV cache data, are skipped.
 
 **Fix.** Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest.
+
+## GPU012 unrequested-use
+
+A node's GPUs ran work, at --idle-activity (5%) or above, at times no pod had requested them.
+
+**How it is found.** Reads the DCGM exporter's activity for each whole GPU at the steps no pod that requested GPUs held it. At each step the node is credited no more busy GPUs than it had unrequested, so a GPU whose pod the exporter failed to name is not counted. Nodes that time-slice or MPS-share their GPUs are left out. The finding reports the GPU-hours in use and names the pods the exporter saw on the GPUs, when it names any; GPU004 leaves these GPU-hours out of its waste.
+
+**Fix.** Find what runs on the GPUs (nvidia-smi on the node) and have it request them, so the scheduler does not hand them to another pod and their cost reaches an owner.
 
 ## GPU004 stranded-gpus
 
