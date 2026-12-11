@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
@@ -253,5 +254,39 @@ func TestFormatsShowNodes(t *testing.T) {
 	}
 	if strings.Contains(text.String(), "\nNodes\n") {
 		t.Errorf("a table for one node:\n%s", text.String())
+	}
+}
+
+func TestMonthlyProjection(t *testing.T) {
+	r := sampleReport()
+	r.Summary.WasteGPUHoursPerMonth, r.Summary.WasteCostPerMonth = 5110, 20440
+	if got, want := monthly(r), "at this rate $20,440.00 a month (5,110 GPU-hours over 730 hours)"; got != want {
+		t.Errorf("monthly = %q, want %q", got, want)
+	}
+	var text, md strings.Builder
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "3 findings (2 high, 1 info)\n         at this rate $20,440.00 a month") {
+		t.Errorf("text:\n%s", text.String())
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "| | at this rate $20,440.00 a month (5,110 GPU-hours over 730 hours) |") {
+		t.Errorf("markdown:\n%s", md.String())
+	}
+	// Without prices the projection is in GPU-hours; a window of a month needs none; nor does a clean fleet.
+	r.Summary.PricedShare = 0
+	if got := monthly(r); got != "at this rate 5,110 GPU-hours a month (730 hours)" {
+		t.Errorf("unpriced = %q", got)
+	}
+	r.Window.Start = r.Window.End.Add(-31 * 24 * time.Hour)
+	if got := monthly(r); got != "" {
+		t.Errorf("a month's window projects %q", got)
+	}
+	r = sampleReport()
+	if got := monthly(r); got != "" {
+		t.Errorf("no waste projects %q", got)
 	}
 }

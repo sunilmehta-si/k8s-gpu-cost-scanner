@@ -38,6 +38,8 @@
     "waste_gpu_hours": 226.33333333333266,
     "waste_cost": 727.408333333331,
     "idle_gpu_hours": 20.99999999999994,
+    "waste_gpu_hours_per_month": 6884.305555555536,
+    "waste_cost_per_month": 22125.336805555486,
     "findings": {
       "high": 4,
       "info": 2,

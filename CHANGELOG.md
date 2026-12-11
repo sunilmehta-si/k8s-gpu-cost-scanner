@@ -21,6 +21,8 @@
   totals and the gates. Each line of the file is a rule, a target or a pattern for one, an optional last day and a
   reason. Accepted findings are listed apart with their reason; one whose day has passed is back in the report, and
   a line that covers no finding is pointed out. `examples/accepted.txt` is a file to start from.
+- The summary gives the waste at the window's rate over a month of 730 hours, in money when priced and in
+  GPU-hours otherwise (`waste_cost_per_month`, `waste_gpu_hours_per_month` in the JSON).
 - A node table in the report, for fleets of more than one node: each node's GPU, GPUs offered and requested,
   activity, cost and wasted GPU-hours, the node with the most unrequested GPU-hours first. `nodes` in the JSON.
 - `--carbon-intensity` (grams of CO2e per kWh) and `--energy-price` (per kWh) turn the energy the GPUs drew into

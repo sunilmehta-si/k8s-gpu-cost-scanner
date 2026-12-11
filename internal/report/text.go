@@ -57,6 +57,9 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		waste = money(s.WasteCost, r.Currency) + " · " + waste
 	}
 	b.printf("  Recoverable waste %s · %s\n", waste, findingCounts(s.Findings))
+	if line := monthly(r); line != "" {
+		b.printf("         %s\n", line)
+	}
 	if s.IdleGPUHours > 0 {
 		b.printf("  Idle time in serving pods %s GPU-hours (advice: only scaling to zero or sharing recovers it)\n", hours(s.IdleGPUHours))
 	}
@@ -393,3 +396,16 @@ func gpuCell(product string) string {
 
 // trimFloat is a count that is usually whole: "8", and "2.5" for a node of shared GPUs.
 func trimFloat(v float64) string { return strconv.FormatFloat(math.Round(v*100)/100, 'f', -1, 64) }
+
+// monthly is the waste at the window's rate over a month. Nothing for a window of a month or more, which needs no
+// projecting, and for a fleet that wastes nothing.
+func monthly(r *analyze.Report) string {
+	s := r.Summary
+	if s.WasteGPUHoursPerMonth <= 0 || r.Window.Hours() >= analyze.HoursPerMonth {
+		return ""
+	}
+	if s.PricedShare > 0 && s.WasteCostPerMonth > 0 {
+		return fmt.Sprintf("at this rate %s a month (%s GPU-hours over 730 hours)", money(s.WasteCostPerMonth, r.Currency), grouped(s.WasteGPUHoursPerMonth, 0))
+	}
+	return fmt.Sprintf("at this rate %s GPU-hours a month (730 hours)", grouped(s.WasteGPUHoursPerMonth, 0))
+}

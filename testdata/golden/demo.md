@@ -8,6 +8,7 @@
 | GPU activity | 36.7% |
 | Cost of requested GPUs | $1,449.96 (100.0% priced) |
 | **Recoverable waste** | **$727.41** · 226.3 GPU-hours |
+| | at this rate $22,125.34 a month (6,884 GPU-hours over 730 hours) |
 | Energy drawn by requested GPUs | 129.3 kWh (power reported for 100.0% of GPU-hours) |
 | Idle time in serving pods | 21.0 GPU-hours (advice) |
 | Findings | 10 findings (4 high, 3 medium, 1 low, 2 info) |

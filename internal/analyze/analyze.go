@@ -69,6 +69,9 @@ type Thresholds struct {
 	MediumHours float64 `json:"medium_hours"`
 }
 
+// HoursPerMonth is the month waste is projected over: a twelfth of a year of 365 days.
+const HoursPerMonth = 730.0
+
 // Defaults are the thresholds gpucost uses unless told otherwise.
 func Defaults() Thresholds {
 	return Thresholds{
@@ -163,6 +166,10 @@ type Summary struct {
 	WasteCost     float64 `json:"waste_cost"`
 	// IdleGPUHours add up advice findings' idle GPU-hours, kept apart from waste.
 	IdleGPUHours float64 `json:"idle_gpu_hours"`
+	// WasteGPUHoursPerMonth and WasteCostPerMonth are the waste at the window's rate over a month of 730 hours:
+	// what the findings cost if the window is a typical one and nothing changes.
+	WasteGPUHoursPerMonth float64 `json:"waste_gpu_hours_per_month"`
+	WasteCostPerMonth     float64 `json:"waste_cost_per_month"`
 	// AcceptedGPUHours and AcceptedCost are the waste of accepted findings, which is not in WasteGPUHours.
 	AcceptedGPUHours float64 `json:"accepted_gpu_hours,omitempty"`
 	AcceptedCost     float64 `json:"accepted_cost,omitempty"`
@@ -254,6 +261,10 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		r.Findings = []Finding{}
 	}
 	r.Summary = a.summary()
+	if h := s.Window.Hours(); h > 0 {
+		r.Summary.WasteGPUHoursPerMonth = r.Summary.WasteGPUHours * HoursPerMonth / h
+		r.Summary.WasteCostPerMonth = r.Summary.WasteCost * HoursPerMonth / h
+	}
 	if opts.CarbonIntensity > 0 && r.Summary.EnergyKWh > 0 {
 		r.Summary.CarbonIntensity = opts.CarbonIntensity
 		r.Summary.EmissionsKg = r.Summary.EnergyKWh * opts.CarbonIntensity / 1000

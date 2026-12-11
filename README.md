@@ -17,6 +17,7 @@ GPU fleet
   Cost $1,449.96 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
   Energy 129.3 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
   Recoverable waste $727.41 · 226.3 GPU-hours · 10 findings (4 high, 3 medium, 1 low, 2 info)
+         at this rate $22,125.34 a month (6,884 GPU-hours over 730 hours)
 
 Findings
   HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33

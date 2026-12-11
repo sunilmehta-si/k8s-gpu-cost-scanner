@@ -142,6 +142,10 @@ need is the most needed at any step; every replica beyond it, at any step, is wa
 measure because an LLM server runs out of KV cache before it runs out of compute. A workload that queued a request
 at any replica, or lacks KV data on more than a fifth of its steps, is not judged.
 
+**Per month.** Under the total the report gives the waste at the window's rate over a month of 730 hours: the
+window's waste times 730 over the window's hours. It is a rate, not a forecast: a day's scan of a fleet with a
+weekly rhythm projects that day thirty times over. Scan a week before quoting the monthly figure.
+
 **Severity** follows the wasted GPU-hours, not their price, so it means the same with or without prices: high
 from 24 GPU-hours, medium from 4, low below that.
 
