@@ -151,6 +151,13 @@
 | batch | 1 | 16.2 | $64.67 | 5.2 | 44.2% | 8.1 GPU-h |
 | training | 1 | 12.2 | $48.67 | 7.4 | 92.0% | 0.0 GPU-h |
 
+### GPU models
+
+| GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |
+|---|---|---|---|---|---|---|---|
+| h100-80gb | 2 | 16 | 385.3 | 341.4 (88.6%) | 45.5% | $1,541.33 | 172.4 GPU-h |
+| l4 | 2 | 5 | 120.4 | 120.4 (100.0%) | 11.5% | $84.29 | 53.9 GPU-h |
+
 ### Nodes
 
 | Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |

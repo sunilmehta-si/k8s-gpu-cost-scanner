@@ -145,6 +145,17 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		tw.Flush()
 	}
 
+	if len(r.GPUModels) > 1 {
+		b.printf("\nGPU models\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  GPU\tNODES\tGPUS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for _, m := range r.GPUModels {
+			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s (%s)\t%s\t%s\t%s\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
+				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
+				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		tw.Flush()
+	}
 	if len(r.Nodes) > 1 {
 		b.printf("\nNodes\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)

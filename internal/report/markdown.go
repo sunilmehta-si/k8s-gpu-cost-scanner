@@ -81,6 +81,16 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("\n")
 	}
 
+	if len(r.GPUModels) > 1 {
+		b.printf("### GPU models\n\n| GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|\n")
+		for _, m := range r.GPUModels {
+			b.printf("| %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
+				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
+				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
 	if len(r.Nodes) > 1 {
 		b.printf("### Nodes\n\n| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|\n")
 		for _, n := range r.Nodes {

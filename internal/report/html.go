@@ -428,6 +428,20 @@ footer { color: var(--ink-2); font-size: 12px; }
 </script>
 </section>
 {{- end}}
+{{- if gt (len .R.GPUModels) 1}}
+
+<section>
+<h2>GPU models</h2>
+<table>
+<thead><tr><th>GPU</th><th class="n">Nodes</th><th class="n">GPUs</th><th class="n">Offered</th><th class="n">Requested</th><th class="n">Activity</th><th class="n">Cost</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+{{- range .R.GPUModels}}
+<tr><td>{{gpu .GPU}}</td><td class="n">{{.Nodes}}</td><td class="n">{{trim .GPUs}}</td><td class="n">{{hours .OfferedGPUHours}}</td><td class="n">{{hours .RequestedGPUHours}} ({{share .RequestedGPUHours .OfferedGPUHours}})</td><td class="n">{{activity .Activity .Measured}}</td><td class="n">{{cost .Cost .Priced $.R}}</td><td class="n">{{hours .WasteGPUHours}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</section>
+{{- end}}
 {{- if gt (len .R.Nodes) 1}}
 
 <section>

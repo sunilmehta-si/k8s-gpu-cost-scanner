@@ -16,9 +16,10 @@ type NodeUse struct {
 	// OfferedGPUHours and RequestedGPUHours count MIG slices and shared slots as their share of a GPU.
 	OfferedGPUHours   float64 `json:"offered_gpu_hours"`
 	RequestedGPUHours float64 `json:"requested_gpu_hours"`
-	// Activity is the average activity of the requested GPUs the exporter measured.
-	Activity float64 `json:"activity"`
-	Measured bool    `json:"measured"`
+	// Activity is the average activity of the requested GPUs the exporter measured, over MeasuredGPUHours.
+	Activity         float64 `json:"activity"`
+	Measured         bool    `json:"measured"`
+	MeasuredGPUHours float64 `json:"measured_gpu_hours"`
 	// Cost is the price of every GPU-hour the node offered, requested or not.
 	Cost   float64 `json:"cost"`
 	Priced bool    `json:"priced"`
@@ -61,7 +62,7 @@ func (a *analysis) nodes() []NodeUse {
 	out := make([]NodeUse, 0, len(by))
 	for name, u := range by {
 		if measured[name] > 0 {
-			u.Activity, u.Measured = active[name]/measured[name], true
+			u.Activity, u.Measured, u.MeasuredGPUHours = active[name]/measured[name], true, measured[name]
 		}
 		out = append(out, *u)
 	}
@@ -71,6 +72,58 @@ func (a *analysis) nodes() []NodeUse {
 			return fi > fj
 		}
 		return out[i].Node < out[j].Node
+	})
+	return out
+}
+
+// GPUModelUse is the fleet's GPUs of one product: the view for deciding which kind of GPU to buy fewer of.
+type GPUModelUse struct {
+	// GPU is the product, as prices are keyed; "unknown" for nodes no source named a product for.
+	GPU   string  `json:"gpu"`
+	Nodes int     `json:"nodes"`
+	GPUs  float64 `json:"gpus"`
+	// OfferedGPUHours, RequestedGPUHours and WasteGPUHours are the sums over the product's nodes.
+	OfferedGPUHours   float64 `json:"offered_gpu_hours"`
+	RequestedGPUHours float64 `json:"requested_gpu_hours"`
+	Activity          float64 `json:"activity"`
+	Measured          bool    `json:"measured"`
+	Cost              float64 `json:"cost"`
+	Priced            bool    `json:"priced"`
+	WasteGPUHours     float64 `json:"waste_gpu_hours"`
+}
+
+// gpuModels adds the nodes up by GPU product, the product with the most GPU-hours offered first.
+func gpuModels(nodes []NodeUse) []GPUModelUse {
+	by := map[string]*GPUModelUse{}
+	measured, active := map[string]float64{}, map[string]float64{}
+	for _, n := range nodes {
+		m := by[n.GPU]
+		if m == nil {
+			m = &GPUModelUse{GPU: n.GPU, Priced: true}
+			by[n.GPU] = m
+		}
+		m.Nodes++
+		m.GPUs += n.GPUs
+		m.OfferedGPUHours += n.OfferedGPUHours
+		m.RequestedGPUHours += n.RequestedGPUHours
+		m.WasteGPUHours += n.WasteGPUHours
+		m.Cost += n.Cost
+		m.Priced = m.Priced && n.Priced
+		measured[n.GPU] += n.MeasuredGPUHours
+		active[n.GPU] += n.MeasuredGPUHours * n.Activity
+	}
+	out := make([]GPUModelUse, 0, len(by))
+	for name, m := range by {
+		if measured[name] > 0 {
+			m.Activity, m.Measured = active[name]/measured[name], true
+		}
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].OfferedGPUHours != out[j].OfferedGPUHours {
+			return out[i].OfferedGPUHours > out[j].OfferedGPUHours
+		}
+		return out[i].GPU < out[j].GPU
 	})
 	return out
 }

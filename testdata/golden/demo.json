@@ -408,6 +408,7 @@
       "requested_gpu_hours": 148.7499999999996,
       "activity": 0.43052907563025206,
       "measured": true,
+      "measured_gpu_hours": 148.7499999999996,
       "cost": 770.6666666666644,
       "priced": true,
       "waste_gpu_hours": 76.08333333333307
@@ -421,6 +422,7 @@
       "requested_gpu_hours": 192.6666666666661,
       "activity": 0.47443602941176477,
       "measured": true,
+      "measured_gpu_hours": 192.6666666666661,
       "cost": 770.6666666666644,
       "priced": true,
       "waste_gpu_hours": 96.33333333333304
@@ -434,6 +436,7 @@
       "requested_gpu_hours": 96.33333333333304,
       "activity": 0.08678330449826992,
       "measured": true,
+      "measured_gpu_hours": 96.33333333333304,
       "cost": 67.43333333333312,
       "priced": true,
       "waste_gpu_hours": 40.91666666666654
@@ -447,9 +450,36 @@
       "requested_gpu_hours": 24.08333333333326,
       "activity": 0.22837370242214483,
       "measured": true,
+      "measured_gpu_hours": 24.08333333333326,
       "cost": 16.85833333333328,
       "priced": true,
       "waste_gpu_hours": 13
+    }
+  ],
+  "gpu_models": [
+    {
+      "gpu": "h100-80gb",
+      "nodes": 2,
+      "gpus": 16,
+      "offered_gpu_hours": 385.3333333333322,
+      "requested_gpu_hours": 341.4166666666657,
+      "activity": 0.4553064437393214,
+      "measured": true,
+      "cost": 1541.3333333333287,
+      "priced": true,
+      "waste_gpu_hours": 172.41666666666612
+    },
+    {
+      "gpu": "l4",
+      "nodes": 2,
+      "gpus": 5,
+      "offered_gpu_hours": 120.4166666666663,
+      "requested_gpu_hours": 120.4166666666663,
+      "activity": 0.1151013840830449,
+      "measured": true,
+      "cost": 84.2916666666664,
+      "priced": true,
+      "waste_gpu_hours": 53.91666666666654
     }
   ],
   "hours": [

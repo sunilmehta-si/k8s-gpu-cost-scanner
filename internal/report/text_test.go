@@ -290,3 +290,43 @@ func TestMonthlyProjection(t *testing.T) {
 		t.Errorf("no waste projects %q", got)
 	}
 }
+
+// The GPU model table is there for a fleet of several products, in every format that has tables.
+func TestFormatsShowGPUModels(t *testing.T) {
+	r := sampleReport()
+	r.GPUModels = []analyze.GPUModelUse{
+		{GPU: "h100-80gb", Nodes: 2, GPUs: 16, OfferedGPUHours: 384, RequestedGPUHours: 288, Activity: 0.45, Measured: true, Cost: 1536, Priced: true, WasteGPUHours: 96},
+		{GPU: "unknown", Nodes: 1, GPUs: 4, OfferedGPUHours: 96, RequestedGPUHours: 96},
+	}
+	var text, md, page strings.Builder
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		"\nGPU models\n  GPU        NODES  GPUS  OFFERED  REQUESTED      ACTIVITY  COST       WASTE GPU-HOURS\n",
+		"  h100-80gb  2      16    384.0    288.0 (75.0%)  45.0%     $1,536.00  96.0\n",
+		"  -          1      4     96.0     96.0 (100.0%)  n/a       unpriced   0.0\n",
+	} {
+		if !strings.Contains(text.String(), want) {
+			t.Errorf("text lacks %q:\n%s", want, text.String())
+		}
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := "| h100-80gb | 2 | 16 | 384.0 | 288.0 (75.0%) | 45.0% | $1,536.00 | 96.0 GPU-h |"; !strings.Contains(md.String(), want) {
+		t.Errorf("markdown lacks %q", want)
+	}
+	if err := HTML(&page, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := `<h2>GPU models</h2>`; !strings.Contains(page.String(), want) || !strings.Contains(page.String(), `<td>h100-80gb</td><td class="n">2</td><td class="n">16</td>`) {
+		t.Errorf("page lacks the GPU model table")
+	}
+	r.GPUModels = r.GPUModels[:1]
+	text.Reset()
+	Text(&text, r, TextOptions{})
+	if strings.Contains(text.String(), "\nGPU models\n") {
+		t.Errorf("a table for one product")
+	}
+}

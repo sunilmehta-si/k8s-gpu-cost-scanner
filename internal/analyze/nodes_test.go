@@ -37,3 +37,40 @@ func TestNodes(t *testing.T) {
 		}
 	}
 }
+
+func TestGPUModels(t *testing.T) {
+	w := newWorld(t)
+	// Two H100 nodes, one full and busy, one half requested and idle; one node of a product nothing names.
+	w.node("h1", "NVIDIA-H100-80GB-HBM3", 2)
+	w.node("h2", "NVIDIA-H100-80GB-HBM3", 2)
+	w.node("x1", "", 4)
+	w.pod("ml", "trainer-0", "h1", "", 2, always)
+	w.gpu("ml", "trainer-0", "0", constant(0.8))
+	w.gpu("ml", "trainer-0", "1", constant(0.8))
+	w.pod("research", "notebook-0", "h2", "", 1, always)
+	w.gpu("research", "notebook-0", "0", constant(0))
+	w.pod("ml", "server-0", "x1", "server", 1, always)
+
+	r := w.run()
+	if len(r.GPUModels) != 2 {
+		t.Fatalf("gpu models = %+v", r.GPUModels)
+	}
+	// Both products offered 44 GPU-hours: the tie goes by name.
+	h, x := r.GPUModels[0], r.GPUModels[1]
+	// Three GPUs measured: two at 80% and one at 0. Waste: the notebook's 11 and h2's unrequested 11.
+	if h.GPU != "h100-80gb" || h.Nodes != 2 || h.GPUs != 4 || !near(h.OfferedGPUHours, 44) || !near(h.RequestedGPUHours, 33) ||
+		!h.Measured || !near(h.Activity, 1.6/3) || !near(h.WasteGPUHours, 22) || !h.Priced {
+		t.Errorf("h100 = %+v", h)
+	}
+	if x.GPU != "unknown" || x.Nodes != 1 || x.GPUs != 4 || !near(x.RequestedGPUHours, 11) || x.Measured || !near(x.WasteGPUHours, 33) {
+		t.Errorf("unknown = %+v", x)
+	}
+	// The products' figures are the nodes' added up.
+	var offered, waste float64
+	for _, n := range r.Nodes {
+		offered, waste = offered+n.OfferedGPUHours, waste+n.WasteGPUHours
+	}
+	if !near(h.OfferedGPUHours+x.OfferedGPUHours, offered) || !near(h.WasteGPUHours+x.WasteGPUHours, waste) {
+		t.Errorf("products do not add up to the nodes")
+	}
+}
