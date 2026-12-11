@@ -41,6 +41,13 @@ type FindingChange struct {
 	WasteGPUHours Change           `json:"waste_gpu_hours"`
 	WasteCost     Change           `json:"waste_cost"`
 	IdleGPUHours  Change           `json:"idle_gpu_hours"`
+	// BusyGPUHours is, for GPU012, the GPU-hours of work on GPUs no pod requested.
+	BusyGPUHours Change `json:"busy_gpu_hours"`
+}
+
+// moved is how far the finding's GPU-hours went, whichever kind it reports.
+func (c FindingChange) moved() float64 {
+	return math.Abs(c.WasteGPUHours.Delta) + math.Abs(c.IdleGPUHours.Delta) + math.Abs(c.BusyGPUHours.Delta)
 }
 
 // ModelChange is one model's cost in both reports. Status is "new" for a model only the later report has, "gone"
@@ -144,12 +151,13 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		c := FindingChange{
 			Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity,
 			WasteGPUHours: change(b.WasteGPUHours, f.WasteGPUHours), WasteCost: change(b.WasteCost, f.WasteCost),
-			IdleGPUHours: change(b.IdleGPUHours, f.IdleGPUHours),
+			IdleGPUHours: change(b.IdleGPUHours, f.IdleGPUHours), BusyGPUHours: change(b.BusyGPUHours, f.BusyGPUHours),
 		}
 		if b.Severity != f.Severity {
 			c.Was = b.Severity
 		}
-		if c.Was == "" && math.Abs(c.WasteGPUHours.Delta) < o.MinDelta && math.Abs(c.IdleGPUHours.Delta) < o.MinDelta {
+		if c.Was == "" && math.Abs(c.WasteGPUHours.Delta) < o.MinDelta && math.Abs(c.IdleGPUHours.Delta) < o.MinDelta &&
+			math.Abs(c.BusyGPUHours.Delta) < o.MinDelta {
 			r.Unchanged++
 			continue
 		}
@@ -161,10 +169,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		}
 	}
 	// The biggest movement first, whichever way it went.
-	sort.SliceStable(r.Changed, func(i, j int) bool {
-		return math.Abs(r.Changed[i].WasteGPUHours.Delta)+math.Abs(r.Changed[i].IdleGPUHours.Delta) >
-			math.Abs(r.Changed[j].WasteGPUHours.Delta)+math.Abs(r.Changed[j].IdleGPUHours.Delta)
-	})
+	sort.SliceStable(r.Changed, func(i, j int) bool { return r.Changed[i].moved() > r.Changed[j].moved() })
 	r.Models = models(before, after, r.Priced)
 	return r, nil
 }

@@ -189,6 +189,8 @@ func changeSize(c diff.FindingChange, d *diff.Result) string {
 		}
 	case c.IdleGPUHours.Before > 0 || c.IdleGPUHours.After > 0:
 		parts = append(parts, fmt.Sprintf("%s → %s idle GPU-hours (%s)", hours(c.IdleGPUHours.Before), hours(c.IdleGPUHours.After), signed(c.IdleGPUHours.Delta, hours)))
+	case c.BusyGPUHours.Before > 0 || c.BusyGPUHours.After > 0:
+		parts = append(parts, fmt.Sprintf("%s → %s GPU-hours in use (%s)", hours(c.BusyGPUHours.Before), hours(c.BusyGPUHours.After), signed(c.BusyGPUHours.Delta, hours)))
 	}
 	if c.Was != "" {
 		parts = append(parts, "was "+string(c.Was))

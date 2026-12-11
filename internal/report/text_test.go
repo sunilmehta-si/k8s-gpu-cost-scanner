@@ -148,3 +148,34 @@ func TestTextCountsInTheSingular(t *testing.T) {
 		t.Errorf("summary line:\n%s", b.String())
 	}
 }
+
+// GPU012's GPU-hours are in use, not wasted, and each format says so.
+func TestFormatsSayGPUHoursInUse(t *testing.T) {
+	r := sampleReport()
+	r.Findings = append(r.Findings, analyze.Finding{
+		Rule: "GPU012", Slug: "unrequested-use", Title: "GPUs busy that no pod requested", Severity: analyze.Medium,
+		Target: "node/gpu-b", Node: "gpu-b", BusyGPUHours: 16, BusyCost: 64, Priced: true,
+		Evidence: []string{"2 GPUs ran work"}, Recommendation: "Have it request its GPUs.",
+	})
+	var text, md strings.Builder
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if want := "MEDIUM GPU012 GPUs busy that no pod requested · node/gpu-b · 16.0 GPU-hours in use · $64.00 charged to nobody\n"; !strings.Contains(text.String(), want) {
+		t.Errorf("text lacks %q:\n%s", want, text.String())
+	}
+	if err := Markdown(&md, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := "| medium | GPU012 | GPUs busy that no pod requested | `node/gpu-b` | 16.0 GPU-h in use, not waste |"; !strings.Contains(md.String(), want) {
+		t.Errorf("markdown lacks %q:\n%s", want, md.String())
+	}
+	r.Findings[len(r.Findings)-1].Priced = false
+	text.Reset()
+	if err := Text(&text, r, TextOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "node/gpu-b · 16.0 GPU-hours in use\n") {
+		t.Errorf("unpriced:\n%s", text.String())
+	}
+}

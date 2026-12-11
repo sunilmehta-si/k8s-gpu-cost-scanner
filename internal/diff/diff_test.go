@@ -176,3 +176,24 @@ func TestCompareModels(t *testing.T) {
 		t.Errorf("models = %+v", r.Models)
 	}
 }
+
+// GPU012 reports GPU-hours in use, not waste: a move in them is a change, and orders with the rest.
+func TestCompareFollowsGPUHoursInUse(t *testing.T) {
+	busy := func(hours float64) analyze.Finding {
+		return analyze.Finding{Rule: "GPU012", Title: "GPUs busy that no pod requested", Target: "node/a", Severity: analyze.Medium, BusyGPUHours: hours}
+	}
+	d, err := Compare(
+		week(1, busy(10), finding("GPU001", "ml/a", analyze.Low, 3)),
+		week(8, busy(22), finding("GPU001", "ml/a", analyze.Low, 5)),
+		Options{MinDelta: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Changed) != 2 || d.Changed[0].Rule != "GPU012" || d.Changed[0].BusyGPUHours != (Change{Before: 10, After: 22, Delta: 12}) {
+		t.Fatalf("changed = %+v", d.Changed)
+	}
+	same, _ := Compare(week(1, busy(10)), week(8, busy(10.4)), Options{MinDelta: 1})
+	if len(same.Changed) != 0 || same.Unchanged != 1 {
+		t.Errorf("a move under the minimum is a change: %+v", same)
+	}
+}
