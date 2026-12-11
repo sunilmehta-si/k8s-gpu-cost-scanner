@@ -162,3 +162,26 @@ func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
 		}
 	}
 }
+
+// TestRunningDocHoursExampleIsRealOutput checks the hour-of-day example in docs/running.md is the demo report's.
+func TestRunningDocHoursExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	golden := read(t, "testdata", "golden", "demo.txt")
+	start := strings.Index(doc, "```text\nGPUs by hour of day (UTC)\n")
+	if start < 0 {
+		t.Fatal("no hour-of-day example in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	lines := strings.Split(strings.TrimSpace(doc[start+8:start+8+end]), "\n")
+	if len(lines) != 6 {
+		t.Fatalf("example has %d lines, want the heading, the ruler, three rows and the sentence", len(lines))
+	}
+	for i, l := range lines {
+		if i > 0 {
+			l = "  " + l
+		}
+		if !strings.Contains(golden, l+"\n") {
+			t.Errorf("docs/running.md example line is not in testdata/golden/demo.txt:\n%q", l)
+		}
+	}
+}

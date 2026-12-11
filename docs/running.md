@@ -116,6 +116,25 @@ gpucost scan --snapshot week.json.gz --prices prices.csv -o markdown --out week.
 `--redact` replaces namespaces, pods, nodes, models and GPU IDs with pseudonyms, the same one wherever a name
 appears, so a snapshot can be shared, with a vendor or in a bug report, and still gives the same findings.
 
+## When the GPUs work
+
+Every report ends its tables with the fleet by hour of the day, UTC. This is the demo fleet's:
+
+```text
+GPUs by hour of day (UTC)
+hour       00    06    12    18
+offered    ████████████████████████  21.0 GPUs on average
+requested  ▇▇██████▇▇▇▇▇▇▇▇████████  19.2 GPUs on average
+active     ▂▂▂▂▃▃▃▃▃▃▄▄▄▄▄▄▄▄▄▃▃▃▃▂  7.0 GPUs on average
+Fewest at work at 01:00: 3.3 active of 18.0 requested. Most at 16:00: 9.9 of 20.0.
+```
+
+Each column is an hour. The rows share one scale, so the gap between requested and active is what the fleet holds
+and does not use, hour by hour: a flat requested row over an active row that rises and falls is a fleet that does
+not scale with its load. Over a window of several days each hour is the average of the days, which shows a daily
+pattern and hides a weekly one. Active GPUs are requested GPUs weighted by the activity the DCGM exporter measured;
+an hour it measured nothing in is drawn as a dot.
+
 ## Choosing a window
 
 A day finds idle GPUs and stranded nodes; a week catches models busy only on some days and workloads that scale

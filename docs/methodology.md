@@ -166,6 +166,15 @@ GPUs' draw alone: not the node's CPUs, memory or fans, not cooling, and not the 
 are left out, since the exporter reports the whole GPU's power on each slice. gpucost does not turn energy into
 emissions: that needs the grid's carbon intensity at the site and hour, which Prometheus does not have.
 
+## By hour of day
+
+The report lays the window out by hour of the day, UTC. For every step it adds up the GPUs nodes offered, the GPUs
+pods requested, and the requested GPUs weighted by their activity; a pod's MIG slices and time-sliced slots count
+as their share of a GPU. Each hour's figure is the average of the steps that fell in it, on every day of the
+window. Where the exporter measured only some of the requested GPUs in an hour, their activity stands for the rest;
+where it measured none, the hour has no active figure. A scan limited with `--namespace` counts those namespaces'
+pods against every node.
+
 ## Blind spots
 
 A report lists what it could not see and how many GPU-hours that covers: GPU time without activity data (B001),
