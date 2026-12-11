@@ -84,6 +84,7 @@ go install github.com/sunilmehta-si/k8s-gpu-cost-scanner/cmd/gpucost@latest
 gpucost doctor --prometheus http://localhost:9090        # what the cluster exports, and what to fix
 gpucost scan   --prometheus http://localhost:9090 --price h100-80gb=4.10 --price l4=0.71
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o markdown --out report.md
+gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o html --out report.html
 gpucost diff   last-week.json this-week.json             # two JSON reports: what is new, fixed, changed
 ```
 

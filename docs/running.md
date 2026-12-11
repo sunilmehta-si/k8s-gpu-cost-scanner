@@ -177,5 +177,15 @@ windows ask Prometheus for more; four queries run at a time.
 ## Outputs
 
 `-o table` (the default) for a terminal, `-o markdown` for a pull request, wiki or job summary, `-o json` for scripts
-and dashboards (schema `gpucost.report/v1`), `-o csv` for one row per finding. `--out FILE` writes to a file.
-`gpucost diff` reads the JSON back.
+and dashboards (schema `gpucost.report/v1`), `-o csv` for one row per finding, `-o html` for a page to open or
+attach. `--out FILE` writes to a file. `gpucost diff` reads the JSON back.
+
+The HTML report is one file that fetches nothing: no script, font or style comes from a network, so it opens from
+a laptop, a CI artifact or a bastion with no way out. It has the summary, every finding with its evidence and fix
+folded under it, the node, model, namespace and workload tables, and GPUs offered, requested and active by hour of
+day as a chart: point at an hour, or focus the chart and use the arrow keys, for its figures; "Table view" under it
+has the same numbers. The page follows the reader's light or dark setting. Names from the cluster are escaped.
+
+```bash
+gpucost scan --prometheus http://localhost:9090 --prices prices.csv -o html --out gpu-report.html
+```

@@ -209,3 +209,25 @@ func TestRunningDocAcceptExampleParses(t *testing.T) {
 		}
 	}
 }
+
+// TestDocsUseOutputFormatsThatExist checks every -o FORMAT the README, docs/running.md and the example workflow show
+// is one scan writes. gpucost snapshot's -o FILE names a file, and is left alone.
+func TestDocsUseOutputFormatsThatExist(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	seen := map[string]bool{}
+	for _, doc := range []string{read(t, "README.md"), read(t, "docs", "running.md"), read(t, "examples", "github-actions.yml")} {
+		for _, m := range regexp.MustCompile("-o ([a-z]+)(?:[^a-z.]|$)").FindAllStringSubmatch(doc, -1) {
+			seen[m[1]] = true
+		}
+	}
+	for _, want := range []string{"table", "markdown", "json", "csv", "html"} {
+		if !seen[want] {
+			t.Errorf("no doc shows -o %s", want)
+		}
+	}
+	for format := range seen {
+		if code, _, errOut := run("scan", "--snapshot", demo, "-o", format, "--out", filepath.Join(t.TempDir(), "report")); code != 0 {
+			t.Errorf("-o %s, which the docs show: exit %d: %s", format, code, errOut)
+		}
+	}
+}
