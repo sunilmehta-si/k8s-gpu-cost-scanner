@@ -63,6 +63,10 @@ const (
 
 const gpuResources = `resource=~"nvidia_com_gpu|nvidia_com_mig_.+"`
 
+// gpuPods selects the pods that requested GPUs at any time in the window, to keep to them a query over every pod
+// of the cluster.
+const gpuPods = `(max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{` + gpuResources + `}[$WINDOW])))`
+
 // Catalog lists every signal. Names are stable: they are the keys of a snapshot.
 var Catalog = []Signal{
 	{
@@ -82,6 +86,25 @@ var Catalog = []Signal{
 		Variants: []Variant{{
 			Needs: []string{"kube_pod_container_resource_requests", "kube_pod_status_unschedulable"},
 			Query: `sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{` + gpuResources + `})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)`,
+		}},
+	},
+	{
+		Name: "pod_restarts", Kind: Instant, Source: KubeStateMetrics, Unit: "restarts",
+		Doc: "How many times the containers of each pod that requested GPUs restarted in the window. Only pods " +
+			"with a restart are returned.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"},
+			Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ` + gpuPods,
+		}},
+	},
+	{
+		Name: "pod_last_terminated", Kind: Instant, Source: KubeStateMetrics,
+		Doc: "Why a container of each pod that requested GPUs last terminated, such as OOMKilled or Error. " +
+			"kube-state-metrics marks the metric experimental and exports it only for containers that have " +
+			"terminated, so the signal is skipped on a cluster where none has.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"},
+			Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ` + gpuPods,
 		}},
 	},
 	{
