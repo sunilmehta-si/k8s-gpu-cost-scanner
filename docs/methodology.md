@@ -58,6 +58,9 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 - vLLM's data-parallel engines (the `engine` label) each run their own batch, so their running and waiting requests
   add up; their KV cache use is averaged.
 - SGLang repeats the scheduler's numbers on every tensor-parallel rank, so its ranks are not added.
+- NVIDIA NIM for LLMs needs nothing of its own: it serves its engine's metrics unchanged, under the `vllm:` or
+  `sglang:` names, so a NIM pod is read as that engine. It serves them at `/v1/metrics` (checked against NIM for
+  LLMs 2.1.7), which is the path its PodMonitor has to name.
 - TGI names no model in its metrics, so its models are listed by workload, and has no KV cache gauge, so GPU005
   does not size its replicas. Its token counts are the sums of its per-request histograms.
 - llama.cpp's server (started with `--metrics`) counts tokens and no requests. A step it processed a token in,

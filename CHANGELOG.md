@@ -44,6 +44,8 @@
 - `gpucost doctor` says whether container restarts are counted and how many GPU pods are in a restart loop.
 
 ### Changed
+- The methodology says how NVIDIA NIM for LLMs is read: as the vLLM or SGLang engine inside it, whose metrics
+  it serves unchanged.
 - `--out FILE` writes the report beside the file and renames it into place, so a reader never sees half a report
   and a failed write leaves the last one. Devices such as `/dev/stdout` are written directly.
 - GPU004 no longer counts as waste the unrequested GPU-hours that ran work (GPU012): only those that sat idle.
