@@ -190,8 +190,8 @@ gpucost scan --prometheus http://prometheus:9090 --prices prices.csv -o markdown
 ```
 
 The push replaces everything the job `gpucost` pushed before, so a finding that is fixed disappears. It carries
-no credentials. In the cluster, add the Pushgateway to the NetworkPolicy's egress, which allows only Prometheus
-and DNS as shipped.
+no credentials. In the cluster, `deploy/gpucost.yaml` has the flag and the Pushgateway's port in the NetworkPolicy's
+egress, which allows only Prometheus and DNS as shipped, both commented out: uncomment the two.
 
 [`examples/alerts.yml`](../examples/alerts.yml) has three rules over these metrics: waste running over a monthly
 budget, a high finding that has stood for three days, and gpucost itself gone quiet, which matters because a
