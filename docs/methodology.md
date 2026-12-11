@@ -163,8 +163,12 @@ pod that held it; gpucost averages that over the time the pod held the GPU, adds
 by the hours the pod ran. The report gives it per model, workload and namespace, per million tokens in the JSON
 report (`kwh_per_million_tokens`), and says for what share of requested GPU-hours power was reported. It is the
 GPUs' draw alone: not the node's CPUs, memory or fans, not cooling, and not the GPUs no pod requested. MIG slices
-are left out, since the exporter reports the whole GPU's power on each slice. gpucost does not turn energy into
-emissions: that needs the grid's carbon intensity at the site and hour, which Prometheus does not have.
+are left out, since the exporter reports the whole GPU's power on each slice. Prometheus knows neither
+what a kilowatt-hour emits where the GPUs run nor what it costs, so gpucost turns energy into emissions or money
+only with a figure from you: `--carbon-intensity` in grams of CO2e per kWh gives kilograms of CO2e, and
+`--energy-price` per kWh gives the electricity bill for the GPUs. Both use one figure for the whole window, where
+a grid's intensity moves by the hour: take the result as an estimate of that precision. A cloud GPU's price already
+includes its electricity; the energy price is for fleets that pay their own.
 
 ## By hour of day
 

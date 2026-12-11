@@ -46,6 +46,9 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	}
 	if s.EnergyKWh > 0 {
 		b.printf("  Energy %s kWh drawn by requested GPUs (power reported for %s of their GPU-hours)\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+		for _, line := range energyLines(r) {
+			b.printf("         %s\n", line)
+		}
 	}
 	waste := hours(s.WasteGPUHours) + " GPU-hours"
 	if s.PricedShare > 0 {
@@ -344,6 +347,20 @@ func acceptedWhy(af analyze.AcceptedFinding) string {
 	}
 	if af.Reason != "" {
 		out += ": " + af.Reason
+	}
+	return out
+}
+
+// energyLines turn the energy into emissions and into money, for a scan that was given the grid's carbon intensity
+// or the price of a kilowatt-hour.
+func energyLines(r *analyze.Report) []string {
+	s := r.Summary
+	var out []string
+	if s.EmissionsKg > 0 {
+		out = append(out, fmt.Sprintf("%s kg CO2e at %s g CO2e/kWh", grouped(s.EmissionsKg, 1), grouped(s.CarbonIntensity, 0)))
+	}
+	if s.EnergyCost > 0 {
+		out = append(out, fmt.Sprintf("%s of electricity at %s/kWh", money(s.EnergyCost, r.Currency), money(s.EnergyPrice, r.Currency)))
 	}
 	return out
 }

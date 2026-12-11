@@ -29,6 +29,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	}
 	if s.EnergyKWh > 0 {
 		b.printf("| Energy drawn by requested GPUs | %s kWh (power reported for %s of GPU-hours) |\n", hours(s.EnergyKWh), pct(s.PoweredShare))
+		for _, line := range energyLines(r) {
+			b.printf("| | %s |\n", line)
+		}
 	}
 	if s.IdleGPUHours > 0 {
 		b.printf("| Idle time in serving pods | %s GPU-hours (advice) |\n", hours(s.IdleGPUHours))

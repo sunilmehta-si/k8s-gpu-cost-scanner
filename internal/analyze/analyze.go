@@ -150,6 +150,12 @@ type Summary struct {
 	// exporter reported power for. GPUs no pod requested draw power too; it is not counted here.
 	EnergyKWh    float64 `json:"energy_kwh"`
 	PoweredShare float64 `json:"powered_share"`
+	// EmissionsKg is EnergyKWh at CarbonIntensity (grams of CO2e per kWh), in kilograms of CO2e, and EnergyCost
+	// is EnergyKWh at EnergyPrice per kWh; each is there only when the scan was given the figure it needs.
+	EmissionsKg     float64 `json:"emissions_kg_co2e,omitempty"`
+	CarbonIntensity float64 `json:"carbon_intensity_g_per_kwh,omitempty"`
+	EnergyCost      float64 `json:"energy_cost,omitempty"`
+	EnergyPrice     float64 `json:"energy_price_per_kwh,omitempty"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`
@@ -175,6 +181,11 @@ type Options struct {
 	// SkipRules turns rules off, by ID such as GPU007. A skipped rule claims no waste, so a later, more general
 	// rule may report what it would have.
 	SkipRules map[string]bool
+	// CarbonIntensity is the grid's carbon intensity where the GPUs run, in grams of CO2e per kilowatt-hour, and
+	// EnergyPrice what a kilowatt-hour costs there, in the report's currency. Both are the caller's to know:
+	// Prometheus has neither. Zero leaves the figure they give out of the report.
+	CarbonIntensity float64
+	EnergyPrice     float64
 	// Accept lists the findings to take out of the report's findings, totals and gates: see Acceptance.
 	Accept []Acceptance
 }
@@ -241,6 +252,14 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		r.Findings = []Finding{}
 	}
 	r.Summary = a.summary()
+	if opts.CarbonIntensity > 0 && r.Summary.EnergyKWh > 0 {
+		r.Summary.CarbonIntensity = opts.CarbonIntensity
+		r.Summary.EmissionsKg = r.Summary.EnergyKWh * opts.CarbonIntensity / 1000
+	}
+	if opts.EnergyPrice > 0 && r.Summary.EnergyKWh > 0 {
+		r.Summary.EnergyPrice = opts.EnergyPrice
+		r.Summary.EnergyCost = r.Summary.EnergyKWh * opts.EnergyPrice
+	}
 	for _, af := range accepted {
 		r.Summary.AcceptedGPUHours += af.WasteGPUHours
 		r.Summary.AcceptedCost += af.WasteCost

@@ -260,3 +260,23 @@ func TestScanAcceptGatesAndErrors(t *testing.T) {
 		t.Errorf("exit %d: %s", code, errOut)
 	}
 }
+
+func TestScanCarbonIntensityAndEnergyPrice(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", demo, "--carbon-intensity", "385", "--energy-price", "0.12")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"         49.8 kg CO2e at 385 g CO2e/kWh\n", "         $15.52 of electricity at $0.12/kWh\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("report lacks %q:\n%s", want, out[:900])
+		}
+	}
+	_, md, _ := run("scan", "--snapshot", demo, "--carbon-intensity", "385", "-o", "markdown")
+	if !strings.Contains(md, "| | 49.8 kg CO2e at 385 g CO2e/kWh |") {
+		t.Errorf("markdown lacks the emissions:\n%s", md[:900])
+	}
+	if code, _, _ := run("scan", "--snapshot", demo, "--carbon-intensity", "-1"); code != 2 {
+		t.Errorf("a negative intensity: exit %d", code)
+	}
+}

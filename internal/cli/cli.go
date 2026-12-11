@@ -216,6 +216,8 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	fs.Var(&skipRules, "skip-rule", "turn a `rule` off, by ID or name such as GPU007 or oversized-gpu, repeatable")
 	acceptFile := fs.String("accept", "", "leave the findings listed in `FILE` out of the totals and the gates: lines of RULE TARGET [until=YYYY-MM-DD] [reason]")
 	currency := fs.String("currency", "USD", "currency the prices are in, for display")
+	carbon := fs.Float64("carbon-intensity", 0, "the grid's carbon intensity in `grams` of CO2e per kWh, to turn the GPUs' energy into emissions")
+	energyPrice := fs.Float64("energy-price", 0, "the `price` of a kWh, to turn the GPUs' energy into money")
 	var g gate
 	fs.Float64Var(&g.overCost, "fail-over-cost", 0, "exit 3 when recoverable waste costs more than this")
 	fs.Float64Var(&g.overGPUHours, "fail-over-gpu-hours", 0, "exit 3 when recoverable waste is more GPU-hours than this")
@@ -280,7 +282,10 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	}
 
 	f := fleet.Build(snap)
-	opts := analyze.Options{Thresholds: th, Currency: *currency}
+	if *carbon < 0 || *energyPrice < 0 {
+		return usagef("--carbon-intensity and --energy-price must not be negative")
+	}
+	opts := analyze.Options{Thresholds: th, Currency: *currency, CarbonIntensity: *carbon, EnergyPrice: *energyPrice}
 	if len(namespaces) > 0 {
 		opts.Namespaces = map[string]bool{}
 		for _, ns := range namespaces {
