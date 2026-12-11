@@ -107,16 +107,18 @@ type Finding struct {
 
 // Report is the result of a scan.
 type Report struct {
-	Tool       string            `json:"tool"`
-	Source     string            `json:"source"`
-	Window     snapshot.Window   `json:"window"`
-	Generated  time.Time         `json:"generated"`
-	Currency   string            `json:"currency"`
-	Thresholds Thresholds        `json:"thresholds"`
-	Summary    Summary           `json:"summary"`
-	Models     []ModelCost       `json:"models"`
-	Workloads  []WorkloadCost    `json:"workloads"`
-	Namespaces []NamespaceCost   `json:"namespaces"`
+	Tool       string          `json:"tool"`
+	Source     string          `json:"source"`
+	Window     snapshot.Window `json:"window"`
+	Generated  time.Time       `json:"generated"`
+	Currency   string          `json:"currency"`
+	Thresholds Thresholds      `json:"thresholds"`
+	Summary    Summary         `json:"summary"`
+	Models     []ModelCost     `json:"models"`
+	Workloads  []WorkloadCost  `json:"workloads"`
+	Namespaces []NamespaceCost `json:"namespaces"`
+	// Hours is the fleet by hour of the day: when its GPUs are requested, and when they work.
+	Hours      []HourUse         `json:"hours"`
 	Findings   []Finding         `json:"findings"`
 	BlindSpots []BlindSpot       `json:"blind_spots"`
 	Queries    map[string]string `json:"queries,omitempty"`
@@ -214,6 +216,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	r.Summary = a.summary()
 	r.Models, r.Workloads = a.costs()
 	r.Namespaces = a.namespaces()
+	r.Hours = a.hours()
 	r.BlindSpots = a.blindSpots()
 	return r
 }

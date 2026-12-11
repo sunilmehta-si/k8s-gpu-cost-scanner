@@ -396,6 +396,176 @@
       "waste_cost": 0
     }
   ],
+  "hours": [
+    {
+      "hour": 0,
+      "offered_gpus": 21,
+      "requested_gpus": 18.153846153846153,
+      "active_gpus": 3.969292307692308,
+      "measured": true
+    },
+    {
+      "hour": 1,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 3.3398916666666665,
+      "measured": true
+    },
+    {
+      "hour": 2,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.147091666666666,
+      "measured": true
+    },
+    {
+      "hour": 3,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 4.993233333333334,
+      "measured": true
+    },
+    {
+      "hour": 4,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.319375000000001,
+      "measured": true
+    },
+    {
+      "hour": 5,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.517608333333333,
+      "measured": true
+    },
+    {
+      "hour": 6,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.132116666666667,
+      "measured": true
+    },
+    {
+      "hour": 7,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.619633333333333,
+      "measured": true
+    },
+    {
+      "hour": 8,
+      "offered_gpus": 21,
+      "requested_gpus": 18.166666666666668,
+      "active_gpus": 6.802941666666666,
+      "measured": true
+    },
+    {
+      "hour": 9,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 7.187724999999999,
+      "measured": true
+    },
+    {
+      "hour": 10,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 8.019675000000001,
+      "measured": true
+    },
+    {
+      "hour": 11,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 8.480075,
+      "measured": true
+    },
+    {
+      "hour": 12,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.141950000000001,
+      "measured": true
+    },
+    {
+      "hour": 13,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.336825000000001,
+      "measured": true
+    },
+    {
+      "hour": 14,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.666541666666667,
+      "measured": true
+    },
+    {
+      "hour": 15,
+      "offered_gpus": 21,
+      "requested_gpus": 18,
+      "active_gpus": 9.150291666666666,
+      "measured": true
+    },
+    {
+      "hour": 16,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 9.915716666666667,
+      "measured": true
+    },
+    {
+      "hour": 17,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 9.405733333333332,
+      "measured": true
+    },
+    {
+      "hour": 18,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 8.506091666666666,
+      "measured": true
+    },
+    {
+      "hour": 19,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 7.758250000000001,
+      "measured": true
+    },
+    {
+      "hour": 20,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 7.239016666666665,
+      "measured": true
+    },
+    {
+      "hour": 21,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 6.3772,
+      "measured": true
+    },
+    {
+      "hour": 22,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.869999999999999,
+      "measured": true
+    },
+    {
+      "hour": 23,
+      "offered_gpus": 21,
+      "requested_gpus": 20,
+      "active_gpus": 5.082283333333334,
+      "measured": true
+    }
+  ],
   "findings": [
     {
       "rule": "GPU005",

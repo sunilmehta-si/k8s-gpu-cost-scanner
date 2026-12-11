@@ -31,6 +31,21 @@ func newWorld(t *testing.T) *world {
 	return &world{t: t, s: snapshot.New("gpucost test", "synthetic", w), ts: ts}
 }
 
+// widen makes the world's window the given number of hours long, a point on each hour, ending where it did.
+// Call it before adding anything.
+func (w *world) widen(t *testing.T, hours int) {
+	t.Helper()
+	win, err := snapshot.PlanWindow(time.Duration(hours)*time.Hour, time.Hour, w.s.Window.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.s = snapshot.New("gpucost test", "synthetic", win)
+	w.ts = w.ts[:0]
+	for i := 0; i <= hours; i++ {
+		w.ts = append(w.ts, win.Start.Add(time.Duration(i)*time.Hour).UnixMilli())
+	}
+}
+
 func (w *world) series(vals func(i int) float64) []prom.Point {
 	var out []prom.Point
 	for i, t := range w.ts {
