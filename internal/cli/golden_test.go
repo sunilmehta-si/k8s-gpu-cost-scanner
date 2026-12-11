@@ -3,9 +3,11 @@ package cli
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 )
 
@@ -38,7 +40,7 @@ func TestDemoGolden(t *testing.T) {
 			t.Fatalf("%v (run go test ./internal/cli -run TestDemoGolden -update-golden)", err)
 		}
 		if !bytes.Equal(got, want) {
-			t.Errorf("%s report differs from %s; if the change is intended, run go test ./internal/cli -run TestDemoGolden -update-golden", c.format, path)
+			t.Errorf("%s report differs from %s; if the change is intended, run go test ./internal/cli -run TestDemoGolden -update-golden\n%s", c.format, path, firstDifferences(got, want, 8))
 		}
 	}
 }
@@ -98,4 +100,29 @@ func normalize(b []byte) []byte {
 		b = v.re.ReplaceAll(b, []byte(v.with))
 	}
 	return b
+}
+
+// firstDifferences names the first lines two outputs differ in, so that a failure on another machine can be read
+// from its log.
+func firstDifferences(got, want []byte, most int) string {
+	g, w := strings.Split(string(got), "\n"), strings.Split(string(want), "\n")
+	var b strings.Builder
+	for i := 0; i < len(g) || i < len(w); i++ {
+		var gl, wl string
+		if i < len(g) {
+			gl = g[i]
+		}
+		if i < len(w) {
+			wl = w[i]
+		}
+		if gl == wl {
+			continue
+		}
+		if most--; most < 0 {
+			b.WriteString("...\n")
+			break
+		}
+		fmt.Fprintf(&b, "line %d:\n  got  %.300s\n  want %.300s\n", i+1, gl, wl)
+	}
+	return b.String()
 }
