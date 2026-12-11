@@ -214,6 +214,7 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 	}
 	fd.Target, fd.Namespace = g.name, g.ns
 	fd.Priced = true
+	fd.claims = take
 	for _, p := range g.pods {
 		h := take[p.Key]
 		if h <= 0 {

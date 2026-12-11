@@ -106,6 +106,9 @@ type Finding struct {
 	BusyGPUHours   float64 `json:"busy_gpu_hours,omitempty"`
 	BusyCost       float64 `json:"busy_cost,omitempty"`
 	Recommendation string  `json:"recommendation"`
+
+	// claims are the GPU-hours the finding took from each pod, so that accepting it can give them back.
+	claims map[fleet.PodKey]float64
 }
 
 // Report is the result of a scan.
@@ -251,6 +254,12 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	var acceptNotes []string
 	if len(opts.Accept) > 0 {
 		a.findings, accepted, acceptNotes = accept(a.findings, opts.Accept, opts.Now)
+		// An accepted finding's hours are waste in no table either: its pods get them back.
+		for _, af := range accepted {
+			for key, hours := range af.claims {
+				a.claimed[key] -= hours
+			}
+		}
 	}
 	r := &Report{
 		Accepted: accepted, AcceptNotes: acceptNotes,
@@ -360,6 +369,7 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 		hours = left
 	}
 	a.claimed[p.Key] += hours
+	fd.claims = map[fleet.PodKey]float64{p.Key: hours}
 	fd.Target = p.Workload.String()
 	fd.Namespace = p.Key.Namespace
 	fd.Pods = []string{p.Key.Name}
@@ -377,6 +387,7 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Finding, hours float64) {
 	fd.Target, fd.Namespace = w, ns
 	fd.Priced = true
+	fd.claims = map[fleet.PodKey]float64{}
 	left := hours
 	for _, p := range pods {
 		fd.Pods = append(fd.Pods, p.Key.Name)
@@ -389,6 +400,7 @@ func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Find
 		}
 		left -= take
 		a.claimed[p.Key] += take
+		fd.claims[p.Key] = take
 		fd.WasteGPUHours += take
 		c, ok := a.cost(p.Node, take)
 		fd.WasteCost += c

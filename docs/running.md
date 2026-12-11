@@ -152,8 +152,8 @@ gpucost scan --prometheus http://localhost:9090 --prices prices.csv --accept acc
 
 The target is the one the report prints; `*` stands for any run of characters but a slash, so `research/*/*`
 covers a namespace and `research/*` covers nothing. An accepted finding leaves the findings, the recoverable
-waste and the gates, and is listed under "Accepted findings" with its reason. The namespace and workload tables
-still count its GPU-hours: they were wasted all the same.
+waste and the gates, and is listed under "Accepted findings" with its reason. Its GPU-hours leave the waste columns
+of the namespace, workload and node tables too, so the columns still add up to the total.
 
 Give every line a last day. The day after it the finding is back in the report, with a note that the acceptance
 ran out; a line that covers no finding any more is pointed out so the file does not outlive what it was written

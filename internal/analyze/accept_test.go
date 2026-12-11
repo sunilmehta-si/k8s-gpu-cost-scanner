@@ -115,3 +115,52 @@ func TestAcceptancePatternStopsAtSlash(t *testing.T) {
 		t.Error("research/*/* does not cover research/Pod/notebook-ana")
 	}
 }
+
+// An accepted finding's hours are waste nowhere in the report: not in the total, and not in the namespace,
+// workload or node tables, whose waste columns go on adding up to the total.
+func TestAcceptedHoursLeaveTheTables(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	w.node("n2", "", 2)
+	w.pod("research", "notebook-0", "n1", "", 1, always)
+	w.activity("research", "notebook-0", "GPU-1", constant(0))
+	w.pod("research", "notebook-1", "n1", "", 1, always)
+	w.activity("research", "notebook-1", "GPU-2", constant(0))
+	w.pod("ml", "trainer-0", "n1", "", 2, always)
+	w.activity("ml", "trainer-0", "GPU-3", constant(0.9))
+	w.activity("ml", "trainer-0", "GPU-4", constant(0.9))
+	w.pod("ml", "trainer-1", "n2", "", 1, always)
+	w.activity("ml", "trainer-1", "GPU-5", constant(0.9))
+
+	sums := func(r *Report) (ns, wl, nodes float64) {
+		for _, n := range r.Namespaces {
+			ns += n.WasteGPUHours
+		}
+		for _, x := range r.Workloads {
+			wl += x.WasteGPUHours
+		}
+		for _, n := range r.Nodes {
+			nodes += n.WasteGPUHours
+		}
+		return
+	}
+	// Two idle notebooks, 11 GPU-hours each, and n2's unrequested GPU, 11 more.
+	plain := w.run()
+	if ns, wl, nodes := sums(plain); !near(plain.Summary.WasteGPUHours, 33) || !near(ns, 22) || !near(wl, 22) || !near(nodes, 33) {
+		t.Fatalf("before: total %v, namespaces %v, workloads %v, nodes %v", plain.Summary.WasteGPUHours, ns, wl, nodes)
+	}
+	list, err := ParseAcceptances(strings.NewReader("GPU001 research/Pod/notebook-0 until=2099-01-01 thesis\nGPU004 node/n2 until=2099-01-01 spare\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := w.runOpts(Options{Accept: list})
+	ns, wl, nodes := sums(r)
+	if len(r.Accepted) != 2 || !near(r.Summary.WasteGPUHours, 11) || !near(ns, 11) || !near(wl, 11) || !near(nodes, 11) {
+		t.Errorf("after: accepted %d, total %v, namespaces %v, workloads %v, nodes %v", len(r.Accepted), r.Summary.WasteGPUHours, ns, wl, nodes)
+	}
+	for _, x := range r.Workloads {
+		if x.Name == "notebook-0" && x.WasteGPUHours != 0 {
+			t.Errorf("the accepted notebook still shows %v wasted", x.WasteGPUHours)
+		}
+	}
+}
