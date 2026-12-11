@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/gpu"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -22,6 +23,11 @@ type GPU struct {
 	// MemoryPeak is the most memory in use, as a share of capacity, when both were reported.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
 	PowerWatts float64 `json:"power_watts,omitempty"`
+	// Loose is the GPU's activity at each step (Unix milliseconds) no pod that requested GPUs held it: the steps
+	// the scheduler believed it free. LoosePods are the pods the exporter named on those steps, pods that
+	// requested no GPU and had one all the same.
+	Loose     map[int64]float64 `json:"-"`
+	LoosePods []PodKey          `json:"-"`
 }
 
 // Usage is how a pod used its GPUs, from the DCGM exporter.
@@ -175,6 +181,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	perGPU := map[PodKey]map[string][]float64{}
 	gpus := map[string]*GPU{}
 	mapped := 0
+	// For the steps no requesting pod held a GPU: the series that name no such pod, the points of a pod's series
+	// outside its time, and the steps a pod did hold it.
+	loose, late, heldAt := map[string][]prom.Series{}, map[string][]prom.Point{}, map[string]map[int64]bool{}
 	for _, series := range activity {
 		id := gpuID(series.Labels)
 		g := gpus[id]
@@ -193,6 +202,7 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		key, ok := podOf(series.Labels)
 		pod := f.Pods[key]
 		if !ok || pod == nil {
+			loose[id] = append(loose[id], series)
 			continue
 		}
 		mapped++
@@ -209,13 +219,21 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if perGPU[key] == nil {
 			perGPU[key] = map[string][]float64{}
 		}
+		if heldAt[id] == nil {
+			heldAt[id] = map[int64]bool{}
+		}
 		for _, pt := range series.Points {
 			if pod.Held(pt.T) {
 				steps[pt.T] = append(steps[pt.T], pt.V)
 				perGPU[key][id] = append(perGPU[key][id], pt.V)
+				heldAt[id][pt.T] = true
+			} else {
+				// The exporter still names a pod that no longer holds GPUs: its series outlived it.
+				late[id] = append(late[id], pt)
 			}
 		}
 	}
+	f.attachLoose(gpus, loose, late, heldAt)
 
 	// A GPU's own stats cover all of its series, whoever held it.
 	byGPU := map[string][]float64{}
@@ -294,5 +312,52 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	if mapped == 0 && len(f.Pods) > 0 {
 		f.note("the DCGM exporter's series carry no pod that requested GPUs: turn on its Kubernetes pod mapping " +
 			"(the --kubernetes flag, or kubernetes labels in the 4.9 Helm chart) so each GPU's activity can be tied to a pod")
+	}
+}
+
+// attachLoose records each whole GPU's activity at the steps no pod that requested GPUs held it, and the pods the
+// exporter named there. The exporter's own pod is never one of them: scraped without honor_labels, every series
+// carries its namespace and pod.
+func (f *Fleet) attachLoose(gpus map[string]*GPU, loose map[string][]prom.Series, late map[string][]prom.Point, heldAt map[string]map[int64]bool) {
+	exporters := map[PodKey]bool{}
+	for _, list := range loose {
+		for _, series := range list {
+			l := series.Labels
+			if l["exported_pod"] != "" || l["pod_name"] != "" || strings.Contains(l["pod"], "dcgm-exporter") {
+				exporters[PodKey{l["namespace"], l["pod"]}] = true
+			}
+		}
+	}
+	for id, g := range gpus {
+		if g.MIGInstance != "" {
+			continue
+		}
+		put := func(pt prom.Point) {
+			if heldAt[id][pt.T] || isNaN(pt.V) {
+				return
+			}
+			if g.Loose == nil {
+				g.Loose = map[int64]float64{}
+			}
+			if v, ok := g.Loose[pt.T]; !ok || pt.V > v {
+				g.Loose[pt.T] = pt.V
+			}
+		}
+		named := map[PodKey]bool{}
+		for _, series := range loose[id] {
+			for _, pt := range series.Points {
+				put(pt)
+			}
+			if key, ok := podOf(series.Labels); ok && !exporters[key] && f.Pods[key] == nil {
+				named[key] = true
+			}
+		}
+		for _, pt := range late[id] {
+			put(pt)
+		}
+		for key := range named {
+			g.LoosePods = append(g.LoosePods, key)
+		}
+		sort.Slice(g.LoosePods, func(i, j int) bool { return g.LoosePods[i].String() < g.LoosePods[j].String() })
 	}
 }
