@@ -4,6 +4,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +53,38 @@ func TestDemoLaterMeetsExpectations(t *testing.T) {
 		t.Fatal(err)
 	}
 	meetsExpectations(t, synth.DemoLater(), s)
+}
+
+// TestFaultsScenario checks the faults fleet as a real Prometheus returned it: the committed recording, or a fresh
+// one from hack/e2e.sh when GPUCOST_E2E_FAULTS_SNAPSHOT names it.
+func TestFaultsScenario(t *testing.T) {
+	path := os.Getenv("GPUCOST_E2E_FAULTS_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "faults.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := meetsExpectations(t, synth.Faults(), s)
+	for _, fd := range r.Findings {
+		ev := strings.Join(fd.Evidence, "\n")
+		switch fd.Target {
+		case "speech/Deployment/whisper-large":
+			// 96 restarts in the day, read back from increase() over the window.
+			if !strings.Contains(ev, "restarted 96 times") || !strings.Contains(ev, "one restart every 15m0s") || !strings.Contains(ev, "OOMKilled") {
+				t.Errorf("whisper-large evidence:\n%s", ev)
+			}
+		case "serve/Deployment/vllm-flaky":
+			if !strings.Contains(ev, "restarted 7 times") || !strings.Contains(ev, "last termination: Error") || fd.Severity != Info {
+				t.Errorf("vllm-flaky = %s\n%s", fd.Severity, ev)
+			}
+		case "training/Job/ddp-resnet":
+			if !strings.Contains(ev, "held 4 GPUs") || !strings.Contains(ev, "used 2 of them") {
+				t.Errorf("ddp-resnet evidence:\n%s", ev)
+			}
+		}
+	}
 }
 
 // meetsExpectations scans a scenario's recording and checks its findings against the scenario's list: each is

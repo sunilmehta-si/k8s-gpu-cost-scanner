@@ -110,7 +110,7 @@ func TestPartlyIdleServingPod(t *testing.T) {
 	if len(got) != 1 || got[0].Target != "ml/Deployment/llama" || !near(got[0].WasteGPUHours, 22) {
 		t.Fatalf("findings = %+v", got)
 	}
-	if ev := strings.Join(got[0].Evidence, "\n"); !strings.Contains(ev, "the idle GPUs had next to no memory in use: the workload never touched it") {
+	if ev := strings.Join(got[0].Evidence, "\n"); !strings.Contains(ev, "the idle GPUs had next to no memory in use: the workload never touched them") {
 		t.Errorf("evidence = %s", ev)
 	}
 }

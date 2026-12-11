@@ -36,6 +36,10 @@ type Workload struct {
 	Awake func(t time.Time) bool
 	// TokensPerRequest is the output tokens one finished request generates.
 	TokensPerRequest float64
+	// Restarts is how many times each replica's container restarts, spread evenly over its run; Terminated is
+	// the reason kube-state-metrics gives for its last termination, such as OOMKilled.
+	Restarts   int
+	Terminated string
 }
 
 // Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
@@ -83,9 +87,6 @@ func Demo() Scenario {
 	h := time.Hour
 	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
 		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
-	}
-	flat := func(v float64) func(time.Time, *rand.Rand) float64 {
-		return func(_ time.Time, rng *rand.Rand) float64 { return math.Max(0, v+(rng.Float64()-0.5)*v*0.1) }
 	}
 	return Scenario{
 		Name: "demo", End: end, Window: 24 * h, Scrape: time.Minute,
@@ -246,6 +247,56 @@ func Servers() Scenario {
 	}
 }
 
+// Faults is a fleet of one node whose pods each waste GPUs in a way the demo's do not: a server that is OOM-killed
+// while it loads its model, a server that crashes now and then and serves in between, and a training job that
+// drives half its GPUs. It exists so the queries behind those findings are run against a real Prometheus by the
+// end-to-end test.
+func Faults() Scenario {
+	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	return Scenario{
+		Name: "faults", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{{"gpu-l4-d", "NVIDIA L4", 8, 24e9}},
+		Workloads: []Workload{
+			{
+				// Killed for host memory every quarter of an hour, before the server ever listens: no engine
+				// metrics, a GPU that does nothing.
+				Namespace: "speech", Kind: "Deployment", Name: "whisper-large",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled",
+			},
+			{
+				// Crashes seven times in the day and serves between crashes.
+				Namespace: "serve", Kind: "Deployment", Name: "vllm-flaky", Model: "Qwen/Qwen2.5-7B-Instruct",
+				Replicas:         []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity:         func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 0.3, 0.8, rng) },
+				Running:          func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 2, 10, rng) },
+				KV:               func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, 0.2, 0.6, rng) },
+				TokensPerRequest: 250, Restarts: 7, Terminated: "Error",
+			},
+			{
+				// Asks for four GPUs and trains on two.
+				Namespace: "training", Kind: "Job", Name: "ddp-resnet",
+				Replicas: []Replica{{"gpu-l4-d", 4, 0, 0}},
+				Activity: flat(0.9), IdleGPUs: 2,
+			},
+			{
+				// Healthy: restarted once, when its node's kubelet was upgraded.
+				Namespace: "training", Kind: "Job", Name: "finetune-bge",
+				Replicas: []Replica{{"gpu-l4-d", 2, 0, 0}},
+				Activity: flat(0.85), Restarts: 1, Terminated: "Error",
+			},
+		},
+		Prices: map[string]float64{"l4": 0.70},
+		Expect: []Expectation{
+			{"GPU011", "speech/Deployment/whisper-large", 24, 0.2},
+			// Worked between restarts: reported, nothing counted.
+			{"GPU011", "serve/Deployment/vllm-flaky", 0, 0.01},
+			{"GPU010", "training/Job/ddp-resnet", 2 * 24, 0.5},
+		},
+	}
+}
+
 // DemoLater is the demo fleet a week on, after its owners acted on three findings: the notebook is gone, the
 // model nobody called is removed, and the 70B model runs two replicas, not three. Nobody removed a node, so the
 // GPUs they freed now sit unrequested on gpu-h100-b and gpu-l4-a, and the fleet wastes what it did before. It is
@@ -286,7 +337,12 @@ func DemoLater() Scenario {
 
 // Scenarios are the fleets the end-to-end test runs, by name.
 func Scenarios() map[string]Scenario {
-	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers()}
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults()}
+}
+
+// flat is activity near v at all times, within a twentieth of it either way.
+func flat(v float64) func(time.Time, *rand.Rand) float64 {
+	return func(_ time.Time, rng *rand.Rand) float64 { return math.Max(0, v+(rng.Float64()-0.5)*v*0.1) }
 }
 
 // sparse is busy (value v) for 3 minutes of every 24 since midnight, otherwise 0: one sample in eight, whether
@@ -347,6 +403,18 @@ func (sc Scenario) Generate() *Fleet {
 			f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "node", r.Node, "resource", "nvidia_com_gpu", "unit", "integer")).
 				Samples = constant(f, from, to, float64(r.GPUs))
 			f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 1)
+			// kube-state-metrics counts every container's restarts, 0 for most; a pod in CrashLoopBackOff stays
+			// Running. The last termination's reason exists once a container has terminated.
+			restarts := f.add("kube_pod_container_status_restarts_total", copyLabels(pl, "container", "main"))
+			f.each(from, to, func(t time.Time, _ int) {
+				// The count is reached at the window's end, where the scan reads it.
+				done := math.Min(1, float64(t.Sub(from))/float64(sc.End.Sub(from)))
+				restarts.Samples = append(restarts.Samples, Sample{t, math.Floor(done * float64(wl.Restarts))})
+			})
+			if wl.Terminated != "" {
+				f.add("kube_pod_container_status_last_terminated_reason", copyLabels(pl, "container", "main", "reason", wl.Terminated)).
+					Samples = constant(f, from, to, 1)
+			}
 			switch wl.Kind {
 			case "Deployment":
 				f.add("kube_pod_owner", copyLabels(pl, "owner_kind", "ReplicaSet", "owner_name", rs, "owner_is_controller", "true")).Samples = constant(f, from, to, 1)

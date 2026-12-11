@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end test: backfill each synthetic fleet into a real Prometheus, record it with gpucost, and check the
 # report against the committed one. The demo fleet is the one in the README; demo-later is the same fleet a week
-# on, for gpucost diff; the servers fleet runs the queries of the model servers the demo has none of.
+# on, for gpucost diff; the servers fleet runs the queries of the model servers the demo has none of; the faults
+# fleet has the pods that waste GPUs in ways the demo's do not.
 #
 #   hack/e2e.sh            run the test
 #   hack/e2e.sh --update   also rewrite the recordings in testdata/ from this run
@@ -78,12 +79,14 @@ trap '[[ -z "$prom" ]] || kill "$prom" 2>/dev/null || true' EXIT
 record demo
 record demo-later
 record servers
+record faults
 
 if [[ "${1:-}" == "--update" ]]; then
   # An intended change to the queries or a scenario: commit these recordings and the reports they give.
   cp "$work/demo.snapshot.json.gz" testdata/demo.snapshot.json.gz
   cp "$work/demo-later.snapshot.json.gz" testdata/demo-later.snapshot.json.gz
   cp "$work/servers.snapshot.json.gz" testdata/servers.snapshot.json.gz
+  cp "$work/faults.snapshot.json.gz" testdata/faults.snapshot.json.gz
   GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
     go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
   echo "e2e: updated the recordings in testdata/ and testdata/golden; review the diff"
@@ -91,6 +94,6 @@ fi
 
 echo "e2e: comparing the reports with the committed ones"
 GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
-  GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" \
-  go test -count=1 -run 'TestDemo|TestServers' ./internal/analyze ./internal/cli
+  GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" GPUCOST_E2E_FAULTS_SNAPSHOT="$work/faults.snapshot.json.gz" \
+  go test -count=1 -run 'TestDemo|TestServers|TestFaults' ./internal/analyze ./internal/cli
 echo "e2e: passed"

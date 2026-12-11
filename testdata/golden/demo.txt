@@ -142,6 +142,8 @@ Queries
     sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
   pod_owner
     max by (namespace, pod, owner_kind, owner_name) (last_over_time(kube_pod_owner{owner_is_controller="true"}[86400s]))
+  pod_restarts
+    (sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[86400s]))) > 0.5) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[86400s])))
   replicaset_owner
     max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_replicaset_owner[86400s]))
   tei_finished

@@ -68,15 +68,15 @@ func (a *analysis) partlyIdle() {
 		} else {
 			ev = append(ev, fmt.Sprintf("the %d GPUs it used averaged up to %s", len(busy), pct(busiest)))
 		}
-		the := "the idle GPUs"
+		the, it := "the idle GPUs", "them"
 		if len(idle) == 1 {
-			the = "the idle GPU"
+			the, it = "the idle GPU", "it"
 		}
 		switch {
 		case loaded == len(idle):
-			ev = append(ev, the+" had memory in use while the pod held it: something was loaded there and never ran")
+			ev = append(ev, the+" had memory in use while the pod held "+it+": something was loaded there and never ran")
 		case empty == len(idle):
-			ev = append(ev, the+" had next to no memory in use: the workload never touched it")
+			ev = append(ev, the+" had next to no memory in use: the workload never touched "+it)
 		}
 		a.claimPod(p, Finding{
 			Rule: "GPU010", Slug: "partly-idle", Title: "Pod used only some of its GPUs",
