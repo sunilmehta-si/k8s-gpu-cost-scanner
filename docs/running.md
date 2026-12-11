@@ -50,8 +50,8 @@ kubectl -n gpucost logs -f job/gpucost-now
 `--fail-over-cost`, `--fail-over-gpu-hours` and `--fail-on SEVERITY` exit 3 after printing the report when waste
 passes the limit, apart from errors (1) and usage mistakes (2). `--step-summary` appends the Markdown report to a
 file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
-that does both, keeps each week's JSON report as an artifact, and compares it with the week before
-([Week over week](#week-over-week)).
+that does both, keeps each week's report as an artifact, as JSON and as an HTML page, and compares it with the
+week before ([Week over week](#week-over-week)).
 
 ## Week over week
 

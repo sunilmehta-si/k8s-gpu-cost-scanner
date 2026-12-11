@@ -142,7 +142,7 @@ func TestVersionReferencesMatchChangelog(t *testing.T) {
 // command has, and that its actions are pinned to a commit.
 func TestExampleWorkflowUsesFlagsThatExist(t *testing.T) {
 	wf := read(t, "examples", "github-actions.yml")
-	for _, cmd := range []string{"scan", "diff"} {
+	for _, cmd := range []string{"scan", "diff", "render"} {
 		_, _, help := run(cmd, "-h")
 		block := regexp.MustCompile(`(?s)gpucost `+cmd+` .*?\n\s*\n|gpucost `+cmd+` [^\n]*`).FindAllString(wf, -1)
 		if len(block) == 0 {
