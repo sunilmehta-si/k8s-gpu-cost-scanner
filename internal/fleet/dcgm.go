@@ -39,6 +39,23 @@ type Usage struct {
 	GPUs int `json:"gpus"`
 	// Steps is the pod's activity at each step it held GPUs, keyed by Unix milliseconds.
 	Steps map[int64]float64 `json:"-"`
+	// PerGPU is each of the pod's GPUs on its own, in the order of their index on the node: the average above
+	// hides a pod that drives two of its four GPUs.
+	PerGPU []GPUUse `json:"-"`
+}
+
+// GPUUse is how a pod used one of its GPUs.
+type GPUUse struct {
+	// Index is the GPU's index on its node, as nvidia-smi numbers it; UUID is its serial.
+	Index, UUID string
+	// MIG is true for a MIG instance.
+	MIG bool
+	// Activity is the GPU's activity over the steps the pod held it and the exporter measured it; Coverage is the
+	// share of the pod's steps those were.
+	Activity Stats
+	Coverage float64
+	// MemoryPeak is the most memory in use on the GPU, as a share of capacity, over the whole window.
+	MemoryPeak float64
 }
 
 // podOf returns the pod a DCGM sample is attributed to. When Prometheus scrapes the exporter without
@@ -132,8 +149,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		}
 	}
 
-	// Per pod, the activity of each of its GPUs at each step.
+	// Per pod, the activity of each of its GPUs at each step, and of each GPU on its own.
 	perPod := map[PodKey]map[int64][]float64{}
+	perGPU := map[PodKey]map[string][]float64{}
 	gpus := map[string]*GPU{}
 	mapped := 0
 	for _, series := range activity {
@@ -167,9 +185,13 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			steps = make(map[int64][]float64, len(pod.held))
 			perPod[key] = steps
 		}
+		if perGPU[key] == nil {
+			perGPU[key] = map[string][]float64{}
+		}
 		for _, pt := range series.Points {
 			if pod.Held(pt.T) {
 				steps[pt.T] = append(steps[pt.T], pt.V)
+				perGPU[key][id] = append(perGPU[key][id], pt.V)
 			}
 		}
 	}
@@ -219,6 +241,24 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		for _, w := range pairPower[key] {
 			u.PowerWatts += w
 		}
+		for id, vs := range perGPU[key] {
+			g := gpus[id]
+			use := GPUUse{Index: g.Index, UUID: g.UUID, MIG: g.MIGInstance != "", Activity: Summarize(vs), MemoryPeak: g.MemoryPeak}
+			if held := len(pod.held); held > 0 {
+				use.Coverage = float64(len(vs)) / float64(held)
+			}
+			u.PerGPU = append(u.PerGPU, use)
+		}
+		sort.Slice(u.PerGPU, func(i, j int) bool {
+			a, b := u.PerGPU[i], u.PerGPU[j]
+			if len(a.Index) != len(b.Index) {
+				return len(a.Index) < len(b.Index)
+			}
+			if a.Index != b.Index {
+				return a.Index < b.Index
+			}
+			return a.UUID < b.UUID
+		})
 		for _, g := range gpusOf[key] {
 			u.GPUs++
 			if g.MemoryPeak > u.MemoryPeak {

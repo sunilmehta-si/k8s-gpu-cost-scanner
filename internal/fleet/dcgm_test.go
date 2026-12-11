@@ -48,6 +48,11 @@ func TestAttachDCGM(t *testing.T) {
 	if u.Coverage != 1 || u.GPUs != 2 || u.PowerWatts != 420 || !close(u.MemoryPeak, 0.9) {
 		t.Errorf("usage = %+v", u)
 	}
+	// Each GPU on its own: GPU-a ran at 0.2 to 0.8, GPU-b did next to nothing and missed one step of four.
+	if len(u.PerGPU) != 2 || u.PerGPU[0].UUID != "GPU-a" || u.PerGPU[0].Activity.Max != 0.8 || u.PerGPU[0].Coverage != 1 ||
+		u.PerGPU[1].UUID != "GPU-b" || u.PerGPU[1].Activity.Max != 0.2 || u.PerGPU[1].Coverage != 0.75 || !close(u.PerGPU[0].MemoryPeak, 0.9) {
+		t.Errorf("per GPU = %+v", u.PerGPU)
+	}
 	if len(f.GPUs) != 3 {
 		t.Fatalf("gpus = %d", len(f.GPUs))
 	}
