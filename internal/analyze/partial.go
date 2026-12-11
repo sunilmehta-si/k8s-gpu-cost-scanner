@@ -62,13 +62,21 @@ func (a *analysis) partlyIdle() {
 		ev := []string{
 			fmt.Sprintf("held %s for %.1f hours and used %d of them: %s stayed under %s activity at the 95th percentile (peak %s)",
 				gpusText(p), p.RunningHours, len(busy), list(names, 6), pct(a.t.IdleActivity), pct(peak)),
-			fmt.Sprintf("the %s it used averaged up to %s", plural(len(busy), "GPU", "GPUs"), pct(busiest)),
+		}
+		if len(busy) == 1 {
+			ev = append(ev, fmt.Sprintf("the GPU it used averaged %s", pct(busiest)))
+		} else {
+			ev = append(ev, fmt.Sprintf("the %d GPUs it used averaged up to %s", len(busy), pct(busiest)))
+		}
+		the := "the idle GPUs"
+		if len(idle) == 1 {
+			the = "the idle GPU"
 		}
 		switch {
 		case loaded == len(idle):
-			ev = append(ev, "the idle GPUs had memory in use: something was loaded on them and never ran")
+			ev = append(ev, the+" had memory in use while the pod held it: something was loaded there and never ran")
 		case empty == len(idle):
-			ev = append(ev, "the idle GPUs had next to no memory in use: the workload never touched them")
+			ev = append(ev, the+" had next to no memory in use: the workload never touched it")
 		}
 		a.claimPod(p, Finding{
 			Rule: "GPU010", Slug: "partly-idle", Title: "Pod used only some of its GPUs",

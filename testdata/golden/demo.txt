@@ -1,11 +1,11 @@
 gpucost · 1d window ending 2026-11-01 00:00 UTC · http://prometheus
 
 GPU fleet
-  4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
-  GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
-  Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
-  Energy 124.1 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
-  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
+  4 nodes · 11 GPU pods · 505.7 GPU-hours offered · 461.8 requested (91.3%)
+  GPU activity 36.7%, over the 100.0% of requested GPU-hours DCGM measured
+  Cost $1,449.96 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Energy 129.3 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
+  Recoverable waste $727.41 · 226.3 GPU-hours · 10 findings (4 high, 3 medium, 1 low, 2 info)
   Idle time in serving pods 21.0 GPU-hours (advice: only scaling to zero or sharing recovers it)
 
 Findings
@@ -17,10 +17,10 @@ Findings
          → Cap the workload at 2 replicas, or let an autoscaler follow the load: scale on KV cache
            use or requests in the system, which track an LLM server's capacity, not on CPU. Keep a
            replica of headroom if the peak in this window was not the busiest you expect.
-  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 60.1 GPU-hours · $240.33
-         - offered 192.7 GPU-hours (8 GPUs at most); pods requested 132.6 GPU-hours, 5.5 GPUs on
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 43.9 GPU-hours · $175.67
+         - offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on
            average
-         - 31.2% of the node's GPU time (60.1 GPU-hours) no pod requested
+         - 22.8% of the node's GPU time (43.9 GPU-hours) no pod requested
          → Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit
            unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default;
            Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs
@@ -62,6 +62,15 @@ Findings
            request rate at the gateway, or on a cron trigger when the idle hours are the same every
            day. The first request after a stretch waits for the model to load, so check that start
            time is acceptable.
+  MEDIUM GPU010 Pod used only some of its GPUs · batch/Job/distill-bert · 8.1 GPU-hours · $32.33
+         - held 2 GPUs for 8.1 hours and used 1 of them: GPU 6 stayed under 5.0% activity at the
+           95th percentile (peak 0.0%)
+         - the GPU it used averaged 88.5%
+         - the idle GPU had next to no memory in use: the workload never touched it
+         → Request the GPUs the workload uses, or make it use the ones it has: check the
+           tensor-parallel size or device list a model server was started with, the number of
+           processes a training job launches (one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the
+           container.
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
          - held 1 GPU for 24.1 hours of the window
          - vLLM (Qwen/Qwen2.5-7B-Instruct) had a request running in 12.8% of the steps, at most 2 at
@@ -73,7 +82,7 @@ Findings
            that serves others.
   INFO   GPU009 GPU pods unschedulable while GPUs sat free · eval/Job/sweep
          - 1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours
-         - for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for
+         - for 6.1 of those hours 1 to 3 GPUs were free in the fleet, fewer than the pod asks for
          → The fleet was short of GPUs for this workload while some sat unrequested. Free the GPUs
            the other findings name (idle pods, a model nobody calls, replicas beyond the peak)
            before adding nodes, or let the workload run on fewer GPUs.
@@ -99,6 +108,7 @@ Namespaces
   rl         1     24.1       $16.86     3.6    15.1%     $11.78 (16.8 GPU-h)
   search     1     24.1       $16.86     3.2    12.0%     0.0 GPU-h
   support    1     24.1       $16.86     4.8    22.8%     $9.10 (13.0 GPU-h)
+  batch      1     16.2       $64.67     5.2    44.2%     $32.33 (8.1 GPU-h)
   training   1     12.2       $48.67     7.4    92.0%     0.0 GPU-h
 
 Workloads by GPU-hours
@@ -110,6 +120,7 @@ Workloads by GPU-hours
   rl/Deployment/policy-server       1     24.1       $16.86     3.6   15.1%     16.8
   search/Deployment/embedder        1     24.1       $16.86     3.2   12.0%     0.0
   support/Deployment/helpdesk-phi4  1     24.1       $16.86     4.8   22.8%     13.0
+  batch/Job/distill-bert            1     16.2       $64.67     5.2   44.2%     8.1
   training/Job/finetune-llama       1     12.2       $48.67     7.4   92.0%     0.0
 
 Queries

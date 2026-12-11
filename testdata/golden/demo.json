@@ -24,24 +24,24 @@
   },
   "summary": {
     "nodes": 4,
-    "pods": 10,
+    "pods": 11,
     "offered_gpu_hours": 505.74999999999847,
-    "requested_gpu_hours": 445.6666666666654,
-    "measured_gpu_hours": 445.6666666666654,
-    "activity": 0.3638560396409872,
-    "cost": 1385.2916666666629,
+    "requested_gpu_hours": 461.833333333332,
+    "measured_gpu_hours": 461.833333333332,
+    "activity": 0.36660267051605916,
+    "cost": 1449.9583333333294,
     "priced_share": 1,
     "offered_cost": 1625.6249999999952,
-    "energy_kwh": 124.1180674189811,
+    "energy_kwh": 129.34981585972955,
     "powered_share": 1,
-    "waste_gpu_hours": 234.41666666666598,
-    "waste_cost": 759.7416666666643,
+    "waste_gpu_hours": 226.33333333333266,
+    "waste_cost": 727.408333333331,
     "idle_gpu_hours": 20.99999999999994,
     "findings": {
       "high": 4,
       "info": 2,
       "low": 1,
-      "medium": 2
+      "medium": 3
     }
   },
   "models": [
@@ -283,6 +283,19 @@
       "waste_gpu_hours": 13
     },
     {
+      "namespace": "batch",
+      "kind": "Job",
+      "name": "distill-bert",
+      "pods": 1,
+      "gpu_hours": 16.166666666666643,
+      "cost": 64.66666666666657,
+      "priced": true,
+      "activity": 0.4423190721649484,
+      "measured": true,
+      "energy_kwh": 5.231748440748434,
+      "waste_gpu_hours": 8.083333333333321
+    },
+    {
       "namespace": "training",
       "kind": "Job",
       "name": "finetune-llama",
@@ -358,6 +371,18 @@
       "waste_cost": 9.1
     },
     {
+      "namespace": "batch",
+      "pods": 1,
+      "gpu_hours": 16.166666666666643,
+      "cost": 64.66666666666657,
+      "priced": true,
+      "activity": 0.4423190721649484,
+      "measured": true,
+      "energy_kwh": 5.231748440748434,
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286
+    },
+    {
       "namespace": "training",
       "pods": 1,
       "gpu_hours": 12.166666666666657,
@@ -402,11 +427,11 @@
       "target": "node/gpu-h100-b",
       "node": "gpu-h100-b",
       "evidence": [
-        "offered 192.7 GPU-hours (8 GPUs at most); pods requested 132.6 GPU-hours, 5.5 GPUs on average",
-        "31.2% of the node's GPU time (60.1 GPU-hours) no pod requested"
+        "offered 192.7 GPU-hours (8 GPUs at most); pods requested 148.7 GPU-hours, 6.2 GPUs on average",
+        "22.8% of the node's GPU time (43.9 GPU-hours) no pod requested"
       ],
-      "waste_gpu_hours": 60.083333333333115,
-      "waste_cost": 240.33333333333246,
+      "waste_gpu_hours": 43.91666666666649,
+      "waste_cost": 175.66666666666595,
       "priced": true,
       "recommendation": "Let the cluster autoscaler remove the node or shrink its node pool when GPUs sit unrequested, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. If pods are pending at the same time, the free GPUs are split across nodes in pieces too small for them."
     },
@@ -496,6 +521,27 @@
       "recommendation": "Scale the model to zero while nothing calls it and back when a request comes: KServe or Knative with minReplicas: 0, or a KEDA ScaledObject with minReplicaCount: 0 on the request rate at the gateway, or on a cron trigger when the idle hours are the same every day. The first request after a stretch waits for the model to load, so check that start time is acceptable."
     },
     {
+      "rule": "GPU010",
+      "slug": "partly-idle",
+      "title": "Pod used only some of its GPUs",
+      "severity": "medium",
+      "target": "batch/Job/distill-bert",
+      "namespace": "batch",
+      "pods": [
+        "distill-bert-0-bx7kq"
+      ],
+      "node": "gpu-h100-b",
+      "evidence": [
+        "held 2 GPUs for 8.1 hours and used 1 of them: GPU 6 stayed under 5.0% activity at the 95th percentile (peak 0.0%)",
+        "the GPU it used averaged 88.5%",
+        "the idle GPU had next to no memory in use: the workload never touched it"
+      ],
+      "waste_gpu_hours": 8.083333333333321,
+      "waste_cost": 32.333333333333286,
+      "priced": true,
+      "recommendation": "Request the GPUs the workload uses, or make it use the ones it has: check the tensor-parallel size or device list a model server was started with, the number of processes a training job launches (one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the container."
+    },
+    {
       "rule": "GPU006",
       "slug": "low-duty",
       "title": "Serving pod busy for a small share of its time",
@@ -529,7 +575,7 @@
       ],
       "evidence": [
         "1 pod asking for 4 GPUs could be scheduled on no node for 6.1 pod-hours",
-        "for 6.1 of those hours 3 GPUs were free in the fleet, fewer than the pod asks for"
+        "for 6.1 of those hours 1 to 3 GPUs were free in the fleet, fewer than the pod asks for"
       ],
       "waste_gpu_hours": 0,
       "waste_cost": 0,

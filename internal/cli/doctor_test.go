@@ -31,7 +31,7 @@ func TestDoctor(t *testing.T) {
 func TestDoctorListsModelServers(t *testing.T) {
 	for file, want := range map[string][]string{
 		"demo.snapshot.json.gz": {
-			"✓ DCGM exporter: power draw for 10 of 10 GPU pods, so the report gives energy in kWh",
+			"✓ DCGM exporter: power draw for 11 of 11 GPU pods, so the report gives energy in kWh",
 			"✓ vLLM: serving metrics for 7 GPU pods",
 			"✓ TEI: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: SGLang, TGI, llama.cpp, Triton\n",

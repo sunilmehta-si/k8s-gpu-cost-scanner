@@ -7,6 +7,10 @@
   `--idle-activity` for its whole time, such as a job that asks for four GPUs and trains on two. The pod's average
   activity hides it; each GPU is now read on its own. The idle GPUs count as waste for the hours the pod ran.
 
+### Changed
+- The demo fleet has a distillation job that asks for two GPUs and trains on one, so its report shows GPU010. Its
+  totals moved with it: 11 GPU pods, $727.41 of recoverable waste over 226.3 GPU-hours, 10 findings.
+
 ## [0.2.0] - 2026-12-10
 
 ### Added

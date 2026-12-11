@@ -12,11 +12,11 @@ evidence, the GPU-hours and money it wastes, and the fix.
 $ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 
 GPU fleet
-  4 nodes · 10 GPU pods · 505.7 GPU-hours offered · 445.7 requested (88.1%)
-  GPU activity 36.4%, over the 100.0% of requested GPU-hours DCGM measured
-  Cost $1,385.29 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
-  Energy 124.1 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
-  Recoverable waste $759.74 · 234.4 GPU-hours · 9 findings (4 high, 2 medium, 1 low, 2 info)
+  4 nodes · 11 GPU pods · 505.7 GPU-hours offered · 461.8 requested (91.3%)
+  GPU activity 36.7%, over the 100.0% of requested GPU-hours DCGM measured
+  Cost $1,449.96 for requested GPUs · $1,625.62 for every allocatable GPU (100.0% of GPU-hours priced)
+  Energy 129.3 kWh drawn by requested GPUs (power reported for 100.0% of their GPU-hours)
+  Recoverable waste $727.41 · 226.3 GPU-hours · 10 findings (4 high, 3 medium, 1 low, 2 info)
 
 Findings
   HIGH   GPU005 More replicas than the peak load needed · ml/Deployment/llama-70b · 96.3 GPU-hours · $385.33
@@ -27,11 +27,12 @@ Findings
          → Cap the workload at 2 replicas, or let an autoscaler follow the load: scale on KV cache
            use or requests in the system, which track an LLM server's capacity, not on CPU. Keep a
            replica of headroom if the peak in this window was not the busiest you expect.
-  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 60.1 GPU-hours · $240.33
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b · 43.9 GPU-hours · $175.67
   HIGH   GPU002 Model served no traffic · ml/Deployment/legacy-mistral · 24.1 GPU-hours · $16.86
   HIGH   GPU001 GPUs held but never used · research/Pod/notebook-ana · 24.1 GPU-hours · $96.33
   MEDIUM GPU003 Engine asleep while holding GPUs · rl/Deployment/policy-server · 16.8 GPU-hours · $11.78
   MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4 · 13.0 GPU-hours · $9.10
+  MEDIUM GPU010 Pod used only some of its GPUs · batch/Job/distill-bert · 8.1 GPU-hours · $32.33
   LOW    GPU006 Serving pod busy for a small share of its time · ml/Deployment/qwen-7b · 21.0 idle GPU-hours
 
 Models

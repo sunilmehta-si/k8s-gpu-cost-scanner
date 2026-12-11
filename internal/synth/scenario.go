@@ -26,6 +26,8 @@ type Workload struct {
 	Server string
 	// Activity gives a replica's GPU activity at time t.
 	Activity func(t time.Time, rng *rand.Rand) float64
+	// IdleGPUs is how many of each replica's GPUs, the last by index, the workload never touches.
+	IdleGPUs int
 	// Running gives a serving replica's running requests at time t; nil for workloads that serve nothing.
 	Running func(t time.Time, rng *rand.Rand) float64
 	// KV gives a serving replica's KV cache use at time t.
@@ -160,6 +162,12 @@ func Demo() Scenario {
 				Replicas: []Replica{{"gpu-h100-b", 2, 2 * h, 8 * h}},
 				Activity: flat(0.92),
 			},
+			{
+				// A distillation job that asks for two H100s from 16:00 and trains on one.
+				Namespace: "batch", Kind: "Job", Name: "distill-bert",
+				Replicas: []Replica{{"gpu-h100-b", 2, 16 * h, 0}},
+				Activity: flat(0.88), IdleGPUs: 1,
+			},
 		},
 		// A sweep that asks for four H100s from 10:00 to 16:00 and finds three free, all on gpu-h100-b: the
 		// fourth is the one the idle notebook holds.
@@ -174,8 +182,10 @@ func Demo() Scenario {
 			// Asleep 70% of the day on one GPU.
 			{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
 			{"GPU001", "research/Pod/notebook-ana", 24, 0.5},
-			// gpu-h100-b: 8 GPUs × 24 h offered; 4 × 24 + 1 × 24 + 2 × 6 requested.
-			{"GPU004", "node/gpu-h100-b", 8*24 - (4*24 + 24 + 2*6), 0.5},
+			// One of its two GPUs idle for the 8 hours it ran.
+			{"GPU010", "batch/Job/distill-bert", 8, 0.5},
+			// gpu-h100-b: 8 GPUs × 24 h offered; 4 × 24 + 1 × 24 + 2 × 6 + 2 × 8 requested.
+			{"GPU004", "node/gpu-h100-b", 8*24 - (4*24 + 24 + 2*6 + 2*8), 0.5},
 			// qwen-7b runs a request in one step of eight: 7/8 of its 24 GPU-hours idle.
 			{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
 			{"GPU007", "search/Deployment/embedder", 0, 0},
@@ -263,8 +273,9 @@ func DemoLater() Scenario {
 	sc.Expect = []Expectation{
 		{"GPU008", "support/Deployment/helpdesk-phi4", 8 + 6 - 2*0.5, 0.5},
 		{"GPU003", "rl/Deployment/policy-server", 24 * 0.7, 0.5},
-		// gpu-h100-b: 8 GPUs × 24 h offered, and only the fine-tune's 2 × 6 requested.
-		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6, 0.5},
+		{"GPU010", "batch/Job/distill-bert", 8, 0.5},
+		// gpu-h100-b: 8 GPUs × 24 h offered, and only the two jobs' 2 × 6 + 2 × 8 requested.
+		{"GPU004", "node/gpu-h100-b", 8*24 - 2*6 - 2*8, 0.5},
 		// gpu-l4-a: the GPU the removed model held, all day.
 		{"GPU004", "node/gpu-l4-a", 24, 0.5},
 		{"GPU006", "ml/Deployment/qwen-7b", 24 * 7 / 8, 1},
@@ -309,7 +320,7 @@ func (sc Scenario) Generate() *Fleet {
 	stop := sc.End.Add(sc.Scrape)
 	rng := rand.New(rand.NewPCG(1, 2))
 
-	gpuIndex := map[string]int{}
+	taken := slots{}
 	for _, n := range sc.Nodes {
 		f.add("kube_node_status_allocatable", map[string]string{"node": n.Name, "resource": "nvidia_com_gpu", "unit": "integer"}).
 			Samples = constant(f, start, stop, float64(n.GPUs))
@@ -347,8 +358,7 @@ func (sc Scenario) Generate() *Fleet {
 			// the pod's labels arrive as exported_*, and namespace and pod name the exporter itself.
 			n := nodeOf[r.Node]
 			for g := 0; g < r.GPUs; g++ {
-				idx := gpuIndex[r.Node]
-				gpuIndex[r.Node]++
+				idx := taken.take(r.Node, from, to)
 				gl := map[string]string{
 					"gpu": fmt.Sprint(idx), "UUID": fmt.Sprintf("GPU-%s-%d", r.Node, idx), "modelName": n.Model,
 					"Hostname": r.Node, "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-" + r.Node,
@@ -358,10 +368,17 @@ func (sc Scenario) Generate() *Fleet {
 				mem := f.add("DCGM_FI_DEV_FB_USED_BYTES", gl)
 				pw := f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl)
 				f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = constant(f, from, to, n.MemoryBytes)
+				untouched := g >= r.GPUs-wl.IdleGPUs
 				f.each(from, to, func(t time.Time, _ int) {
 					a := wl.Activity(t, rng)
+					if untouched {
+						a = 0
+					}
 					act.Samples = append(act.Samples, Sample{t, round(a)})
 					used := 0.02
+					if !untouched && wl.Kind == "Job" {
+						used = 0.7 // a training job fills most of the GPUs it uses
+					}
 					if wl.Model != "" {
 						used = 0.9 // inference servers reserve most of the memory up front
 					}
@@ -449,6 +466,31 @@ func (sc Scenario) Generate() *Fleet {
 		}
 	}
 	return f
+}
+
+// slots hands out a node's GPUs by index: a pod takes the lowest index no other pod holds at any time it runs,
+// as the device plugin gives a freed GPU to the next pod.
+type slots map[string][]slot
+
+type slot struct {
+	index    int
+	from, to time.Time
+}
+
+func (s slots) take(node string, from, to time.Time) int {
+	for idx := 0; ; idx++ {
+		free := true
+		for _, x := range s[node] {
+			if x.index == idx && from.Before(x.to) && x.from.Before(to) {
+				free = false
+				break
+			}
+		}
+		if free {
+			s[node] = append(s[node], slot{idx, from, to})
+			return idx
+		}
+	}
 }
 
 // serve writes one replica's metrics for a model server other than vLLM and TEI, under the names and labels the

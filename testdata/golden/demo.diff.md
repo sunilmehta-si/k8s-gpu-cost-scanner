@@ -4,11 +4,11 @@
 
 | | Before → after |
 |---|---|
-| Recoverable waste | $759.74 → $759.74 ($0.00) · 234.4 → 234.4 GPU-hours (0.0) |
-| Requested GPUs | 445.7 → 301.2 GPU-hours (-144.5) · cost $1,385.29 → $886.77 (-$498.52) |
-| GPU activity | 36.4% → 38.7% (+2.3 points) |
-| Energy | 124.1 → 88.0 kWh (-36.1) |
-| Findings | 1 new · 4 resolved · 1 changed · 4 unchanged |
+| Recoverable waste | $727.41 → $727.41 ($0.00) · 226.3 → 226.3 GPU-hours (0.0) |
+| Requested GPUs | 461.8 → 317.3 GPU-hours (-144.5) · cost $1,449.96 → $951.43 (-$498.52) |
+| GPU activity | 36.7% → 38.9% (+2.3 points) |
+| Energy | 129.3 → 93.2 kWh (-36.1) |
+| Findings | 1 new · 4 resolved · 1 changed · 5 unchanged |
 
 ### New
 
@@ -29,7 +29,7 @@
 
 | Severity | Rule | Finding | Target | Before → after |
 |---|---|---|---|---|
-| high | GPU004 | GPUs no pod requested | `node/gpu-h100-b` | 60.1 → 180.5 GPU-hours (+120.4) · +$481.67 |
+| high | GPU004 | GPUs no pod requested | `node/gpu-h100-b` | 43.9 → 164.3 GPU-hours (+120.4) · +$481.67 |
 
 ### Models
 
