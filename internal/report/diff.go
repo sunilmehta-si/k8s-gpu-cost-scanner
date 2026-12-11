@@ -45,6 +45,12 @@ func DiffText(w io.Writer, d *diff.Result) error {
 	}
 	section("New", d.New)
 	section("Resolved", d.Resolved)
+	if len(d.Accepted) > 0 {
+		b.printf("\nAccepted since, not resolved (%d)\n", len(d.Accepted))
+		for _, af := range d.Accepted {
+			b.printf("  %-6s %s %s · %s%s · %s\n", strings.ToUpper(string(af.Severity)), af.Rule, af.Title, af.Target, findingSize(af.Finding, d), acceptedWhy(af))
+		}
+	}
 	if len(d.Changed) > 0 {
 		b.printf("\nChanged (%d)\n", len(d.Changed))
 		for _, c := range d.Changed {
@@ -52,9 +58,9 @@ func DiffText(w io.Writer, d *diff.Result) error {
 		}
 	}
 	switch {
-	case len(d.New)+len(d.Resolved)+len(d.Changed) == 0 && d.Unchanged == 0:
+	case len(d.New)+len(d.Resolved)+len(d.Changed)+len(d.Accepted) == 0 && d.Unchanged == 0:
 		b.printf("\nNeither report has a finding.\n")
-	case len(d.New)+len(d.Resolved)+len(d.Changed) == 0:
+	case len(d.New)+len(d.Resolved)+len(d.Changed)+len(d.Accepted) == 0:
 		b.printf("\nThe same %s in both reports, none changed.\n", plural(d.Unchanged, "finding"))
 	case d.Unchanged > 0:
 		b.printf("\n%s unchanged.\n", plural(d.Unchanged, "finding"))
@@ -109,6 +115,14 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 	}
 	section("New", d.New)
 	section("Resolved", d.Resolved)
+	if len(d.Accepted) > 0 {
+		b.printf("### Accepted since, not resolved\n\n| Severity | Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|---|\n")
+		for _, af := range d.Accepted {
+			b.printf("| %s | %s | %s | `%s` | %s | %s |\n", af.Severity, af.Rule, cell(af.Title), cell(af.Target), wasteCell(af.Finding, d.Currency),
+				cell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
+		}
+		b.printf("\n")
+	}
 	if len(d.Changed) > 0 {
 		b.printf("### Changed\n\n| Severity | Rule | Finding | Target | Before → after |\n|---|---|---|---|---|\n")
 		for _, c := range d.Changed {

@@ -179,3 +179,27 @@ func TestDiffShowsGPUHoursInUse(t *testing.T) {
 		t.Errorf("markdown:\n%s", md.String())
 	}
 }
+
+func TestDiffListsAcceptedApart(t *testing.T) {
+	before, after := sampleReport(), sampleReport()
+	after.Accepted = []analyze.AcceptedFinding{{Finding: after.Findings[0], Reason: "launch headroom", Until: "2027-01-31"}}
+	after.Findings = after.Findings[1:]
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, md bytes.Buffer
+	if err := DiffText(&text, d); err != nil {
+		t.Fatal(err)
+	}
+	want := "\nAccepted since, not resolved (1)\n  HIGH   GPU004 GPUs no pod requested · node/gpu-b · 144.0 GPU-hours · $576.00 · accepted until 2027-01-31: launch headroom\n"
+	if !strings.Contains(text.String(), want) || strings.Contains(text.String(), "Resolved") {
+		t.Errorf("text:\n%s", text.String())
+	}
+	if err := DiffMarkdown(&md, d); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(md.String(), "### Accepted since, not resolved") || !strings.Contains(md.String(), "| until 2027-01-31: launch headroom |") {
+		t.Errorf("markdown:\n%s", md.String())
+	}
+}

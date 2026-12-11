@@ -85,11 +85,14 @@ type Result struct {
 
 	// New are findings only the later report has; Resolved, only the earlier; Changed, both, with GPU-hours that
 	// moved by MinDelta or more or a severity that changed. Unchanged counts the rest.
-	New       []analyze.Finding `json:"new"`
-	Resolved  []analyze.Finding `json:"resolved"`
-	Changed   []FindingChange   `json:"changed"`
-	Unchanged int               `json:"unchanged"`
-	Models    []ModelChange     `json:"models"`
+	New      []analyze.Finding `json:"new"`
+	Resolved []analyze.Finding `json:"resolved"`
+	// Accepted are findings of the earlier report that the later one lists as accepted: still there, no longer
+	// counted, and so not resolved.
+	Accepted  []analyze.AcceptedFinding `json:"accepted,omitempty"`
+	Changed   []FindingChange           `json:"changed"`
+	Unchanged int                       `json:"unchanged"`
+	Models    []ModelChange             `json:"models"`
 }
 
 // Options tune the comparison.
@@ -163,10 +166,19 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		}
 		r.Changed = append(r.Changed, c)
 	}
+	accepted := map[string]analyze.AcceptedFinding{}
+	for _, af := range after.Accepted {
+		accepted[key(af.Finding)] = af
+	}
 	for _, f := range before.Findings {
-		if !seen[key(f)] {
-			r.Resolved = append(r.Resolved, f)
+		if seen[key(f)] {
+			continue
 		}
+		if af, ok := accepted[key(f)]; ok {
+			r.Accepted = append(r.Accepted, af)
+			continue
+		}
+		r.Resolved = append(r.Resolved, f)
 	}
 	// The biggest movement first, whichever way it went.
 	sort.SliceStable(r.Changed, func(i, j int) bool { return r.Changed[i].moved() > r.Changed[j].moved() })

@@ -197,3 +197,26 @@ func TestCompareFollowsGPUHoursInUse(t *testing.T) {
 		t.Errorf("a move under the minimum is a change: %+v", same)
 	}
 }
+
+// A finding the later report accepts is still there: it is listed as accepted, not as resolved.
+func TestCompareKeepsAcceptedApartFromResolved(t *testing.T) {
+	stranded := finding("GPU004", "node/a", analyze.High, 40)
+	idle := finding("GPU001", "ml/a", analyze.Medium, 12)
+	after := week(8)
+	after.Accepted = []analyze.AcceptedFinding{{Finding: stranded, Reason: "launch headroom", Until: "2027-01-31"}}
+	d, err := Compare(week(1, stranded, idle), after, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Accepted) != 1 || d.Accepted[0].Target != "node/a" || d.Accepted[0].Reason != "launch headroom" {
+		t.Errorf("accepted = %+v", d.Accepted)
+	}
+	if len(d.Resolved) != 1 || d.Resolved[0].Target != "ml/a" {
+		t.Errorf("resolved = %+v", d.Resolved)
+	}
+	// Once the acceptance runs out the finding is among the later report's again, and is unchanged.
+	back, _ := Compare(after, week(15, stranded), Options{})
+	if len(back.New) != 1 || len(back.Accepted) != 0 {
+		t.Errorf("after the acceptance ran out: %+v", back)
+	}
+}
