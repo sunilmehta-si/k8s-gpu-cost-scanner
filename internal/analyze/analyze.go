@@ -124,6 +124,9 @@ type Report struct {
 	Queries    map[string]string `json:"queries,omitempty"`
 	// SkippedRules are the rules turned off for this report, by ID.
 	SkippedRules []string `json:"skipped_rules,omitempty"`
+	// Accepted are the findings an acceptance covers, and AcceptNotes what is stale in the acceptances.
+	Accepted    []AcceptedFinding `json:"accepted,omitempty"`
+	AcceptNotes []string          `json:"accept_notes,omitempty"`
 }
 
 // Summary is the fleet in a few numbers.
@@ -152,6 +155,9 @@ type Summary struct {
 	WasteCost     float64 `json:"waste_cost"`
 	// IdleGPUHours add up advice findings' idle GPU-hours, kept apart from waste.
 	IdleGPUHours float64 `json:"idle_gpu_hours"`
+	// AcceptedGPUHours and AcceptedCost are the waste of accepted findings, which is not in WasteGPUHours.
+	AcceptedGPUHours float64 `json:"accepted_gpu_hours,omitempty"`
+	AcceptedCost     float64 `json:"accepted_cost,omitempty"`
 	// Findings counts findings by severity.
 	Findings map[Severity]int `json:"findings"`
 }
@@ -169,6 +175,8 @@ type Options struct {
 	// SkipRules turns rules off, by ID such as GPU007. A skipped rule claims no waste, so a later, more general
 	// rule may report what it would have.
 	SkipRules map[string]bool
+	// Accept lists the findings to take out of the report's findings, totals and gates: see Acceptance.
+	Accept []Acceptance
 }
 
 type analysis struct {
@@ -219,7 +227,13 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		}
 		return fi.Target < fj.Target
 	})
+	var accepted []AcceptedFinding
+	var acceptNotes []string
+	if len(opts.Accept) > 0 {
+		a.findings, accepted, acceptNotes = accept(a.findings, opts.Accept, opts.Now)
+	}
 	r := &Report{
+		Accepted: accepted, AcceptNotes: acceptNotes,
 		Tool: s.Tool, Source: s.Source, Window: s.Window, Generated: opts.Now, Currency: opts.Currency,
 		Thresholds: opts.Thresholds, Findings: a.findings, Queries: s.Queries, SkippedRules: skipped,
 	}
@@ -227,6 +241,10 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		r.Findings = []Finding{}
 	}
 	r.Summary = a.summary()
+	for _, af := range accepted {
+		r.Summary.AcceptedGPUHours += af.WasteGPUHours
+		r.Summary.AcceptedCost += af.WasteCost
+	}
 	r.Models, r.Workloads = a.costs()
 	r.Namespaces = a.namespaces()
 	r.Hours = a.hours()
