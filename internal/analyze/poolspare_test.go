@@ -46,6 +46,13 @@ func TestPoolCouldRunOnFewerNodes(t *testing.T) {
 	if !strings.Contains(fd.Recommendation, "by 2 nodes") {
 		t.Errorf("recommendation = %q", fd.Recommendation)
 	}
+	// Each node's own finding names the pool it is in.
+	for _, node := range []string{"node/n1", "node/n2", "node/n3"} {
+		g := find(r, "GPU004", node)
+		if g == nil || !strings.Contains(strings.Join(g.Evidence, "\n"), "the node is in node pool l4-pool (spot capacity)") {
+			t.Errorf("%s does not name its pool: %+v", node, g)
+		}
+	}
 	// The waste is GPU004's alone: three unrequested GPUs on each of three nodes.
 	if !near(r.Summary.WasteGPUHours, 99) {
 		t.Errorf("waste = %v", r.Summary.WasteGPUHours)
@@ -64,8 +71,13 @@ func TestPoolThatNeedsItsNodes(t *testing.T) {
 	if fd := find(r, "GPU014", "pool/l4-ng"); fd != nil {
 		t.Errorf("a pool that needs every node: %+v", fd)
 	}
-	if find(r, "GPU004", "node/n1") == nil {
-		t.Error("the free GPU on each node is still GPU004's")
+	g := find(r, "GPU004", "node/n1")
+	if g == nil {
+		t.Fatal("the free GPU on each node is still GPU004's")
+	}
+	// A pool whose labels do not say how it is bought is named without it.
+	if ev := strings.Join(g.Evidence, "\n"); !strings.Contains(ev, "the node is in node pool l4-ng") || strings.Contains(ev, "capacity)") {
+		t.Errorf("evidence = %s", ev)
 	}
 
 	// A pool that was full for one step had no node spare all window, whatever the rest of it looked like.

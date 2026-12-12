@@ -54,6 +54,14 @@ func (a *analysis) stranded() {
 			ev = append(ev, fmt.Sprintf("the DCGM exporter measured the node's GPUs for %s of that: they averaged %s activity",
 				hrs(math.Min(l.steps*stepHours, left)), pct(l.activity/l.steps)))
 		}
+		if n.Pool != "" {
+			// The pool is what an owner resizes: name it, and how its nodes are bought.
+			line := "the node is in node pool " + n.Pool
+			if n.Capacity != "" {
+				line += " (" + n.Capacity + " capacity)"
+			}
+			ev = append(ev, line)
+		}
 		fd := Finding{
 			Rule: "GPU004", Slug: "stranded-gpus", Title: "GPUs no pod requested",
 			Target: "node/" + n.Name, Node: n.Name, Evidence: ev, WasteGPUHours: left,
