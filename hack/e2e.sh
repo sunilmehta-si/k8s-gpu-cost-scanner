@@ -2,7 +2,8 @@
 # End-to-end test: backfill each synthetic fleet into a real Prometheus, record it with gpucost, and check the
 # report against the committed one. The demo fleet is the one in the README; demo-later is the same fleet a week
 # on, for gpucost diff; the servers fleet runs the queries of the model servers the demo has none of; the faults
-# fleet has the pods that waste GPUs in ways the demo's do not.
+# fleet has the pods that waste GPUs in ways the demo's do not; the dra fleet hands out its GPUs through Dynamic
+# Resource Allocation, as ResourceClaims and ResourceSlices.
 #
 #   hack/e2e.sh            run the test
 #   hack/e2e.sh --update   also rewrite the recordings in testdata/ from this run
@@ -80,6 +81,7 @@ record demo
 record demo-later
 record servers
 record faults
+record dra
 
 if [[ "${1:-}" == "--update" ]]; then
   # An intended change to the queries or a scenario: commit these recordings and the reports they give.
@@ -87,6 +89,7 @@ if [[ "${1:-}" == "--update" ]]; then
   cp "$work/demo-later.snapshot.json.gz" testdata/demo-later.snapshot.json.gz
   cp "$work/servers.snapshot.json.gz" testdata/servers.snapshot.json.gz
   cp "$work/faults.snapshot.json.gz" testdata/faults.snapshot.json.gz
+  cp "$work/dra.snapshot.json.gz" testdata/dra.snapshot.json.gz
   GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
     go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
   echo "e2e: updated the recordings in testdata/ and testdata/golden; review the diff"
@@ -95,10 +98,11 @@ fi
 echo "e2e: comparing the reports with the committed ones"
 GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
   GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" GPUCOST_E2E_FAULTS_SNAPSHOT="$work/faults.snapshot.json.gz" \
-  go test -count=1 -run 'TestDemo|TestServers|TestFaults' ./internal/analyze ./internal/cli
+  GPUCOST_E2E_DRA_SNAPSHOT="$work/dra.snapshot.json.gz" \
+  go test -count=1 -run 'TestDemo|TestServers|TestFaults|TestDRA' ./internal/analyze ./internal/cli
 
 echo "e2e: checking the metrics gpucost writes with promtool"
-for name in demo servers faults; do
+for name in demo servers faults dra; do
   go run ./cmd/gpucost scan --snapshot "$work/$name.snapshot.json.gz" --prices testdata/demo.prices.csv -o prometheus > "$work/$name.prom"
   "$dir/promtool" check metrics < "$work/$name.prom"
 done

@@ -234,9 +234,11 @@ collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-
 - Each rule and each step above has unit tests on hand-built snapshots.
 - A synthetic fleet (four nodes and ten workloads, nine of them with one problem each) is backfilled into a real
   Prometheus 3.15.1 with promtool and scanned by gpucost. Each finding is checked against the answer the scenario
-  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Three more fleets go the same
-  way: the same fleet a week on, for `gpucost diff`; one of every other model server; and one of faults, a crash
-  loop and GPUs used without a request.
+  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Four more fleets go the same
+  way: the same fleet a week on, for `gpucost diff`; one of every other model server; one of faults, a crash
+  loop and GPUs used without a request; and one whose GPUs are handed out through Dynamic Resource Allocation,
+  with metrics shaped like those kube-state-metrics 2.21 and the DCGM exporter write for ResourceClaims and
+  ResourceSlices.
 - The same script checks the metrics gpucost writes, and the example alerting rules over them, with promtool.
 - The recording of that fleet is committed, so the same checks and the golden reports in every format run in
   `go test` without Prometheus.

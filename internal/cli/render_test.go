@@ -10,7 +10,7 @@ import (
 // A saved report rendered later is the report the scan would have written in that format: nothing is lost on the
 // way through JSON.
 func TestRenderMatchesScan(t *testing.T) {
-	for _, fleet := range []string{"demo", "servers", "faults"} {
+	for _, fleet := range []string{"demo", "servers", "faults", "dra"} {
 		snap := filepath.Join("..", "..", "testdata", fleet+".snapshot.json.gz")
 		args := []string{"--prices", filepath.Join("..", "..", "testdata", "demo.prices.csv"), "--accept", filepath.Join("..", "..", "examples", "accepted.txt"),
 			"--carbon-intensity", "385", "--energy-price", "0.12", "--skip-rule", "GPU007"}

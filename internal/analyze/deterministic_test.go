@@ -16,7 +16,7 @@ import (
 // anything added up over a map shows here as a report that differs from the one before.
 func TestReportIsTheSameEveryRun(t *testing.T) {
 	now := time.Date(2026, 12, 13, 0, 0, 0, 0, time.UTC)
-	for _, name := range []string{"demo", "demo-later", "servers", "faults"} {
+	for _, name := range []string{"demo", "demo-later", "servers", "faults", "dra"} {
 		s, err := snapshot.Read(filepath.Join("..", "..", "testdata", name+".snapshot.json.gz"))
 		if err != nil {
 			t.Fatal(err)

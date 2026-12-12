@@ -99,6 +99,71 @@ func TestFaultsScenario(t *testing.T) {
 	}
 }
 
+// TestDRAScenario checks the fleet whose GPUs are handed out through Dynamic Resource Allocation, as a real
+// Prometheus returned it: the committed recording, or a fresh one from hack/e2e.sh when GPUCOST_E2E_DRA_SNAPSHOT
+// names it. Its pods request no nvidia.com/gpu and two of its three nodes advertise none.
+func TestDRAScenario(t *testing.T) {
+	path := os.Getenv("GPUCOST_E2E_DRA_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "dra.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := meetsExpectations(t, synth.DRA(), s)
+	f := fleet.Build(s)
+	if len(f.Pods) != 6 {
+		t.Fatalf("%d GPU pods", len(f.Pods))
+	}
+	gpus := map[string]float64{}
+	for _, p := range f.SortedPods() {
+		if len(p.Claims) != 1 {
+			t.Errorf("%s holds its GPUs through %v", p.Key, p.Claims)
+		}
+		if p.Readiness == nil || p.Usage.Coverage < 0.99 {
+			t.Errorf("%s: readiness %v, DCGM coverage %v", p.Key, p.Readiness, p.Usage.Coverage)
+		}
+		gpus[p.Key.Namespace] += p.GPUs()
+	}
+	// Two GPUs of the model, one of the crash loop; one notebook; two pods on one shared GPU; and the two GPUs a
+	// pod both requests and is given a claim for, counted once.
+	for ns, want := range map[string]float64{"ml": 3, "research": 1, "search": 1, "vision": 2} {
+		if gpus[ns] != want {
+			t.Errorf("namespace %s holds %v GPUs, want %v", ns, gpus[ns], want)
+		}
+	}
+	// The slice of the node with dynamic MIG lists 30 devices: it has the two GPUs the DCGM exporter reports.
+	for node, want := range map[string]float64{"gpu-h100-dra": 4, "gpu-a100-dra": 2, "gpu-l4-ext": 4} {
+		n := f.Nodes[node]
+		if n == nil || n.Offered["nvidia_com_gpu"] != want {
+			t.Errorf("node %s offers %v", node, n)
+		}
+	}
+	if !f.Nodes["gpu-h100-dra"].DRA || !f.Nodes["gpu-a100-dra"].DRA || f.Nodes["gpu-l4-ext"].DRA {
+		t.Error("which nodes offer their GPUs through ResourceSlices alone")
+	}
+	for _, fd := range r.Findings {
+		ev := strings.Join(fd.Evidence, "\n")
+		if fd.Target == "ml/Deployment/crash-dra" && (!strings.Contains(ev, "restarted 96 times") || !strings.Contains(ev, "OOMKilled")) {
+			t.Errorf("crash-dra evidence:\n%s", ev)
+		}
+	}
+	// The two pods that share a GPU split its energy: one A100 near 540 W for a day, not two.
+	shared := false
+	for _, w := range r.Workloads {
+		if w.Name == "embed-shared" {
+			shared = true
+			if w.EnergyKWh < 12 || w.EnergyKWh > 14 || w.Pods != 2 {
+				t.Errorf("embed-shared: %d pods drew %v kWh", w.Pods, w.EnergyKWh)
+			}
+		}
+	}
+	if !shared {
+		t.Errorf("no workload embed-shared among %d", len(r.Workloads))
+	}
+}
+
 // meetsExpectations scans a scenario's recording and checks its findings against the scenario's list: each is
 // there with its GPU-hours, nothing else is, and there are no blind spots.
 func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *Report {
