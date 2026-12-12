@@ -3,6 +3,7 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -461,5 +462,41 @@ func TestRunningDocMetricsPerPool(t *testing.T) {
 		if !strings.Contains(out, want) {
 			t.Errorf("metrics lack %q", want)
 		}
+	}
+}
+
+// docs/pricing.md: a node pool can have a price of its own, and it comes before the model's.
+func TestPricingDocPoolPrice(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "pricing.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"| `pool:` and a node pool |", "1. your price for the node's pool,", "--price pool:inference-spot=0.28"} {
+		if !strings.Contains(string(doc), want) {
+			t.Fatalf("docs/pricing.md lacks %q", want)
+		}
+	}
+	pools := filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz")
+	code, out, errOut := run("scan", "--snapshot", pools, "--price", "l4=0.70", "--price", "pool:inference-spot=0.28", "-o", "json")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	var r struct {
+		Pools []struct {
+			Pool            string  `json:"pool"`
+			OfferedGPUHours float64 `json:"offered_gpu_hours"`
+			Cost            float64 `json:"cost"`
+		} `json:"pools"`
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatal(err)
+	}
+	rate := map[string]float64{}
+	for _, p := range r.Pools {
+		rate[p.Pool] = p.Cost / p.OfferedGPUHours
+	}
+	// Both pools are L4s: the spot pool at its own rate, the on-demand one at the model's.
+	if math.Abs(rate["inference-spot"]-0.28) > 1e-9 || math.Abs(rate["research"]-0.70) > 1e-9 {
+		t.Errorf("rates per GPU-hour = %v", rate)
 	}
 }

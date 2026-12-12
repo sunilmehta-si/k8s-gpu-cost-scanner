@@ -25,22 +25,23 @@ type Price struct {
 	Source     string  `json:"source"`
 }
 
-// Table holds the prices you set, by GPU product, product family or instance type, and a default.
+// Table holds the prices you set, by node pool, GPU product, product family or instance type, and a default.
 type Table struct {
 	products  map[gpu.Product]float64
 	instances map[string]float64
+	pools     map[string]float64
 	fallback  *float64
 	origin    map[string]string
 }
 
 // NewTable returns an empty table.
 func NewTable() *Table {
-	return &Table{products: map[gpu.Product]float64{}, instances: map[string]float64{}, origin: map[string]string{}}
+	return &Table{products: map[gpu.Product]float64{}, instances: map[string]float64{}, pools: map[string]float64{}, origin: map[string]string{}}
 }
 
 // Len is the number of prices set.
 func (t *Table) Len() int {
-	n := len(t.products) + len(t.instances)
+	n := len(t.products) + len(t.instances) + len(t.pools)
 	if t.fallback != nil {
 		n++
 	}
@@ -48,8 +49,8 @@ func (t *Table) Len() int {
 }
 
 // Set adds one price. The key is a GPU product in any spelling ("H100 80GB", "h100-80gb", "nvidia-l4"), a product
-// family without memory size ("a100"), "instance:" and a cloud instance type ("instance:a2-highgpu-1g"), or "*"
-// for every GPU nothing else prices. origin says where the price came from, for the report.
+// family without memory size ("a100"), "instance:" and a cloud instance type ("instance:a2-highgpu-1g"), "pool:"
+// and a node pool's name ("pool:inference-spot"), or "*" for every GPU nothing else prices. origin says where the price came from, for the report.
 func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 	key = strings.TrimSpace(key)
 	if perGPUHour < 0 || perGPUHour != perGPUHour {
@@ -62,6 +63,13 @@ func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 		v := perGPUHour
 		t.fallback = &v
 		t.origin["*"] = origin
+	case strings.HasPrefix(key, "pool:"):
+		pool := strings.TrimSpace(strings.TrimPrefix(key, "pool:"))
+		if pool == "" {
+			return errors.New(`"pool:" needs a node pool's name`)
+		}
+		t.pools[pool] = perGPUHour
+		t.origin["pool:"+pool] = origin
 	case strings.HasPrefix(key, "instance:"):
 		it := strings.TrimSpace(strings.TrimPrefix(key, "instance:"))
 		if it == "" {
@@ -160,8 +168,8 @@ func (b *Book) For(node string) (Price, bool) {
 	return p, ok
 }
 
-// Resolve prices each node, most specific first: your price for its instance type, for its exact GPU product,
-// for the product's family, then OpenCost's price for the node, then your "*" default.
+// Resolve prices each node, most specific first: your price for its node pool, for its instance type, for its
+// exact GPU product, for the product's family, then OpenCost's price for the node, then your "*" default.
 func Resolve(t *Table, f *fleet.Fleet, s *snapshot.Snapshot) *Book {
 	opencost := map[string]float64{}
 	for _, smp := range s.Instant["opencost_gpu_hourly"] {
@@ -171,6 +179,11 @@ func Resolve(t *Table, f *fleet.Fleet, s *snapshot.Snapshot) *Book {
 	}
 	b := &Book{nodes: map[string]Price{}}
 	for name, n := range f.Nodes {
+		// A pool is bought one way, on demand, spot or reserved: its price says more than the GPU's model does.
+		if v, ok := t.pools[n.Pool]; ok && n.Pool != "" {
+			b.nodes[name] = Price{v, t.origin["pool:"+n.Pool] + " (node pool " + n.Pool + ")"}
+			continue
+		}
 		if v, ok := t.instances[n.InstanceType]; ok && n.InstanceType != "" {
 			b.nodes[name] = Price{v, t.origin["instance:"+n.InstanceType] + " (instance " + n.InstanceType + ")"}
 			continue
