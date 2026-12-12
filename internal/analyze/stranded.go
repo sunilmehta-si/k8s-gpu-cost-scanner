@@ -11,7 +11,8 @@ import (
 // they never overlap the pod rules. Every pod on the node counts, whatever namespaces the scan is limited to.
 func (a *analysis) stranded() {
 	requested := map[string]float64{}
-	for _, p := range a.f.Pods {
+	// In a fixed order: a sum of floats depends on it in its last digits, and a report must not vary by run.
+	for _, p := range a.f.SortedPods() {
 		eq, _ := a.f.GPUEquivalents(p)
 		requested[p.Node] += eq
 	}

@@ -277,8 +277,8 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if held := len(pod.held); held > 0 {
 			u.Coverage = float64(len(steps)) / float64(held)
 		}
-		for _, w := range pairPower[key] {
-			u.PowerWatts += w
+		for _, id := range sortedKeys(pairPower[key]) {
+			u.PowerWatts += pairPower[key][id]
 		}
 		for id, vs := range perGPU[key] {
 			g := gpus[id]
