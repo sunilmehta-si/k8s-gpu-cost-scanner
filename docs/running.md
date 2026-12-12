@@ -103,6 +103,61 @@ changed (0.1 by default).
 does not fail every week for the waste already known. The comparison says when the two reports are hard to
 compare: windows of different length, another gpucost version or other thresholds, or prices in only one.
 
+### Many weeks
+
+`gpucost trend` takes two or more JSON reports, in any order, and lines them up by their windows: the waste a
+day in each, the waste by rule in the first against the latest, and how long each finding of the latest report
+has stood. A finding stands for the unbroken run of reports, back from the latest, that have it.
+
+```bash
+gpucost trend reports/*.json
+```
+
+The same two reports as above:
+
+```text
+$ gpucost trend last-week.json this-week.json
+gpucost trend · 2 reports · 2026-11-01 to 2026-11-08 · http://prometheus
+
+  Waste a day   ██  226.3 → 226.3 GPU-hours (0.0) · $727.41 → $727.41 ($0.00)
+  Wasted        44.8% → 44.8% of the GPU-hours offered
+
+Reports
+  WINDOW ENDING     LENGTH  REQUESTED  ACTIVITY  COST       WASTE GPU-HOURS  WASTE    WASTED  FINDINGS
+  2026-11-01 00:00  1d      461.8      36.7%     $1,449.96  226.3            $727.41  44.8%   7
+  2026-11-08 00:00  1d      317.3      38.9%     $951.43    226.3            $727.41  44.8%   5
+
+Waste by rule, GPU-hours a day
+  RULE    WHAT                                     FIRST  LATEST  CHANGE
+  GPU004  GPUs no pod requested                    43.9   188.4   +144.5
+  GPU003  Engine asleep while holding GPUs         16.8   16.8    0.0
+  GPU008  Model idle for hours at a stretch        13.0   13.0    0.0
+  GPU010  Pod used only some of its GPUs           8.1    8.1     0.0
+  GPU005  More replicas than the peak load needed  96.3   0.0     -96.3
+  GPU001  GPUs held but never used                 24.1   0.0     -24.1
+  GPU002  Model served no traffic                  24.1   0.0     -24.1
+
+Standing findings (5 in the latest report, 4 of them in every report)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b
+         2 reports, since 2026-11-01 · 164.3 GPU-hours now · 208.2 in all ($833.00)
+  MEDIUM GPU003 Engine asleep while holding GPUs · rl/Deployment/policy-server
+         2 reports, since 2026-11-01 · 16.8 GPU-hours now · 33.7 in all ($23.57)
+  MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4
+         2 reports, since 2026-11-01 · 13.0 GPU-hours now · 26.0 in all ($18.20)
+  MEDIUM GPU010 Pod used only some of its GPUs · batch/Job/distill-bert
+         2 reports, since 2026-11-01 · 8.1 GPU-hours now · 16.2 in all ($64.67)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-l4-a
+         1 report, since 2026-11-08 · 24.1 GPU-hours now ($16.86)
+
+Resolved since the first report: 3 findings, 144.5 GPU-hours a day then.
+```
+
+Windows of different lengths compare by the day and as a share of the GPU-hours the nodes offered. `-o markdown`
+writes the trend for a job summary, `-o csv` one row for each report for a spreadsheet, and `-o json` everything
+(schema `gpucost.trend/v1`). In CI, `--fail-over-share 0.2` exits 3 when the latest report wastes more than a
+fifth of the GPU-hours offered, and `--fail-on-rising 3` when the waste a day rose in each of the last three
+reports.
+
 ## Offline, and shared
 
 `gpucost record` saves a window's raw metrics; `gpucost scan --snapshot` analyses it later, anywhere, with

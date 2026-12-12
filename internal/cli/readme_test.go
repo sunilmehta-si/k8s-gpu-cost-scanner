@@ -11,6 +11,7 @@ import (
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/report"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
@@ -397,4 +398,42 @@ func snapshotWithClaimsMissing(t *testing.T) (*snapshot.Snapshot, *fleet.Fleet) 
 		delete(s.Queries, sig)
 	}
 	return s, fleet.Build(s)
+}
+
+// TestRunningDocTrendExampleIsRealOutput checks the trend shown in docs/running.md is, line for line, the golden
+// trend of the two demo fleets.
+func TestRunningDocTrendExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	golden := map[string]bool{}
+	for _, l := range strings.Split(read(t, "testdata", "golden", "demo.trend.txt"), "\n") {
+		golden[l] = true
+	}
+	start := strings.Index(doc, "```text\n$ gpucost trend")
+	if start < 0 {
+		t.Fatal("no example trend in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	n := 0
+	for _, l := range strings.Split(doc[start+8:start+8+end], "\n") {
+		if l == "" || strings.HasPrefix(l, "$ ") {
+			continue
+		}
+		n++
+		if !golden[l] {
+			t.Errorf("docs/running.md example line is not in testdata/golden/demo.trend.txt:\n%q", l)
+		}
+	}
+	if n < 25 {
+		t.Errorf("only %d example lines checked", n)
+	}
+	// The flags and the schema the text names exist.
+	_, _, help := run("trend", "-h")
+	for _, flag := range []string{"-fail-over-share", "-fail-on-rising"} {
+		if !strings.Contains(help, flag) || !strings.Contains(doc, "`-"+flag) {
+			t.Errorf("%s: in the command's help %v, in docs/running.md %v", flag, strings.Contains(help, flag), strings.Contains(doc, "`-"+flag))
+		}
+	}
+	if !strings.Contains(doc, report.TrendSchema) {
+		t.Errorf("docs/running.md does not name the schema %s", report.TrendSchema)
+	}
 }

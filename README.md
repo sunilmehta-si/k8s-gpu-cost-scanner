@@ -93,6 +93,7 @@ gpucost scan   --prometheus http://localhost:9090 --price h100-80gb=4.10 --price
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o markdown --out report.md
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o html --out report.html
 gpucost diff   last-week.json this-week.json             # two JSON reports: what is new, fixed, changed
+gpucost trend  reports/*.json                            # many JSON reports: how waste moved, what has stood longest
 gpucost render this-week.json -o markdown                # a saved JSON report in any other format
 ```
 

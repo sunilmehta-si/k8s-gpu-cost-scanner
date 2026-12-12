@@ -12,6 +12,13 @@
   reports. Findings name the claim, the report says how much of the fleet holds GPUs this way, and
   `record --redact` replaces claim and pool names. Tested on synthetic metrics against a real Prometheus, not on a
   cluster with GPUs: see the methodology.
+- `gpucost trend REPORT.json...` lines up two or more saved JSON reports by their windows: the waste a day in
+  each, drawn as a row of bars; the waste by rule in the first against the latest; how long each finding of the
+  latest report has stood and what it wasted in that time; and what was resolved since the first. Windows of
+  different lengths compare by the day and as a share of the GPU-hours offered. Output as a table, Markdown, JSON
+  (schema `gpucost.trend/v1`) or CSV with one row for each report. `--fail-over-share` exits 3 when the latest
+  report wastes more than that share of the GPU-hours offered, and `--fail-on-rising N` when the waste a day rose
+  in each of the last N reports.
 - Blind spot B006: pods refer to ResourceClaims and kube-state-metrics exports none, so their GPUs are in no
   figure.
 - `gpucost doctor` says whether ResourceClaims and ResourceSlices are exported and whether the DCGM exporter names
