@@ -64,10 +64,13 @@ func TestDemoGoldenDiff(t *testing.T) {
 		}
 		reports = append(reports, out)
 	}
-	for _, c := range []struct{ format, file string }{{"table", "demo.diff.txt"}, {"markdown", "demo.diff.md"}} {
-		code, out, errOut := run("diff", "-o", c.format, reports[0], reports[1])
+	for _, c := range []struct{ cmd, format, file string }{
+		{"diff", "table", "demo.diff.txt"}, {"diff", "markdown", "demo.diff.md"},
+		{"trend", "table", "demo.trend.txt"}, {"trend", "markdown", "demo.trend.md"},
+	} {
+		code, out, errOut := run(c.cmd, "-o", c.format, reports[0], reports[1])
 		if code != 0 {
-			t.Fatalf("diff: exit %d: %s", code, errOut)
+			t.Fatalf("%s: exit %d: %s", c.cmd, code, errOut)
 		}
 		got := normalize([]byte(out))
 		path := filepath.Join("..", "..", "testdata", "golden", c.file)
