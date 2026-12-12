@@ -65,6 +65,7 @@ it into a real Prometheus and scans it on every push; the full output in every f
 | GPU004 | **GPUs no pod requested**: allocatable on a node, requested by nothing | the unrequested GPU-hours |
 | GPU005 | **More replicas than the peak load needed**: sized on KV cache use, never when requests queued | replicas beyond the peak need |
 | GPU012 | **GPUs busy that no pod requested**: work the scheduler cannot see, on GPUs it believes free | no: in use, and left out of GPU004 |
+| GPU014 | **Node pool could run on fewer nodes**: its pods, placed whole, fit on fewer of its nodes at every step | no: GPU004 counts the same GPU-hours node by node |
 | GPU009 | **GPU pods unschedulable while GPUs sat free**: a node had room, the free GPUs were in pieces, or too few were free | no: GPU004 counts the free GPU-hours |
 | GPU006 | **Serving pod busy for a small share of its time** | no: idle GPU-hours, reported apart |
 | GPU007 | **Work much smaller than the GPU**: a MIG slice or smaller GPU may do | no: advice |
@@ -137,7 +138,7 @@ flowchart LR
   C --> S[snapshot]
   S -->|optional: record, redact, share| S
   S --> F[fleet: pods, GPUs, engines, nodes]
-  F --> A[analyse: 13 rules, waste counted once]
+  F --> A[analyse: 14 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
   A --> R[report: table, Markdown, HTML, JSON, CSV, Prometheus metrics]
 ```

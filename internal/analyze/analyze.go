@@ -327,6 +327,7 @@ var rules = []func(*analysis){
 	(*analysis).overprovisioned,
 	(*analysis).offBooks,
 	(*analysis).stranded,
+	(*analysis).poolSpare,
 	(*analysis).unschedulable,
 	(*analysis).lowDuty,
 	(*analysis).oversized,

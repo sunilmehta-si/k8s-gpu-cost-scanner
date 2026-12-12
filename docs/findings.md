@@ -16,6 +16,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
 | [GPU012](#gpu012-unrequested-use) | GPUs busy that no pod requested | no, advice |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
+| [GPU014](#gpu014-pool-spare-nodes) | Node pool could run on fewer nodes | no, advice |
 | [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
@@ -99,6 +100,14 @@ A node offered GPUs that no pod requested.
 **How it is found.** The node's allocatable GPU-hours (kube_node_status_allocatable) minus those its running pods requested, with MIG slices counted as their share of a GPU. These hours belong to no pod, so they never overlap the pod rules.
 
 **Fix.** Let the cluster autoscaler remove the node or shrink its pool, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. Pending pods at the same time mean the free GPUs are fragmented.
+
+## GPU014 pool-spare-nodes
+
+A node pool of two nodes or more whose pods would have fitted on fewer of its nodes at every step of the window.
+
+**How it is found.** Nodes are grouped by the pool their labels name (GKE, EKS, AKS, Karpenter). At each step the pool's running pods are placed whole onto as few nodes as hold them, the largest pod first, each onto the first node with room: nine GPUs in pods of three need three nodes of four GPUs, not two and a quarter. The spare nodes are those that offered GPUs at the step less those needed; the finding gives the fewest spare at any step and the node-hours they add up to. Not counted as waste: GPU004 counts the same GPU-hours node by node. Pools whose nodes differ in size, offer MIG slices or shared slots, or hold a pod with part of a GPU are not judged.
+
+**Fix.** Lower the pool's size or its autoscaler's minimum by the spare nodes, after cordoning the emptiest node so its pods move; bin-pack GPU pods so they stay on fewer nodes. Accept the finding if the spare is headroom you want.
 
 ## GPU009 unschedulable-while-free
 

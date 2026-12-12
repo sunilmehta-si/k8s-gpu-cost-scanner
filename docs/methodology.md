@@ -108,7 +108,7 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from 13 rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from 14 rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
@@ -124,9 +124,10 @@ The [findings reference](findings.md) has each rule's exact test.
 | 8 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
 | 9 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
 | 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
-| 11 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 12 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
-| 13 | GPU007 oversized | none: advice |
+| 11 | GPU014 pool spare nodes | none: GPU004 counts the same GPU-hours node by node |
+| 12 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 14 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
 
@@ -160,6 +161,20 @@ whole GPU's activity at the steps no requesting pod held it and counts the steps
 each step a node is credited no more busy GPUs than it had unrequested, which keeps a broken pod mapping in the
 exporter from looking like this. The GPU-hours found are reported as in use, with the pods the exporter names on
 the GPUs, and GPU004 counts only the unrequested GPU-hours that were left idle.
+
+**Node pools with nodes to spare (GPU014).** GPU004 reports unrequested GPU-hours node by node, and a pool of ten
+nodes each a quarter empty reads as ten small findings that no one can act on: a quarter of a node cannot be
+removed. Where node labels name the pools, gpucost asks the question an owner asks: how many of the pool's nodes
+did its pods need? At each step it places the pool's running pods whole onto as few nodes as hold them, the
+largest pod first and each onto the first node with room. The sum of the requests is not enough: nine GPUs in
+pods of three need three nodes of four GPUs. The nodes that offered GPUs at the step, less those needed, were
+spare, and the finding gives the fewest spare at any step, which is what the pool could have run without for the
+whole window, and the node-hours spare in all. It is advice, with no waste of its own, because GPU004 has counted
+the same GPU-hours. Largest-first packing can use a node more than the best packing would, so the count of spare
+nodes is never too high. It moves pods freely between the pool's nodes, which a real scheduler does only if their
+selectors, affinities and local disks allow, and it leaves no headroom for a node failure: the finding says what
+the GPU requests allow, and the owner decides what to keep. Pools whose nodes differ in size, offer MIG slices or
+time-sliced GPUs, or hold a pod with part of a GPU are not judged.
 
 **Pods that could not be scheduled (GPU009).** kube-state-metrics marks a pod the scheduler could place on no node
 (`kube_pod_status_unschedulable`). For each such pod asking for whole GPUs, and each step it waited, gpucost
