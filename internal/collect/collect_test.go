@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
@@ -113,5 +114,25 @@ func TestCollectFailsWhenEveryQueryFails(t *testing.T) {
 	f := &fake{names: []string{"kube_pod_owner"}, failQuery: "kube_pod_owner"}
 	if _, err := Collect(context.Background(), f, window(t), Options{}); err == nil {
 		t.Fatal("collected nothing without an error")
+	}
+}
+
+// A signal with a variant that only adds to another's needs is skipped for want of the smaller set: the note
+// names that, and not the metrics of Dynamic Resource Allocation the signal can do without.
+func TestSkippedNoteNamesTheLeastASignalNeeds(t *testing.T) {
+	for name, want := range map[string]string{
+		"pod_last_terminated": "kube_pod_container_status_last_terminated_reason+kube_pod_container_resource_requests",
+		"pod_ready":           "kube_pod_status_ready+kube_pod_container_resource_requests",
+		"dra_claim_pods":      "kube_resourceclaim_status_reserved_for+kube_resourceclaim_status_allocation_device_info+kube_pod_status_phase",
+		// Variants that are alternatives are all named.
+		"gpu_activity": "DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO, DCGM_FI_PROF_GR_ENGINE_ACTIVE, DCGM_FI_DEV_GPU_UTIL_RATIO, DCGM_FI_DEV_GPU_UTIL",
+	} {
+		sig, ok := signals.ByName(name)
+		if !ok {
+			t.Fatalf("no signal %s", name)
+		}
+		if got := needsList(sig); got != want {
+			t.Errorf("%s: %s", name, got)
+		}
 	}
 }
