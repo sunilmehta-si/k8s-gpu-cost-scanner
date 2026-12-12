@@ -102,6 +102,16 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("\n")
 	}
 
+	if len(r.Pools) > 0 {
+		b.printf("### Node pools\n\n| Pool | Capacity | GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, p := range r.Pools {
+			b.printf("| %s | %s | %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(poolCell(p.Pool)), capacityCell(p.Capacity), gpuCell(p.GPU), p.Nodes,
+				trimFloat(p.GPUs), hours(p.OfferedGPUHours), hours(p.RequestedGPUHours), share(p.RequestedGPUHours, p.OfferedGPUHours),
+				activityCell(p.Activity, p.Measured), costCell(p.Cost, p.Priced, r.Currency), hours(p.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
 	if len(r.Nodes) > 1 {
 		b.printf("### Nodes\n\n| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|\n")
 		for _, n := range r.Nodes {

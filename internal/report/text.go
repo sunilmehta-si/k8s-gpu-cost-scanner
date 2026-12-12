@@ -173,6 +173,17 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		}
 		tw.Flush()
 	}
+	if len(r.Pools) > 0 {
+		b.printf("\nNode pools\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  POOL\tCAPACITY\tGPU\tNODES\tGPUS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for _, p := range r.Pools {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%d\t%s\t%s\t%s (%s)\t%s\t%s\t%s\n", truncate(poolCell(p.Pool), 40), capacityCell(p.Capacity), gpuCell(p.GPU), p.Nodes,
+				trimFloat(p.GPUs), hours(p.OfferedGPUHours), hours(p.RequestedGPUHours), share(p.RequestedGPUHours, p.OfferedGPUHours),
+				activityCell(p.Activity, p.Measured), costCell(p.Cost, p.Priced, r.Currency), hours(p.WasteGPUHours))
+		}
+		tw.Flush()
+	}
 	if len(r.Nodes) > 1 {
 		b.printf("\nNodes\n")
 		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
@@ -482,4 +493,20 @@ func draLine(r *analyze.Report) string {
 		return ""
 	}
 	return "Dynamic Resource Allocation: " + strings.Join(parts, " · ")
+}
+
+// poolCell names a pool, and the nodes no label named a pool for.
+func poolCell(pool string) string {
+	if pool == "" {
+		return "(no pool label)"
+	}
+	return pool
+}
+
+// capacityCell is how a pool is bought, or a dash when no label said.
+func capacityCell(capacity string) string {
+	if capacity == "" {
+		return "-"
+	}
+	return capacity
 }

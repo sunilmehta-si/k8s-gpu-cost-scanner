@@ -232,7 +232,7 @@ func niceStep(v float64) float64 {
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
 var htmlPage = template.Must(template.New("report").Funcs(template.FuncMap{
-	"hours": hours, "pct": pct, "share": share, "trim": trimFloat, "gpu": gpuCell,
+	"hours": hours, "pct": pct, "share": share, "trim": trimFloat, "gpu": gpuCell, "pool": poolCell, "capacity": capacityCell,
 	"money":    func(v float64, r *analyze.Report) string { return money(v, r.Currency) },
 	"cost":     func(v float64, priced bool, r *analyze.Report) string { return costCell(v, priced, r.Currency) },
 	"activity": activityCell, "energy": energyCell, "tokens": tokensCell,
@@ -455,6 +455,20 @@ footer { color: var(--ink-2); font-size: 12px; }
 <tbody>
 {{- range .R.GPUModels}}
 <tr><td>{{gpu .GPU}}</td><td class="n">{{.Nodes}}</td><td class="n">{{trim .GPUs}}</td><td class="n">{{hours .OfferedGPUHours}}</td><td class="n">{{hours .RequestedGPUHours}} ({{share .RequestedGPUHours .OfferedGPUHours}})</td><td class="n">{{activity .Activity .Measured}}</td><td class="n">{{cost .Cost .Priced $.R}}</td><td class="n">{{hours .WasteGPUHours}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</section>
+{{- end}}
+{{- if .R.Pools}}
+
+<section>
+<h2>Node pools</h2>
+<table>
+<thead><tr><th>Pool</th><th>Capacity</th><th>GPU</th><th class="n">Nodes</th><th class="n">GPUs</th><th class="n">Offered</th><th class="n">Requested</th><th class="n">Activity</th><th class="n">Cost</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+{{- range .R.Pools}}
+<tr><td>{{pool .Pool}}</td><td>{{capacity .Capacity}}</td><td>{{gpu .GPU}}</td><td class="n">{{.Nodes}}</td><td class="n">{{trim .GPUs}}</td><td class="n">{{hours .OfferedGPUHours}}</td><td class="n">{{hours .RequestedGPUHours}} ({{share .RequestedGPUHours .OfferedGPUHours}})</td><td class="n">{{activity .Activity .Measured}}</td><td class="n">{{cost .Cost .Priced $.R}}</td><td class="n">{{hours .WasteGPUHours}}</td></tr>
 {{- end}}
 </tbody>
 </table>
