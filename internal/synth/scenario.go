@@ -40,6 +40,10 @@ type Workload struct {
 	// the reason kube-state-metrics gives for its last termination, such as OOMKilled.
 	Restarts   int
 	Terminated string
+	// NeverReady marks pods that pass no readiness check: Running, holding their GPUs, sent no request.
+	// NotReadyFor is how long each replica takes to become ready after it starts, for a slow loader.
+	NeverReady  bool
+	NotReadyFor time.Duration
 }
 
 // Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
@@ -259,9 +263,10 @@ func Servers() Scenario {
 }
 
 // Faults is a fleet of one node whose pods each waste GPUs in a way the demo's do not: a server that is OOM-killed
-// while it loads its model, a server that crashes now and then and serves in between, and a training job that
-// drives half its GPUs. Two more GPUs run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by the
-// end-to-end test.
+// while it loads its model, a server that crashes now and then and serves in between, a server that is never
+// ready, one that takes three hours to become ready, and a training job that drives half its GPUs. Two more GPUs
+// run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by
+// the end-to-end test.
 func Faults() Scenario {
 	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	h := time.Hour
@@ -274,7 +279,27 @@ func Faults() Scenario {
 				// metrics, a GPU that does nothing.
 				Namespace: "speech", Kind: "Deployment", Name: "whisper-large",
 				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
-				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled",
+				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled", NeverReady: true,
+			},
+			{
+				// Its readiness probe asks a port the server does not listen on: Running all day, never Ready,
+				// and no engine metrics, since nothing scrapes a pod that is not ready through its Service.
+				Namespace: "search", Kind: "Deployment", Name: "bge-reranker",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: flat(0), NeverReady: true,
+			},
+			{
+				// A server gpucost reads no metrics of, which downloads its weights at every start: three hours
+				// before it is ready, its GPU idle in them, and at work from then on.
+				Namespace: "vision", Kind: "Deployment", Name: "detector",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: func(t time.Time, rng *rand.Rand) float64 {
+					if t.Before(end.Add(-21 * h)) {
+						return 0
+					}
+					return flat(0.8)(t, rng)
+				},
+				NotReadyFor: 3 * time.Hour,
 			},
 			{
 				// Crashes seven times in the day and serves between crashes.
@@ -298,15 +323,19 @@ func Faults() Scenario {
 				Activity: flat(0.85), Restarts: 1, Terminated: "Error",
 			},
 		},
-		// Two of the four GPUs no pod requested are busy from 09:00 to 21:00.
+		// The two GPUs no pod requested are busy from 09:00 to 21:00.
 		OffBooks: []Unrequested{{Node: "gpu-l4-d", GPUs: 2, From: 9 * h, To: 21 * h, Activity: 0.75}},
 		Prices:   map[string]float64{"l4": 0.70},
 		Expect: []Expectation{
 			// In use, not waste: the expectation's GPU-hours are those in use.
 			{"GPU012", "node/gpu-l4-d", 2 * 12, 0.5},
-			// 4 GPUs × 24 h unrequested, less the 24 in use.
-			{"GPU004", "node/gpu-l4-d", 4*24 - 2*12, 0.5},
+			// 2 GPUs × 24 h unrequested, less the 24 in use.
+			{"GPU004", "node/gpu-l4-d", 2*24 - 2*12, 0.5},
+			// Never ready and in a restart loop: the restart rule has it, and the not-ready rule leaves it.
 			{"GPU011", "speech/Deployment/whisper-large", 24, 0.2},
+			{"GPU013", "search/Deployment/bge-reranker", 24, 0.2},
+			// Three hours before it was ready, its GPU idle in them.
+			{"GPU013", "vision/Deployment/detector", 3, 0.2},
 			// Worked between restarts: reported, nothing counted.
 			{"GPU011", "serve/Deployment/vllm-flaky", 0, 0.01},
 			{"GPU010", "training/Job/ddp-resnet", 2 * 24, 0.5},
@@ -420,6 +449,17 @@ func (sc Scenario) Generate() *Fleet {
 			f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "node", r.Node, "resource", "nvidia_com_gpu", "unit", "integer")).
 				Samples = constant(f, from, to, float64(r.GPUs))
 			f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 1)
+			// The Ready condition, as kube-state-metrics writes it: one series for each of true and false.
+			readyTrue := f.add("kube_pod_status_ready", copyLabels(pl, "condition", "true"))
+			readyFalse := f.add("kube_pod_status_ready", copyLabels(pl, "condition", "false"))
+			f.each(from, to, func(t time.Time, _ int) {
+				v := 1.0
+				if wl.NeverReady || t.Before(from.Add(wl.NotReadyFor)) {
+					v = 0
+				}
+				readyTrue.Samples = append(readyTrue.Samples, Sample{t, v})
+				readyFalse.Samples = append(readyFalse.Samples, Sample{t, 1 - v})
+			})
 			// kube-state-metrics counts every container's restarts, 0 for most; a pod in CrashLoopBackOff stays
 			// Running. The last termination's reason exists once a container has terminated.
 			restarts := f.add("kube_pod_container_status_restarts_total", copyLabels(pl, "container", "main"))

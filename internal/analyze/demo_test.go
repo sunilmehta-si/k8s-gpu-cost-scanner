@@ -83,6 +83,14 @@ func TestFaultsScenario(t *testing.T) {
 			if fd.Rule == "GPU012" && (!strings.Contains(ev, "2 GPUs ran work") || !strings.Contains(ev, "GPU 10") || !strings.Contains(ev, "GPU 11") || !strings.Contains(ev, "names no pod")) {
 				t.Errorf("GPU012 evidence:\n%s", ev)
 			}
+		case "search/Deployment/bge-reranker":
+			if !strings.Contains(ev, "not Ready for 24.1 of the 24.1 hours") || !strings.Contains(ev, "ready at no time in the window") {
+				t.Errorf("bge-reranker evidence:\n%s", ev)
+			}
+		case "vision/Deployment/detector":
+			if !strings.Contains(ev, "not ready Oct 31 00:00 to 02:55 UTC (3.0 h)") || !strings.Contains(ev, "GPU activity while not ready: average 0.0%") {
+				t.Errorf("detector evidence:\n%s", ev)
+			}
 		case "training/Job/ddp-resnet":
 			if !strings.Contains(ev, "held 4 GPUs") || !strings.Contains(ev, "used 2 of them") {
 				t.Errorf("ddp-resnet evidence:\n%s", ev)
