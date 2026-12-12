@@ -3,12 +3,29 @@
 ## [Unreleased]
 
 ### Added
+- GPUs handed out through Dynamic Resource Allocation are counted. A pod that holds GPUs through a ResourceClaim
+  requests no `nvidia.com/gpu`, and a node that publishes them in ResourceSlices advertises none; both were
+  invisible before. gpucost reads the claims and slices of NVIDIA's DRA driver from kube-state-metrics 2.21
+  (`kube_resourceclaim_status_allocation_device_info`, `kube_resourceclaim_status_reserved_for`,
+  `kube_resourceslice_devices`): whole GPUs and MIG devices, a claim shared by several pods counted once, a
+  request met through DRA not counted twice, and a node's device count capped at the GPUs the DCGM exporter
+  reports. Findings name the claim, the report says how much of the fleet holds GPUs this way, and
+  `record --redact` replaces claim and pool names. Tested on synthetic metrics against a real Prometheus, not on a
+  cluster with GPUs: see the methodology.
+- Blind spot B006: pods refer to ResourceClaims and kube-state-metrics exports none, so their GPUs are in no
+  figure.
+- `gpucost doctor` says whether ResourceClaims and ResourceSlices are exported and whether the DCGM exporter names
+  the pods that hold GPUs through claims, with what to turn on.
 - GPU013, pod held GPUs while not ready: a pod that was Running and not Ready for `--min-hours` or more while it
   held GPUs, such as a model server whose readiness check never passes or one that takes hours to load. A Service
   sends it no request. The hours it was not ready count as waste when its GPUs were idle in them; a pod whose GPUs
   worked meanwhile gets the finding with no waste. Reads `kube_pod_status_ready`.
 
 - `gpucost doctor` says whether pod readiness is reported and how many GPU pods stayed not Ready.
+
+### Changed
+- The note for a signal that was skipped names the least the signal needs, not every combination of metrics it
+  could have used.
 
 ### Fixed
 - A report's figures could differ in their last digits from one run to the next on the same snapshot: unrequested
