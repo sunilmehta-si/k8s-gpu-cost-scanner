@@ -19,6 +19,18 @@
   (schema `gpucost.trend/v1`) or CSV with one row for each report. `--fail-over-share` exits 3 when the latest
   report wastes more than that share of the GPU-hours offered, and `--fail-on-rising N` when the waste a day rose
   in each of the last N reports.
+- Node pools. gpucost reads each node's pool, and whether it is spot, on-demand or reserved capacity, from the
+  node labels Karpenter, GKE, EKS and AKS set, when kube-state-metrics exports them
+  (`--metric-labels-allowlist=nodes=[...]`). The report gains a node pools table in the table, Markdown, HTML and
+  JSON formats, `-o prometheus` writes `gpucost_pool_*` series, a GPU004 finding names the node's pool, and
+  `record --redact` replaces pool names.
+- GPU014, node pool could run on fewer nodes: a pool of two nodes or more whose pods, each placed whole and the
+  largest first, would have fitted on fewer of its nodes at every step of the window. The finding gives the nodes
+  to spare and their node-hours. It is advice and counts no waste, since GPU004 counts the same GPU-hours node by
+  node. Pools of mixed node sizes, MIG slices or shared GPUs are not judged.
+- A price for a node pool, `pool:NAME` in the price file or `--price pool:NAME=0.28`, which comes before every
+  other price: a spot pool no longer has to be priced at its GPU model's on-demand rate.
+- `gpucost doctor` says how many nodes it found a pool for, and lists the labels to export when it found none.
 - Blind spot B006: pods refer to ResourceClaims and kube-state-metrics exports none, so their GPUs are in no
   figure.
 - `gpucost doctor` says whether ResourceClaims and ResourceSlices are exported and whether the DCGM exporter names
@@ -27,7 +39,6 @@
   held GPUs, such as a model server whose readiness check never passes or one that takes hours to load. A Service
   sends it no request. The hours it was not ready count as waste when its GPUs were idle in them; a pod whose GPUs
   worked meanwhile gets the finding with no waste. Reads `kube_pod_status_ready`.
-
 - `gpucost doctor` says whether pod readiness is reported and how many GPU pods stayed not Ready.
 
 ### Changed
