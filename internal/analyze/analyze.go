@@ -132,6 +132,8 @@ type Report struct {
 	Nodes []NodeUse `json:"nodes"`
 	// GPUModels is the fleet by GPU product.
 	GPUModels []GPUModelUse `json:"gpu_models"`
+	// Pools is the fleet by node pool, when node labels name the pools.
+	Pools []PoolUse `json:"pools,omitempty"`
 	// Hours is the fleet by hour of the day: when its GPUs are requested, and when they work.
 	Hours      []HourUse         `json:"hours"`
 	Findings   []Finding         `json:"findings"`
@@ -306,6 +308,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	r.Namespaces = a.namespaces()
 	r.Nodes = a.nodes()
 	r.GPUModels = gpuModels(r.Nodes)
+	r.Pools = pools(r.Nodes)
 	r.Hours = a.hours()
 	r.BlindSpots = a.blindSpots()
 	return r
