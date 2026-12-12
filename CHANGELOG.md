@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.4.0] - 2026-12-13
 
 ### Added
 - GPUs handed out through Dynamic Resource Allocation are counted. A pod that holds GPUs through a ResourceClaim
