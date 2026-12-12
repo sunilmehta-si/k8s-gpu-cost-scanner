@@ -96,6 +96,10 @@ type Node struct {
 	Product gpu.Product `json:"product"`
 	// InstanceType is the cloud instance type, when a node label or OpenCost named it.
 	InstanceType string `json:"instance_type,omitempty"`
+	// Pool is the node pool the node belongs to, when a node label of GKE, EKS, AKS or Karpenter named it, and
+	// Capacity how it is bought: "spot", "on-demand", "reserved" or "preemptible"; "" when no label said.
+	Pool     string `json:"pool,omitempty"`
+	Capacity string `json:"capacity,omitempty"`
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
 	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
 	SlotShare float64 `json:"slot_share"`

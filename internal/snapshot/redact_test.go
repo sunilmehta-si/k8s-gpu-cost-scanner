@@ -74,6 +74,35 @@ func TestRedactResourceClaims(t *testing.T) {
 	}
 }
 
+// A node pool's name is its owner's: redacted, the same pseudonym on each of its nodes, and the capacity kept.
+func TestRedactNodePools(t *testing.T) {
+	s := sample()
+	s.Instant["node_labels"] = []prom.Sample{
+		{Labels: prom.Labels{"node": "gke-prod-a100-1", "label_cloud_google_com_gke_nodepool": "fraud-a100-pool", "label_cloud_google_com_gke_spot": "true"}},
+		{Labels: prom.Labels{"node": "gke-prod-a100-2", "label_cloud_google_com_gke_nodepool": "fraud-a100-pool"}},
+		{Labels: prom.Labels{"node": "ip-10-0-0-1", "label_karpenter_sh_nodepool": "fraud-spot", "label_karpenter_sh_capacity_type": "spot"}},
+		{Labels: prom.Labels{"node": "ip-10-0-0-2", "label_eks_amazonaws_com_nodegroup": "fraud-ng", "label_eks_amazonaws_com_capacity_type": "ON_DEMAND"}},
+		{Labels: prom.Labels{"node": "aks-1", "label_kubernetes_azure_com_agentpool": "fraudpool", "label_agentpool": "fraudpool", "label_kubernetes_azure_com_priority": "regular"}},
+	}
+	RedactWithKey(s, []byte("k"))
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	if strings.Contains(buf.String(), "fraud") {
+		t.Errorf("redacted snapshot still names a pool:\n%s", buf.String())
+	}
+	l := s.Instant["node_labels"]
+	if a, b := l[0].Labels["label_cloud_google_com_gke_nodepool"], l[1].Labels["label_cloud_google_com_gke_nodepool"]; a != b || !strings.HasPrefix(a, "pool-") {
+		t.Errorf("one pool, two pseudonyms: %q and %q", a, b)
+	}
+	if l[0].Labels["label_cloud_google_com_gke_spot"] != "true" || l[2].Labels["label_karpenter_sh_capacity_type"] != "spot" ||
+		l[3].Labels["label_eks_amazonaws_com_capacity_type"] != "ON_DEMAND" || l[4].Labels["label_kubernetes_azure_com_priority"] != "regular" {
+		t.Errorf("redaction changed how the nodes are bought: %v", l)
+	}
+	if l[4].Labels["label_agentpool"] != l[4].Labels["label_kubernetes_azure_com_agentpool"] {
+		t.Errorf("AKS's two labels for one pool differ: %v", l[4].Labels)
+	}
+}
+
 func TestRedactKeysDiffer(t *testing.T) {
 	a, b := sample(), sample()
 	a.Range["x"] = []prom.Series{{Labels: prom.Labels{"pod": "p"}}}

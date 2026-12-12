@@ -154,12 +154,12 @@ max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_repl
 
 ### `node_labels` (instant)
 
-Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the DCGM exporter does not name them, and GPU Feature Discovery's sharing labels, so a time-sliced GPU's replicas count as shares of one GPU.
+Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the DCGM exporter does not name them; GPU Feature Discovery's sharing labels, so a time-sliced GPU's replicas count as shares of one GPU; and the labels GKE, EKS, AKS and Karpenter put on a node for its node pool and for whether it is spot capacity.
 
 Needs `kube_node_labels`:
 
 ```promql
-max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[$WINDOW]))
+max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy, label_karpenter_sh_nodepool, label_karpenter_sh_capacity_type, label_cloud_google_com_gke_nodepool, label_cloud_google_com_gke_spot, label_cloud_google_com_gke_preemptible, label_cloud_google_com_gke_provisioning, label_eks_amazonaws_com_nodegroup, label_eks_amazonaws_com_capacity_type, label_kubernetes_azure_com_agentpool, label_agentpool, label_kubernetes_azure_com_priority, label_kubernetes_azure_com_scalesetpriority) (last_over_time(kube_node_labels[$WINDOW]))
 ```
 
 ## dcgm-exporter

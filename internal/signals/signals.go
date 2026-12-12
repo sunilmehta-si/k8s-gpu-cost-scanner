@@ -76,6 +76,14 @@ const (
 // claimMetrics are the metrics claimPods needs.
 var claimMetrics = []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info"}
 
+// poolLabels are the node labels that name a node's pool and its kind of capacity, as kube-state-metrics spells
+// them: every character outside letters, digits and underscores becomes an underscore, and camelCase becomes
+// snake_case, so eks.amazonaws.com/capacityType is label_eks_amazonaws_com_capacity_type.
+const poolLabels = `label_karpenter_sh_nodepool, label_karpenter_sh_capacity_type, ` +
+	`label_cloud_google_com_gke_nodepool, label_cloud_google_com_gke_spot, label_cloud_google_com_gke_preemptible, label_cloud_google_com_gke_provisioning, ` +
+	`label_eks_amazonaws_com_nodegroup, label_eks_amazonaws_com_capacity_type, ` +
+	`label_kubernetes_azure_com_agentpool, label_agentpool, label_kubernetes_azure_com_priority, label_kubernetes_azure_com_scalesetpriority`
+
 // draGPUs selects the devices of NVIDIA's DRA driver for GPUs.
 const draGPUs = `driver="gpu.nvidia.com"`
 
@@ -231,11 +239,13 @@ var Catalog = []Signal{
 	{
 		Name: "node_labels", Kind: Instant, Source: KubeStateMetrics,
 		Doc: "Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the " +
-			"DCGM exporter does not name them, and GPU Feature Discovery's sharing labels, so a time-sliced GPU's " +
-			"replicas count as shares of one GPU.",
+			"DCGM exporter does not name them; GPU Feature Discovery's sharing labels, so a time-sliced GPU's " +
+			"replicas count as shares of one GPU; and the labels GKE, EKS, AKS and Karpenter put on a node for its " +
+			"node pool and for whether it is spot capacity.",
 		Variants: []Variant{{
 			Needs: []string{"kube_node_labels"},
-			Query: `max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[$WINDOW]))`,
+			Query: `max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy, ` +
+				poolLabels + `) (last_over_time(kube_node_labels[$WINDOW]))`,
 		}},
 	},
 	{
