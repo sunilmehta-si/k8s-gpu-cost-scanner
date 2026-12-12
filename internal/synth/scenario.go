@@ -565,6 +565,16 @@ func (sc Scenario) Generate() *Fleet {
 			case "shared":
 				claim, first = wl.Name+"-gpu", i == 0
 			}
+			switch wl.Claim {
+			case "own":
+				// The pod's reference to its claim, which kube-state-metrics exports with its pod metrics. A pod
+				// given a claim for its nvidia.com/gpu request refers to none.
+				f.add("kube_pod_resourceclaim_info", copyLabels(pl, "uid", "uid-"+pod, "claim_name", "gpu", "resourceclaim", claim, "resourceclaimtemplate", wl.Name+"-gpu")).
+					Samples = constant(f, from, to, 1)
+			case "shared":
+				f.add("kube_pod_resourceclaim_info", copyLabels(pl, "uid", "uid-"+pod, "claim_name", "gpu", "resourceclaim", claim)).
+					Samples = constant(f, from, to, 1)
+			}
 			if claim != "" {
 				f.add("kube_resourceclaim_status_reserved_for", map[string]string{
 					"namespace": wl.Namespace, "resourceclaim": claim, "consumer_resource": "pods", "consumer_name": pod, "consumer_uid": "uid-" + pod,

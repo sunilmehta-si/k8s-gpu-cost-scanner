@@ -112,6 +112,16 @@ Variant 2 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_st
 max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
 ```
 
+### `pod_resource_claims` (instant, claims)
+
+The pods that referred to a ResourceClaim in the window, and to how many. kube-state-metrics exports this with its pod metrics, so it is there on a cluster whose ResourceClaims themselves are not exported: the scan then says that it cannot see what those pods hold.
+
+Needs `kube_pod_resourceclaim_info`:
+
+```promql
+count by (namespace, pod) (last_over_time(kube_pod_resourceclaim_info[$WINDOW]))
+```
+
 ### `node_dra_devices` (range, devices)
 
 The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at the GPUs the DCGM exporter reports on the node. Needs resourceslices in kube-state-metrics' --resources.

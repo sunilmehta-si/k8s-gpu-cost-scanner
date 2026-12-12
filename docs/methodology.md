@@ -209,8 +209,9 @@ pods against every node.
 ## Blind spots
 
 A report lists what it could not see and how many GPU-hours that covers: GPU time without activity data (B001),
-without a price (B002), nodes of unknown GPU model (B003), MIG slices of assumed size (B004), and gaps in
-collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-hour as waste on a guess.
+without a price (B002), nodes of unknown GPU model (B003), MIG slices of assumed size (B004), gaps in
+collection (B005), and pods that refer to ResourceClaims on a cluster whose kube-state-metrics exports none
+(B006). A blind spot can only hide waste. gpucost never counts a GPU-hour as waste on a guess.
 
 ## Limits
 

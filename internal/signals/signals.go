@@ -193,6 +193,16 @@ var Catalog = []Signal{
 		},
 	},
 	{
+		Name: "pod_resource_claims", Kind: Instant, Source: KubeStateMetrics, Unit: "claims",
+		Doc: "The pods that referred to a ResourceClaim in the window, and to how many. kube-state-metrics exports " +
+			"this with its pod metrics, so it is there on a cluster whose ResourceClaims themselves are not " +
+			"exported: the scan then says that it cannot see what those pods hold.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_resourceclaim_info"},
+			Query: `count by (namespace, pod) (last_over_time(kube_pod_resourceclaim_info[$WINDOW]))`,
+		}},
+	},
+	{
 		Name: "node_dra_devices", Kind: Range, Source: KubeStateMetrics, Unit: "devices",
 		Doc: "The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or " +
 			"passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at " +
