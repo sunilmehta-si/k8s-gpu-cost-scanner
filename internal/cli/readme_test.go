@@ -594,3 +594,28 @@ func TestMethodologyOnNodePools(t *testing.T) {
 		t.Errorf("%d scenarios", n)
 	}
 }
+
+// The README's paragraph on node pools: the link's section exists, doctor lists the labels, and the report of the
+// recorded pools fleet has the table and the finding it promises.
+func TestReadmeOnNodePools(t *testing.T) {
+	readme := read(t, "README.md")
+	if !strings.Contains(readme, "[node pools](docs/running.md#node-pools)") || !strings.Contains(read(t, "docs", "running.md"), "\n## Node pools\n") {
+		t.Fatal("the README's link to the node pools section does not resolve")
+	}
+	if !strings.Contains(readme, "| GPU014 | **Node pool could run on fewer nodes**") {
+		t.Error("the README's table of rules lacks GPU014")
+	}
+	_, doctor, _ := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+	if !strings.Contains(doctor, "--metric-labels-allowlist=nodes=[...]") {
+		t.Errorf("doctor does not list the labels to export:\n%s", doctor)
+	}
+	code, out, errOut := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{"\nNode pools\n", "inference-spot  spot ", "research        on-demand", "GPU014 Node pool could run on fewer nodes · pool/inference-spot"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the report lacks %q", want)
+		}
+	}
+}

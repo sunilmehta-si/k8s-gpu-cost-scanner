@@ -124,6 +124,10 @@ kube-state-metrics 2.21 exports once `resourceclaims` and `resourceslices` are a
 `gpucost doctor` says when they are missing. This part is tested on synthetic metrics only: see the
 [methodology](docs/methodology.md#dynamic-resource-allocation).
 
+Where kube-state-metrics exports the node labels that name a node's pool (Karpenter, GKE, EKS and AKS each set
+one), the report adds the fleet by node pool, spot or on-demand, and says which pools would have run on fewer
+nodes. `gpucost doctor` lists the labels to export: see [node pools](docs/running.md#node-pools).
+
 ## Prices
 
 gpucost ships no price list: list prices differ by cloud, region, commitment and contract, and a made-up number would
