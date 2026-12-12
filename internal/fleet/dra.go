@@ -191,3 +191,95 @@ func withoutRequested(claims, requests []prom.Series) []prom.Series {
 	}
 	return out
 }
+
+// offerDRADevices adds the GPUs nodes offer through ResourceSlices to what they offer through the device plugin.
+// A node that hands out its GPUs by Dynamic Resource Allocation advertises no nvidia.com/gpu, so without this it
+// would offer nothing and its unrequested GPUs could not be found.
+//
+// kube-state-metrics gives the number of devices in a node's slices and not what they are, and NVIDIA's driver
+// publishes more devices than the node has GPUs in three cases: MIG devices, several to a GPU; dynamic MIG, where
+// every GPU is published with every way to partition it; and passthrough, where every GPU is published twice. So
+// the count is capped at the physical GPUs the DCGM exporter reports on the node, which is the node's capacity in
+// whole GPUs in each of those cases. It runs after the DCGM exporter's series are attached for that reason.
+func (f *Fleet) offerDRADevices(s *snapshot.Snapshot) {
+	devices := map[string]map[int64]float64{}
+	for _, series := range s.Range["node_dra_devices"] {
+		name := series.Labels["node"]
+		if name == "" {
+			// NVIDIA's driver publishes one pool for each node, named after it.
+			name = series.Labels["pool"]
+		}
+		if name == "" {
+			continue
+		}
+		if devices[name] == nil {
+			devices[name] = map[int64]float64{}
+		}
+		for _, pt := range series.Points {
+			if pt.V > 0 && !isNaN(pt.V) {
+				devices[name][pt.T] += pt.V
+			}
+		}
+	}
+	physical := map[string]map[string]bool{}
+	for _, g := range f.GPUs {
+		if g.Node == "" || g.UUID == "" {
+			continue
+		}
+		if physical[g.Node] == nil {
+			physical[g.Node] = map[string]bool{}
+		}
+		physical[g.Node][g.UUID] = true
+	}
+	stepHours := f.Window.StepHours()
+	for _, name := range sortedKeys(devices) {
+		n := f.Nodes[name]
+		if n == nil {
+			n = &Node{Name: name, Offered: map[string]float64{}, OfferedHours: map[string]float64{}, whole: map[int64]float64{}, slots: map[int64]float64{}}
+			f.Nodes[name] = n
+		}
+		if n.slots == nil {
+			n.slots = map[int64]float64{}
+		}
+		limit := float64(len(physical[name]))
+		added := false
+		for _, t := range sortedKeys(devices[name]) {
+			v := devices[name][t]
+			if limit > 0 && v > limit {
+				v = limit
+			}
+			// A node that also advertises nvidia.com/gpu offers the same GPUs both ways: the larger count.
+			have := n.whole[t]
+			if v <= have {
+				continue
+			}
+			added = true
+			n.whole[t] = v
+			n.slots[t] += v - have
+			n.OfferedHours[wholeGPU] += (v - have) * stepHours
+			if v > n.Offered[wholeGPU] {
+				n.Offered[wholeGPU] = v
+			}
+		}
+		if !added {
+			continue
+		}
+		n.DRA = true
+		if limit == 0 {
+			f.note("node %s offers GPUs through Dynamic Resource Allocation and the DCGM exporter reported none of its GPUs: "+
+				"every device in its ResourceSlices is counted as a whole GPU, which is too many if it publishes MIG "+
+				"devices or has dynamic MIG or passthrough on", name)
+		}
+	}
+	// On a node whose GPUs are handed out as MIG devices, the whole GPUs left free cannot be told from the count.
+	for _, p := range f.Pods {
+		if len(p.Claims) == 0 {
+			continue
+		}
+		for _, a := range p.Allocations {
+			if n := f.Nodes[p.Node]; a.MIG != nil && n != nil && n.DRA {
+				n.draMIG = true
+			}
+		}
+	}
+}

@@ -156,3 +156,94 @@ func TestClaimForARequestIsNotCountedTwice(t *testing.T) {
 		t.Error("building the fleet changed the snapshot")
 	}
 }
+
+// slices records the devices a node's ResourceSlices publish over steps from..to.
+func (d *draWorld) slices(node string, devices float64, from, to int) {
+	var pts []prom.Point
+	for i := from; i <= to; i++ {
+		pts = append(pts, prom.Point{T: d.ts[i], V: devices})
+	}
+	d.s.Range["node_dra_devices"] = append(d.s.Range["node_dra_devices"], prom.Series{Labels: prom.Labels{"node": node, "pool": node}, Points: pts})
+}
+
+// dcgm adds a GPU the DCGM exporter reports on a node, held by a pod.
+func (d *draWorld) dcgm(node, uuid, ns, pod string) {
+	var pts []prom.Point
+	for _, ts := range d.ts {
+		pts = append(pts, prom.Point{T: ts, V: 0.5})
+	}
+	d.s.Range["gpu_activity"] = append(d.s.Range["gpu_activity"], prom.Series{
+		Labels: prom.Labels{"Hostname": node, "UUID": uuid, "gpu": uuid[len(uuid)-1:], "modelName": "NVIDIA H100 80GB HBM3", "exported_namespace": ns, "exported_pod": pod},
+		Points: pts,
+	})
+}
+
+func TestNodesFromResourceSlices(t *testing.T) {
+	d := newDRAWorld(t)
+	// n1: four GPUs, one device each, as the driver publishes them by default.
+	d.slices("n1", 4, 0, 4)
+	for i, uuid := range []string{"GPU-a0", "GPU-a1", "GPU-a2", "GPU-a3"} {
+		pod := ""
+		if i < 2 {
+			pod = "llama-0"
+		}
+		d.dcgm("n1", uuid, "ml", pod)
+	}
+	d.device("ml", "llama-claim", "n1", "gpu-0", 0, 4)
+	d.device("ml", "llama-claim", "n1", "gpu-1", 0, 4)
+	d.reserved("ml", "llama-claim", "llama-0", "n1", 0, 4)
+	// n2: two GPUs with dynamic MIG on, so each is published with every way to split it: 30 devices.
+	d.slices("n2", 30, 0, 4)
+	d.dcgm("n2", "GPU-b0", "dev", "notebook")
+	d.dcgm("n2", "GPU-b1", "", "")
+	d.device("dev", "nb-claim", "n2", "gpu-0-mig-1g24gb-19-0", 0, 4)
+	d.reserved("dev", "nb-claim", "notebook", "n2", 0, 4)
+	// n3: two GPUs, and no DCGM exporter on the node.
+	d.slices("n3", 2, 0, 4)
+	// n4 advertises nvidia.com/gpu as well: requests are met through DRA. Its slice appears at step 2.
+	d.s.Range["node_gpu_allocatable"] = []prom.Series{{
+		Labels: prom.Labels{"node": "n4", "resource": "nvidia_com_gpu"},
+		Points: []prom.Point{{T: d.ts[0], V: 8}, {T: d.ts[1], V: 8}, {T: d.ts[2], V: 8}, {T: d.ts[3], V: 8}, {T: d.ts[4], V: 8}},
+	}}
+	d.slices("n4", 8, 2, 4)
+
+	f := Build(d.s)
+	for _, c := range []struct {
+		node           string
+		offered, hours float64
+		dra            bool
+	}{
+		{"n1", 4, 20, true},
+		{"n2", 2, 10, true},
+		{"n3", 2, 10, true},
+		{"n4", 8, 40, false},
+	} {
+		n := f.Nodes[c.node]
+		if n == nil {
+			t.Fatalf("no node %s", c.node)
+		}
+		if n.Offered["nvidia_com_gpu"] != c.offered || n.OfferedHours["nvidia_com_gpu"] != c.hours || n.DRA != c.dra {
+			t.Errorf("%s: offered %v, %v GPU-hours, DRA %v", c.node, n.Offered, n.OfferedHours, n.DRA)
+		}
+		if got := f.OfferedGPUHours(n); got != c.hours {
+			t.Errorf("%s: OfferedGPUHours = %v", c.node, got)
+		}
+	}
+	// Two of n1's four GPUs are free; n2 hands out MIG devices, so its free whole GPUs are not known.
+	free := f.FreeGPUs(d.ts[0])
+	if free["n1"] != 2 || free["n3"] != 2 || free["n4"] != 8 {
+		t.Errorf("free = %v", free)
+	}
+	if _, ok := free["n2"]; ok {
+		t.Errorf("free GPUs on a node of MIG devices: %v", free)
+	}
+	notes := 0
+	for _, n := range f.Notes {
+		if n == "node n3 offers GPUs through Dynamic Resource Allocation and the DCGM exporter reported none of its GPUs: every device in its ResourceSlices is counted as a whole GPU, which is too many if it publishes MIG devices or has dynamic MIG or passthrough on" {
+			notes++
+		}
+	}
+	if notes != 1 {
+		t.Errorf("notes = %q", f.Notes)
+	}
+}

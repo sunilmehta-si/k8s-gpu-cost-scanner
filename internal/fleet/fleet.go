@@ -99,8 +99,12 @@ type Node struct {
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
 	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
 	SlotShare float64 `json:"slot_share"`
+	// DRA is true for a node that offered GPUs through ResourceSlices, by Dynamic Resource Allocation.
+	DRA bool `json:"dra,omitempty"`
 	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
 	whole map[int64]float64
+	// draMIG marks a node whose claims hold MIG devices: its free whole GPUs are not known.
+	draMIG bool
 	// slots is everything the node offered at each step, whole GPUs and MIG slices alike.
 	slots map[int64]float64
 }
@@ -257,6 +261,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	f.attachRestarts(s)
 	f.attachReady(s)
 	f.attachDCGM(s)
+	f.offerDRADevices(s)
 	f.attachEngines(s)
 	f.describeNodes(s)
 	return f
@@ -298,11 +303,12 @@ func (f *Fleet) resolveWorkloads(s *snapshot.Snapshot) {
 const wholeGPU = "nvidia_com_gpu"
 
 // FreeGPUs returns, for each node that offered whole GPUs at time t (Unix milliseconds), how many of them no
-// running pod had requested. MIG slices are not counted.
+// running pod had requested. MIG slices are not counted, and a node that hands out MIG devices through Dynamic
+// Resource Allocation is left out: its ResourceSlices do not say how many whole GPUs are left.
 func (f *Fleet) FreeGPUs(t int64) map[string]float64 {
 	free := map[string]float64{}
 	for name, n := range f.Nodes {
-		if v, ok := n.whole[t]; ok {
+		if v, ok := n.whole[t]; ok && !n.draMIG {
 			free[name] = v
 		}
 	}
