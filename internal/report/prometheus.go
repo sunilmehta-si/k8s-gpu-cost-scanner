@@ -132,6 +132,40 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 		}
 	}
 
+	// Node pools, by name: the nodes no label named a pool for are in the fleet's totals alone.
+	var pools []analyze.PoolUse
+	for _, pl := range r.Pools {
+		if pl.Pool != "" {
+			pools = append(pools, pl)
+		}
+	}
+	sort.Slice(pools, func(i, j int) bool { return pools[i].Pool < pools[j].Pool })
+	if len(pools) > 0 {
+		labels := func(pl analyze.PoolUse) []string {
+			l := []string{"pool", pl.Pool}
+			if pl.Capacity != "" {
+				l = append(l, "capacity", pl.Capacity)
+			}
+			return l
+		}
+		p.family("gpucost_pool_nodes", "GPU nodes in a node pool.")
+		for _, pl := range pools {
+			p.sample(float64(pl.Nodes), labels(pl)...)
+		}
+		p.family("gpucost_pool_offered_gpu_seconds", "GPU time a node pool's nodes made allocatable.")
+		for _, pl := range pools {
+			p.sample(pl.OfferedGPUHours*3600, labels(pl)...)
+		}
+		p.family("gpucost_pool_requested_gpu_seconds", "GPU time pods requested on a node pool's nodes.")
+		for _, pl := range pools {
+			p.sample(pl.RequestedGPUHours*3600, labels(pl)...)
+		}
+		p.family("gpucost_pool_waste_gpu_seconds", "GPU time on a node pool's nodes the findings counted as waste.")
+		for _, pl := range pools {
+			p.sample(pl.WasteGPUHours*3600, labels(pl)...)
+		}
+	}
+
 	models := append([]analyze.ModelCost(nil), r.Models...)
 	sort.SliceStable(models, func(i, j int) bool {
 		a, b := models[i], models[j]

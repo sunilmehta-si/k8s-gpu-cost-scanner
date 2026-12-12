@@ -437,3 +437,29 @@ func TestRunningDocTrendExampleIsRealOutput(t *testing.T) {
 		t.Errorf("docs/running.md does not name the schema %s", report.TrendSchema)
 	}
 }
+
+// docs/running.md says -o prometheus writes per-namespace, per-model and per-node-pool figures.
+func TestRunningDocMetricsPerPool(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "running.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(doc), "per-namespace, per-model and per-node-pool figures") {
+		t.Fatal("docs/running.md no longer says which figures -o prometheus writes")
+	}
+	code, out, errOut := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz"), "-o", "prometheus")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"gpucost_namespace_requested_gpu_seconds{namespace=\"search\"}",
+		"gpucost_model_gpu_seconds{",
+		`gpucost_pool_nodes{pool="inference-spot",capacity="spot"} 4`,
+		`gpucost_pool_nodes{pool="train-a100",capacity="on-demand"} 3`,
+		`gpucost_pool_waste_gpu_seconds{pool="research",capacity="on-demand"}`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+}

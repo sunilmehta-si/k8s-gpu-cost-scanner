@@ -73,3 +73,32 @@ func TestFormatsShowNodePools(t *testing.T) {
 		}
 	}
 }
+
+// The metrics gpucost writes carry the pools by name, for a dashboard of what each pool offers and wastes.
+func TestPrometheusNodePools(t *testing.T) {
+	r := sampleReport()
+	r.Pools = []analyze.PoolUse{
+		{Pool: "train-spot", Capacity: "spot", GPU: "h100-80gb", Nodes: 2, GPUs: 16, OfferedGPUHours: 384, RequestedGPUHours: 288, WasteGPUHours: 96},
+		{Pool: "serve", GPU: "l4", Nodes: 3, GPUs: 12, OfferedGPUHours: 288, RequestedGPUHours: 288},
+		{Pool: "", GPU: "unknown", Nodes: 1, GPUs: 4, OfferedGPUHours: 96, RequestedGPUHours: 96},
+	}
+	out := renderProm(t, r)
+	for _, want := range []string{
+		"# TYPE gpucost_pool_nodes gauge\ngpucost_pool_nodes{pool=\"serve\"} 3\ngpucost_pool_nodes{pool=\"train-spot\",capacity=\"spot\"} 2\n",
+		`gpucost_pool_offered_gpu_seconds{pool="train-spot",capacity="spot"} 1382400` + "\n",
+		`gpucost_pool_requested_gpu_seconds{pool="train-spot",capacity="spot"} 1036800` + "\n",
+		`gpucost_pool_waste_gpu_seconds{pool="train-spot",capacity="spot"} 345600` + "\n",
+		`gpucost_pool_waste_gpu_seconds{pool="serve"} 0` + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `pool=""`) {
+		t.Errorf("a pool with no name:\n%s", out)
+	}
+	r.Pools = nil
+	if out := renderProm(t, r); strings.Contains(out, "gpucost_pool_") {
+		t.Errorf("pool metrics for a fleet with no pools:\n%s", out)
+	}
+}
