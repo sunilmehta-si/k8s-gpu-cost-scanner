@@ -55,6 +55,9 @@ type Pod struct {
 	LastTerminated string  `json:"last_terminated,omitempty"`
 	// Usage is how busy the pod's GPUs were, from the DCGM exporter.
 	Usage Usage `json:"usage"`
+	// Claims names the ResourceClaims the pod held GPUs through, for a pod that got them by Dynamic Resource
+	// Allocation; empty for a pod that requested nvidia.com/gpu from the device plugin.
+	Claims []string `json:"resource_claims,omitempty"`
 	// Readiness is the pod's Ready condition over the time it held GPUs; nil when kube-state-metrics did not
 	// report it.
 	Readiness *Readiness `json:"readiness,omitempty"`
@@ -132,7 +135,11 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	f := &Fleet{Window: s.Window, Pods: map[PodKey]*Pod{}, Nodes: map[string]*Node{}}
 	stepHours := s.Window.StepHours()
 
-	for _, series := range s.Range["pod_gpu_requests"] {
+	// GPUs held through ResourceClaims count as the requests they stand for.
+	requests := s.Range["pod_gpu_requests"]
+	claimed, claimNames := draRequests(s)
+	requests = append(requests[:len(requests):len(requests)], withoutRequested(claimed, requests)...)
+	for _, series := range requests {
 		key := PodKey{series.Labels["namespace"], series.Labels["pod"]}
 		if key.Namespace == "" || key.Name == "" {
 			continue
@@ -183,8 +190,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 			continue
 		}
 		sort.Slice(p.Allocations, func(i, j int) bool { return p.Allocations[i].Resource < p.Allocations[j].Resource })
+		p.Claims = claimNames[key]
 	}
-	if len(s.Range["pod_gpu_requests"]) == 0 {
+	if len(requests) == 0 {
 		f.note("no GPU requests from kube-state-metrics: without them gpucost cannot tell which pods held GPUs")
 	}
 
