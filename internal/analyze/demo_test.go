@@ -152,6 +152,9 @@ func TestDRAScenario(t *testing.T) {
 			t.Errorf("notebook-dra claims %v, evidence:\n%s", fd.Claims, ev)
 		}
 	}
+	if r.Summary.ClaimPods != 6 || r.Summary.DRANodes != 2 || math.Abs(r.Summary.ClaimGPUHours-r.Summary.RequestedGPUHours) > 1e-9 {
+		t.Errorf("summary: %d pods with claims, %v of %v GPU-hours, %d DRA nodes", r.Summary.ClaimPods, r.Summary.ClaimGPUHours, r.Summary.RequestedGPUHours, r.Summary.DRANodes)
+	}
 	// The two pods that share a GPU split its energy: one A100 near 540 W for a day, not two.
 	shared := false
 	for _, w := range r.Workloads {

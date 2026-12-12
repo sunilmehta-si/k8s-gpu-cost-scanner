@@ -171,6 +171,12 @@ type Summary struct {
 	CarbonIntensity float64 `json:"carbon_intensity_g_per_kwh,omitempty"`
 	EnergyCost      float64 `json:"energy_cost,omitempty"`
 	EnergyPrice     float64 `json:"energy_price_per_kwh,omitempty"`
+	// ClaimPods are the pods that held GPUs through ResourceClaims and ClaimGPUHours their GPU-hours; DRANodes
+	// are the nodes that offered GPUs through ResourceSlices and advertised none. All zero on a cluster that
+	// hands out no GPU through Dynamic Resource Allocation.
+	ClaimPods     int     `json:"claim_pods,omitempty"`
+	ClaimGPUHours float64 `json:"claim_gpu_hours,omitempty"`
+	DRANodes      int     `json:"dra_nodes,omitempty"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`

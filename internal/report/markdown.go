@@ -18,6 +18,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 
 	b.printf("| | |\n|---|---|\n")
 	b.printf("| GPU-hours offered / requested | %s / %s (%s) |\n", hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
+	if line := draLine(r); line != "" {
+		b.printf("| Dynamic Resource Allocation | %s |\n", cell(strings.TrimPrefix(line, "Dynamic Resource Allocation: ")))
+	}
 	if s.MeasuredGPUHours > 0 {
 		b.printf("| GPU activity | %s |\n", pct(s.Activity))
 	}

@@ -11,11 +11,20 @@ func (a *analysis) summary() Summary {
 		}
 	}
 	s.Nodes = len(a.f.Nodes)
+	for _, n := range a.f.Nodes {
+		if n.DRA {
+			s.DRANodes++
+		}
+	}
 	priced, active, powered := 0.0, 0.0, 0.0
 	for _, p := range a.pods() {
 		s.Pods++
 		eq, _ := a.f.GPUEquivalents(p)
 		s.RequestedGPUHours += eq
+		if len(p.Claims) > 0 {
+			s.ClaimPods++
+			s.ClaimGPUHours += eq
+		}
 		if c, ok := a.cost(p.Node, eq); ok {
 			s.Cost += c
 			priced += eq
