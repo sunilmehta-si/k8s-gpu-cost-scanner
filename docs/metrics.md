@@ -68,6 +68,42 @@ Needs `kube_node_status_allocatable`:
 max by (node, resource) (kube_node_status_allocatable{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})
 ```
 
+### `dra_claim_devices` (range, 1 per device)
+
+The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with its pool, which that driver names after the node, and its device name. kube-state-metrics exports ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.
+
+Needs `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})
+```
+
+### `dra_claim_pods` (range, 1 per pod)
+
+The running pods each ResourceClaim that holds GPUs is reserved for, with the pod's node. A claim reserved for several pods is shared by them. The claim's status names its pods whether the pod refers to the claim or asked for nvidia.com/gpu and had it met through DRA.
+
+Variant 1 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`, `kube_pod_info`:
+
+```promql
+(max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)
+```
+
+Variant 2 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`:
+
+```promql
+max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
+```
+
+### `node_dra_devices` (range, devices)
+
+The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at the GPUs the DCGM exporter reports on the node. Needs resourceslices in kube-state-metrics' --resources.
+
+Needs `kube_resourceslice_devices`:
+
+```promql
+sum by (node, pool) (max by (resourceslice, node, pool) (kube_resourceslice_devices{driver="gpu.nvidia.com"}))
+```
+
 ### `pod_owner` (instant)
 
 The controller that owns each pod, seen at any time in the window.

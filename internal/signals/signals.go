@@ -63,6 +63,15 @@ const (
 
 const gpuResources = `resource=~"nvidia_com_gpu|nvidia_com_mig_.+"`
 
+// draGPUs selects the devices of NVIDIA's DRA driver for GPUs.
+const draGPUs = `driver="gpu.nvidia.com"`
+
+// draClaimPods is, at each step, one series for each pair of a ResourceClaim holding GPUs and a running pod it is
+// reserved for. kube-state-metrics names the pod in the claim's consumer_name label.
+const draClaimPods = `max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) ` +
+	`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `} ` +
+	`and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)`
+
 // gpuPods selects the pods that requested GPUs at any time in the window, to keep to them a query over every pod
 // of the cluster.
 const gpuPods = `(max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{` + gpuResources + `}[$WINDOW])))`
@@ -122,6 +131,43 @@ var Catalog = []Signal{
 		Variants: []Variant{{
 			Needs: []string{"kube_node_status_allocatable"},
 			Query: `max by (node, resource) (kube_node_status_allocatable{` + gpuResources + `})`,
+		}},
+	},
+	{
+		Name: "dra_claim_devices", Kind: Range, Source: KubeStateMetrics, Unit: "1 per device",
+		Doc: "The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic " +
+			"Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with " +
+			"its pool, which that driver names after the node, and its device name. kube-state-metrics exports " +
+			"ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.",
+		Variants: []Variant{{
+			Needs: []string{"kube_resourceclaim_status_allocation_device_info"},
+			Query: `max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{` + draGPUs + `})`,
+		}},
+	},
+	{
+		Name: "dra_claim_pods", Kind: Range, Source: KubeStateMetrics, Unit: "1 per pod",
+		Doc: "The running pods each ResourceClaim that holds GPUs is reserved for, with the pod's node. A claim " +
+			"reserved for several pods is shared by them. The claim's status names its pods whether the pod " +
+			"refers to the claim or asked for nvidia.com/gpu and had it met through DRA.",
+		Variants: []Variant{
+			{
+				Needs: []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info", "kube_pod_status_phase", "kube_pod_info"},
+				Query: `(` + draClaimPods + `) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)`,
+			},
+			{
+				Needs: []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info", "kube_pod_status_phase"},
+				Query: draClaimPods,
+			},
+		},
+	},
+	{
+		Name: "node_dra_devices", Kind: Range, Source: KubeStateMetrics, Unit: "devices",
+		Doc: "The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or " +
+			"passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at " +
+			"the GPUs the DCGM exporter reports on the node. Needs resourceslices in kube-state-metrics' --resources.",
+		Variants: []Variant{{
+			Needs: []string{"kube_resourceslice_devices"},
+			Query: `sum by (node, pool) (max by (resourceslice, node, pool) (kube_resourceslice_devices{` + draGPUs + `}))`,
 		}},
 	},
 	{

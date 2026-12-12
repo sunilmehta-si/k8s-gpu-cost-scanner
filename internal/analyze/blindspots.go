@@ -117,10 +117,11 @@ func (a *analysis) blindSpots() []BlindSpot {
 }
 
 // optionalSignal reports whether a skipped-signal note is about a source many clusters do not run, which is not
-// worth a blind spot of its own: OpenCost, sleep mode or power; or about unschedulable pods and terminated
-// containers, whose metrics exist only while there is one.
+// worth a blind spot of its own: OpenCost, sleep mode or power, or ResourceClaims on a cluster that hands out no
+// GPU through Dynamic Resource Allocation; or about unschedulable pods and terminated containers, whose metrics
+// exist only while there is one.
 func optionalSignal(note string) bool {
-	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable", "pod_restarts", "pod_last_terminated"} {
+	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable", "pod_restarts", "pod_last_terminated", "dra_", "node_dra_"} {
 		if strings.HasPrefix(note, p) {
 			return true
 		}
