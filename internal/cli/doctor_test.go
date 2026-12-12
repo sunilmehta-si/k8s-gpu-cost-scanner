@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -47,6 +48,12 @@ func TestDoctorListsModelServers(t *testing.T) {
 			"✓ Triton: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: vLLM, TEI\n",
 		},
+		"dra.snapshot.json.gz": {
+			"✓ kube-state-metrics: GPU requests for 6 pods on 3 nodes",
+			"✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims",
+			"✓ kube-state-metrics: ResourceSlices exported; 2 nodes offer GPUs through them alone",
+			"✓ DCGM exporter: activity for 6 of 6 GPU pods, 100.0% of GPU-hours",
+		},
 		"faults.snapshot.json.gz": {
 			"✓ kube-state-metrics: container restarts counted; 2 GPU pods restarted 5 times or more in the window",
 			"✓ kube-state-metrics: pod readiness reported; 3 GPU pods held GPUs while not Ready for 1 hour or more",
@@ -85,5 +92,90 @@ func TestExplain(t *testing.T) {
 	}
 	if code, _, _ := run("explain", "GPU999"); code != exitUsage {
 		t.Errorf("unknown rule: exit %d", code)
+	}
+}
+
+// draWithout is the recording of the fleet that hands out GPUs through Dynamic Resource Allocation, changed.
+func draWithout(t *testing.T, change func(*snapshot.Snapshot)) string {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", "dra.snapshot.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(s)
+	path := filepath.Join(t.TempDir(), "dra.json")
+	if err := snapshot.Write(path, s); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDoctorOnDynamicResourceAllocation(t *testing.T) {
+	drop := func(signals ...string) func(*snapshot.Snapshot) {
+		return func(s *snapshot.Snapshot) {
+			for _, sig := range signals {
+				delete(s.Range, sig)
+				delete(s.Instant, sig)
+				delete(s.Queries, sig)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		change func(*snapshot.Snapshot)
+		want   []string
+		not    []string
+	}{
+		// kube-state-metrics older than 2.21, or without resourceclaims in --resources: pods refer to claims
+		// nothing describes.
+		"claims not exported": {
+			drop("dra_claim_devices", "dra_claim_pods", "node_dra_devices"),
+			[]string{
+				"! kube-state-metrics: 5 pods refer to ResourceClaims, and no ResourceClaim is exported",
+				"Run kube-state-metrics 2.21.0 or later with resourceclaims and resourceslices added to --resources.",
+			},
+			[]string{"ResourceSlices"},
+		},
+		"claims without slices": {
+			drop("node_dra_devices"),
+			[]string{
+				"✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims",
+				"! kube-state-metrics: no ResourceSlices, so GPUs that nodes offer through Dynamic Resource Allocation and no pod claimed cannot be found",
+			},
+			[]string{"no allocatable GPUs per node"},
+		},
+		// The exporter runs without its DRA support: it reports every GPU and names no pod on them.
+		"exporter names no pod": {
+			func(s *snapshot.Snapshot) {
+				for _, sig := range []string{"gpu_activity", "gpu_memory_used_bytes"} {
+					for _, series := range s.Range[sig] {
+						for _, l := range []string{"exported_namespace", "exported_pod", "exported_container"} {
+							delete(series.Labels, l)
+						}
+					}
+				}
+			},
+			[]string{
+				"! DCGM exporter: no GPU tied to 6 of 6 GPU pods that hold GPUs through ResourceClaims",
+				"--kubernetes-enable-dra (KUBERNETES_ENABLE_DRA=true)",
+			},
+			nil,
+		},
+	} {
+		_, out, _ := run("doctor", "--snapshot", draWithout(t, c.change))
+		for _, w := range c.want {
+			if !strings.Contains(strings.Join(strings.Fields(out), " "), w) {
+				t.Errorf("%s: doctor output lacks %q:\n%s", name, w, out)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(out, n) {
+				t.Errorf("%s: doctor output has %q:\n%s", name, n, out)
+			}
+		}
+	}
+	// A cluster with no sign of DRA hears nothing about it.
+	_, out, _ := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+	if strings.Contains(out, "ResourceClaim") || strings.Contains(out, "ResourceSlice") {
+		t.Errorf("the demo fleet has no ResourceClaims, yet:\n%s", out)
 	}
 }

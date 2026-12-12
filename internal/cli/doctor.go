@@ -96,7 +96,7 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			add("ok", "kube-state-metrics: workload found for "+podsOf(owned, len(f.Pods)), "")
 		}
 	}
-	if len(s.Range["node_gpu_allocatable"]) == 0 {
+	if len(s.Range["node_gpu_allocatable"]) == 0 && len(s.Range["node_dra_devices"]) == 0 {
 		add("warn", "kube-state-metrics: no allocatable GPUs per node, so GPUs no pod requested cannot be found",
 			"Scrape kube_node_status_allocatable; it is on by default.")
 	}
@@ -137,6 +137,8 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 				"Scrape kube_pod_status_ready; it is on by default in kube-state-metrics.")
 		}
 	}
+
+	out = append(out, diagnoseDRA(s, f)...)
 
 	// DCGM exporter.
 	activity := s.Queries["gpu_activity"]
@@ -288,4 +290,83 @@ func podsOf(n, total int) string {
 		return fmt.Sprintf("%d of 1 GPU pod", n)
 	}
 	return fmt.Sprintf("%d of %d GPU pods", n, total)
+}
+
+// diagnoseDRA covers Dynamic Resource Allocation: whether the cluster's ResourceClaims and ResourceSlices reach
+// Prometheus, and whether the DCGM exporter names the pods that hold GPUs through claims. It says nothing on a
+// cluster with no sign of DRA.
+func diagnoseDRA(s *snapshot.Snapshot, f *fleet.Fleet) []check {
+	var out []check
+	add := func(status, text, fix string) { out = append(out, check{status, text, fix}) }
+	const ksm = "Run kube-state-metrics 2.21.0 or later with resourceclaims and resourceslices added to --resources. The flag replaces " +
+		"the default list, so name the defaults you use as well, and let its ClusterRole list and watch both in resource.k8s.io."
+
+	referring := len(s.Instant["pod_resource_claims"])
+	claims, holders, unmapped := map[[2]string]bool{}, 0, 0
+	for _, p := range f.Pods {
+		if len(p.Claims) == 0 {
+			continue
+		}
+		holders++
+		for _, c := range p.Claims {
+			claims[[2]string{p.Key.Namespace, c}] = true
+		}
+		if !p.Usage.Activity.Measured() {
+			unmapped++
+		}
+	}
+	_, read := s.Queries["dra_claim_devices"]
+	switch {
+	case holders > 0:
+		add("ok", fmt.Sprintf("kube-state-metrics: ResourceClaims exported; %s GPUs through %s", holdText(holders), count(len(claims), "claim")), "")
+	case read:
+		add("ok", "kube-state-metrics: ResourceClaims exported; no running pod holds a GPU through one", "")
+	case referring > 0:
+		add("warn", fmt.Sprintf("kube-state-metrics: %s to ResourceClaims, and no ResourceClaim is exported: a GPU handed out through Dynamic Resource Allocation is not counted",
+			referText(referring)), ksm)
+		return out
+	default:
+		return out
+	}
+	if len(s.Range["node_dra_devices"]) == 0 {
+		add("warn", "kube-state-metrics: no ResourceSlices, so GPUs that nodes offer through Dynamic Resource Allocation and no pod claimed cannot be found", ksm)
+	} else {
+		nodes := 0
+		for _, n := range f.Nodes {
+			if n.DRA {
+				nodes++
+			}
+		}
+		add("ok", fmt.Sprintf("kube-state-metrics: ResourceSlices exported; %s GPUs through them alone", offerText(nodes)), "")
+	}
+	if unmapped > 0 && len(s.Range["gpu_activity"]) > 0 {
+		add("warn", fmt.Sprintf("DCGM exporter: no GPU tied to %s that hold GPUs through ResourceClaims", podsOf(unmapped, holders)),
+			"Start dcgm-exporter 4.3.1-4.4.0 or later with --kubernetes-enable-dra (KUBERNETES_ENABLE_DRA=true), and let it read ResourceSlices: "+
+				"its support for Dynamic Resource Allocation is off by default.")
+	}
+	return out
+}
+
+func holdText(n int) string {
+	if n == 1 {
+		return "1 GPU pod holds"
+	}
+	return fmt.Sprintf("%d GPU pods hold", n)
+}
+
+func referText(n int) string {
+	if n == 1 {
+		return "1 pod refers"
+	}
+	return fmt.Sprintf("%d pods refer", n)
+}
+
+func offerText(n int) string {
+	switch n {
+	case 0:
+		return "no node offers"
+	case 1:
+		return "1 node offers"
+	}
+	return fmt.Sprintf("%d nodes offer", n)
 }
