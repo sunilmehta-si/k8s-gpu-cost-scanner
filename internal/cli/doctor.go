@@ -119,6 +119,25 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 
+	if len(f.Pods) > 0 {
+		if _, ok := s.Queries["pod_ready"]; ok {
+			waiting := 0
+			for _, p := range f.Pods {
+				if r := p.Readiness; r != nil && r.NotReadyHours >= analyze.Defaults().MinHours && r.NotReadyHours > 0 {
+					waiting++
+				}
+			}
+			if waiting > 0 {
+				add("ok", fmt.Sprintf("kube-state-metrics: pod readiness reported; %s held GPUs while not Ready for %g hour or more", pods(waiting), analyze.Defaults().MinHours), "")
+			} else {
+				add("ok", "kube-state-metrics: pod readiness reported; no GPU pod stayed not Ready", "")
+			}
+		} else {
+			add("skip", "kube-state-metrics: no pod readiness, so pods that hold GPUs while not Ready (GPU013) are reported as idle instead",
+				"Scrape kube_pod_status_ready; it is on by default in kube-state-metrics.")
+		}
+	}
+
 	// DCGM exporter.
 	activity := s.Queries["gpu_activity"]
 	hasActivity := len(s.Range["gpu_activity"]) > 0

@@ -8,6 +8,8 @@
   sends it no request. The hours it was not ready count as waste when its GPUs were idle in them; a pod whose GPUs
   worked meanwhile gets the finding with no waste. Reads `kube_pod_status_ready`.
 
+- `gpucost doctor` says whether pod readiness is reported and how many GPU pods stayed not Ready.
+
 ### Fixed
 - A report's figures could differ in their last digits from one run to the next on the same snapshot: unrequested
   GPU-hours and a pod's power were added up in the order Go walks a map, which changes each run. They are now added

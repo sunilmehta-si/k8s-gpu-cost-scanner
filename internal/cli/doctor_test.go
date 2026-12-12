@@ -15,6 +15,7 @@ func TestDoctor(t *testing.T) {
 		"✓ kube-state-metrics: GPU requests for 1 pod on 1 node",
 		"! kube-state-metrics: no pod owners",
 		"- kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",
+		"- kube-state-metrics: no pod readiness, so pods that hold GPUs while not Ready (GPU013) are reported as idle instead",
 		"✓ DCGM exporter before 4.9: graphics-engine activity",
 		"✓ DCGM exporter: activity for 1 of 1 GPU pod, 100.0% of GPU-hours",
 		"- DCGM exporter: no power draw (DCGM_FI_DEV_POWER_USAGE), so the report leaves energy out",
@@ -34,6 +35,7 @@ func TestDoctorListsModelServers(t *testing.T) {
 		"demo.snapshot.json.gz": {
 			"✓ DCGM exporter: power draw for 11 of 11 GPU pods, so the report gives energy in kWh",
 			"✓ kube-state-metrics: container restarts counted; no GPU pod is in a restart loop",
+			"✓ kube-state-metrics: pod readiness reported; no GPU pod stayed not Ready",
 			"✓ vLLM: serving metrics for 7 GPU pods",
 			"✓ TEI: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: SGLang, TGI, llama.cpp, Triton\n",
@@ -47,6 +49,7 @@ func TestDoctorListsModelServers(t *testing.T) {
 		},
 		"faults.snapshot.json.gz": {
 			"✓ kube-state-metrics: container restarts counted; 2 GPU pods restarted 5 times or more in the window",
+			"✓ kube-state-metrics: pod readiness reported; 3 GPU pods held GPUs while not Ready for 1 hour or more",
 		},
 	} {
 		code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", file))
