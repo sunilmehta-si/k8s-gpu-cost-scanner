@@ -45,11 +45,21 @@ func TestRedactResourceClaims(t *testing.T) {
 	s.Range["dra_claim_pods"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "resourceclaim": "fraud-model-0-gpus-x7k2p", "pod": "fraud-model-0", "node": "gke-prod-h100-3"}}}
 	s.Range["dra_claim_devices"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "resourceclaim": "fraud-model-0-gpus-x7k2p", "pool": "gke-prod-h100-3", "device": "gpu-2-mig-1g24gb-19-0"}}}
 	s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "gke-prod-h100-3", "pool": "gke-prod-h100-3"}}}
+	// The DCGM exporter names the claim, its namespace and the pool on the series of a GPU held through one.
+	s.Range["gpu_activity"] = []prom.Series{{Labels: prom.Labels{
+		"Hostname": "gke-prod-h100-3", "exported_namespace": "payments-ml", "exported_pod": "fraud-model-0",
+		"dra_claim_name": "fraud-model-0-gpus-x7k2p", "dra_claim_namespace": "payments-ml", "dra_pool_name": "gke-prod-h100-3",
+		"dra_driver_name": "gpu.nvidia.com", "dra_device_name": "gpu-2-mig-1g24gb-19-0", "dra_mig_profile": "1g.24gb", "dra_mig_device_uuid": "MIG-9f3c",
+	}}}
 	RedactWithKey(s, []byte("k"))
+	if l := s.Range["gpu_activity"][0].Labels; l["dra_claim_name"] != s.Range["dra_claim_pods"][0].Labels["resourceclaim"] || l["dra_pool_name"] != l["Hostname"] ||
+		l["dra_claim_namespace"] != l["exported_namespace"] || l["dra_driver_name"] != "gpu.nvidia.com" || l["dra_mig_profile"] != "1g.24gb" {
+		t.Errorf("exporter labels = %v", l)
+	}
 
 	var buf bytes.Buffer
 	Encode(&buf, s)
-	for _, secret := range []string{"payments-ml", "fraud-model", "gke-prod"} {
+	for _, secret := range []string{"payments-ml", "fraud-model", "gke-prod", "MIG-9f3c"} {
 		if strings.Contains(buf.String(), secret) {
 			t.Errorf("redacted snapshot still contains %q", secret)
 		}

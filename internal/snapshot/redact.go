@@ -23,6 +23,8 @@ var identifying = map[string]string{
 	// A ResourceClaim made from a template is named after its pod, and NVIDIA's DRA driver names a pool after its
 	// node: the pool gets the node's pseudonym, so the two still meet. Device names (gpu-0) name nothing.
 	"resourceclaim": "claim", "pool": "node",
+	// The DCGM exporter's labels for a GPU held through a claim, when it runs with --kubernetes-enable-dra.
+	"dra_claim_name": "claim", "dra_claim_namespace": "ns", "dra_pool_name": "node", "dra_mig_device_uuid": "gpu",
 }
 
 // Redact replaces every name in the snapshot with a pseudonym, the same one wherever the name appears, so the
