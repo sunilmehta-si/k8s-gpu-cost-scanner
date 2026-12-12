@@ -96,6 +96,9 @@ type Scenario struct {
 	OffBooks []Unrequested
 	// DRA names the nodes that hand out their GPUs through Dynamic Resource Allocation.
 	DRA map[string]Slices
+	// NodeLabels are the node labels kube-state-metrics is allowed to export, by node and as it spells them: a
+	// node's pool, and whether it is spot capacity.
+	NodeLabels map[string]map[string]string
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -468,9 +471,87 @@ func DemoLater() Scenario {
 	return sc
 }
 
+// Pools is a fleet on EKS whose nodes come in pools: two that Karpenter runs, one of spot capacity and one on
+// demand, and a managed node group. Every pod on it does its job but one notebook; what it wastes is nodes.
+func Pools() Scenario {
+	end := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
+	}
+	karpenter := func(pool, capacity string) map[string]string {
+		return map[string]string{"label_karpenter_sh_nodepool": pool, "label_karpenter_sh_capacity_type": capacity}
+	}
+	// A managed node group: eks.amazonaws.com/capacityType, snake-cased by kube-state-metrics.
+	group := func(name, capacity string) map[string]string {
+		return map[string]string{"label_eks_amazonaws_com_nodegroup": name, "label_eks_amazonaws_com_capacity_type": capacity}
+	}
+	return Scenario{
+		Name: "pools", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{
+			{"ip-10-0-1-11", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-12", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-13", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-14", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-2-21", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-2-22", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-2-23", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-3-31", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-3-32", "NVIDIA L4", 4, 24e9},
+		},
+		NodeLabels: map[string]map[string]string{
+			"ip-10-0-1-11": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-12": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-13": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-14": karpenter("inference-spot", "spot"),
+			"ip-10-0-2-21": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-2-22": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-2-23": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-3-31": karpenter("research", "on-demand"),
+			"ip-10-0-3-32": karpenter("research", "on-demand"),
+		},
+		Workloads: []Workload{
+			{
+				// Five replicas of a Text Embeddings Inference server, one GPU each, spread by the scheduler over
+				// four nodes that two would hold.
+				Namespace: "search", Kind: "Deployment", Name: "embedder", Server: "tei",
+				Replicas: []Replica{{"ip-10-0-1-11", 1, 0, 0}, {"ip-10-0-1-11", 1, 0, 0}, {"ip-10-0-1-12", 1, 0, 0}, {"ip-10-0-1-13", 1, 0, 0}, {"ip-10-0-1-14", 1, 0, 0}},
+				Activity: busy(0.5, 0.9), Running: busy(4, 12), TokensPerRequest: 180,
+			},
+			{
+				// Three jobs of six GPUs on nodes of eight: two GPUs free on each node, and no node to spare.
+				Namespace: "ml", Kind: "Job", Name: "finetune",
+				Replicas: []Replica{{"ip-10-0-2-21", 6, 0, 0}, {"ip-10-0-2-22", 6, 0, 0}, {"ip-10-0-2-23", 6, 0, 0}},
+				Activity: flat(0.9),
+			},
+			{
+				// One busy pod on one of two nodes; the other node ran nothing all day.
+				Namespace: "research", Kind: "Deployment", Name: "eval",
+				Replicas: []Replica{{"ip-10-0-3-31", 2, 0, 0}},
+				Activity: flat(0.7),
+			},
+		},
+		Prices: map[string]float64{"a100": 3.00, "l4": 0.70},
+		Expect: []Expectation{
+			{"GPU004", "node/ip-10-0-1-11", 48, 0.4},
+			{"GPU004", "node/ip-10-0-1-12", 72, 0.6},
+			{"GPU004", "node/ip-10-0-1-13", 72, 0.6},
+			{"GPU004", "node/ip-10-0-1-14", 72, 0.6},
+			{"GPU004", "node/ip-10-0-2-21", 48, 0.4},
+			{"GPU004", "node/ip-10-0-2-22", 48, 0.4},
+			{"GPU004", "node/ip-10-0-2-23", 48, 0.4},
+			{"GPU004", "node/ip-10-0-3-31", 48, 0.4},
+			{"GPU004", "node/ip-10-0-3-32", 96, 0.8},
+			// Advice, with no GPU-hours of its own: five GPUs fit on two of four nodes, two on one of two.
+			{"GPU014", "pool/inference-spot", 0, 0},
+			{"GPU014", "pool/research", 0, 0},
+		},
+	}
+}
+
 // Scenarios are the fleets the end-to-end test runs, by name.
 func Scenarios() map[string]Scenario {
-	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults(), "dra": DRA()}
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults(), "dra": DRA(), "pools": Pools()}
 }
 
 // flat is activity near v at all times, within a twentieth of it either way.
@@ -799,6 +880,9 @@ func (sc Scenario) Generate() *Fleet {
 	for _, s := range f.Series {
 		if s.Name == "kube_node_labels" {
 			s.Labels["label_nvidia_com_gpu_product"] = replaceSpaces(nodeOf[s.Labels["node"]].Model)
+			for k, v := range sc.NodeLabels[s.Labels["node"]] {
+				s.Labels[k] = v
+			}
 		}
 	}
 	return f

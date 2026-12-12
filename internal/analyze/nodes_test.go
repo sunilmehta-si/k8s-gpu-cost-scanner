@@ -82,7 +82,7 @@ func TestGPUModels(t *testing.T) {
 // The methodology's account of the tables: the nodes' waste adds up to the total, and the namespaces' to the total
 // less the GPUs no pod requested, which belong to no namespace.
 func TestTablesAgreeWithTheTotal(t *testing.T) {
-	for _, name := range []string{"demo", "servers", "faults"} {
+	for _, name := range []string{"demo", "servers", "faults", "dra", "pools"} {
 		r := scenarioReport(t, name)
 		var nodes, namespaces, workloads, models, stranded, byRule float64
 		for _, n := range r.Nodes {
@@ -198,6 +198,7 @@ func TestNoPoolsWithoutLabels(t *testing.T) {
 	if r := w.run(); r.Pools != nil {
 		t.Errorf("pools = %+v", r.Pools)
 	}
+	// The recorded fleets without pool labels.
 	for _, name := range []string{"demo", "servers", "faults", "dra"} {
 		if r := scenarioReport(t, name); len(r.Pools) != 0 {
 			t.Errorf("%s: pools = %+v", name, r.Pools)

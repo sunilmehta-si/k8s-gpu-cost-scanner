@@ -209,6 +209,68 @@ func meetsExpectations(t *testing.T, sc synth.Scenario, s *snapshot.Snapshot) *R
 	return r
 }
 
+// The pools fleet, as a real Prometheus returned it: nine nodes in three pools, every pod busy, and the waste in
+// nodes the pools did not need.
+func TestPoolsScenario(t *testing.T) {
+	path := os.Getenv("GPUCOST_E2E_POOLS_SNAPSHOT")
+	if path == "" {
+		path = filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz")
+	}
+	s, err := snapshot.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := meetsExpectations(t, synth.Pools(), s)
+	if len(r.Pools) != 3 {
+		t.Fatalf("pools = %+v", r.Pools)
+	}
+	by := map[string]PoolUse{}
+	for _, p := range r.Pools {
+		by[p.Pool] = p
+	}
+	for name, want := range map[string]PoolUse{
+		"inference-spot": {Capacity: "spot", GPU: "l4", Nodes: 4, GPUs: 16},
+		"research":       {Capacity: "on-demand", GPU: "l4", Nodes: 2, GPUs: 8},
+		// eks.amazonaws.com/capacityType says ON_DEMAND.
+		"train-a100": {Capacity: "on-demand", GPU: "a100-80gb", Nodes: 3, GPUs: 24},
+	} {
+		got := by[name]
+		if got.Capacity != want.Capacity || got.GPU != want.GPU || got.Nodes != want.Nodes || got.GPUs != want.GPUs || !got.Priced || !got.Measured {
+			t.Errorf("pool %s = %+v", name, got)
+		}
+	}
+	// The pools' waste is the nodes': all of it GPU004's.
+	var waste float64
+	for _, p := range r.Pools {
+		waste += p.WasteGPUHours
+	}
+	if math.Abs(waste-r.Summary.WasteGPUHours) > 1e-6 {
+		t.Errorf("pools waste %v, the fleet %v", waste, r.Summary.WasteGPUHours)
+	}
+	for target, want := range map[string][]string{
+		"pool/inference-spot": {"4 nodes of 4 GPUs each", "its pods requested 5 GPUs, which fit on 2 nodes", "2 nodes were spare at every step", "the pool's nodes are spot capacity"},
+		"pool/research":       {"2 nodes of 4 GPUs each", "its pods requested 2 GPUs, which fit on 1 node", "1 node was spare at every step", "the pool's nodes are on-demand capacity"},
+	} {
+		fd := find(r, "GPU014", target)
+		if fd == nil {
+			continue
+		}
+		ev := strings.Join(fd.Evidence, "\n")
+		for _, w := range want {
+			if !strings.Contains(ev, w) {
+				t.Errorf("%s: evidence lacks %q:\n%s", target, w, ev)
+			}
+		}
+		if fd.WasteGPUHours != 0 || fd.Severity != Medium {
+			t.Errorf("%s: %s, %v GPU-hours of waste", target, fd.Severity, fd.WasteGPUHours)
+		}
+	}
+	// Three jobs of six GPUs on nodes of eight: GPUs free on every node, and none of the nodes to spare.
+	if fd := find(r, "GPU014", "pool/train-a100"); fd != nil {
+		t.Errorf("train-a100 needs its three nodes: %+v", fd)
+	}
+}
+
 // serversSnapshot is the servers fleet as a real Prometheus returned it: the committed recording, or a fresh one
 // from hack/e2e.sh when GPUCOST_E2E_SERVERS_SNAPSHOT names it.
 func serversSnapshot(t *testing.T) *snapshot.Snapshot {

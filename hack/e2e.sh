@@ -82,6 +82,7 @@ record demo-later
 record servers
 record faults
 record dra
+record pools
 
 if [[ "${1:-}" == "--update" ]]; then
   # An intended change to the queries or a scenario: commit these recordings and the reports they give.
@@ -90,6 +91,7 @@ if [[ "${1:-}" == "--update" ]]; then
   cp "$work/servers.snapshot.json.gz" testdata/servers.snapshot.json.gz
   cp "$work/faults.snapshot.json.gz" testdata/faults.snapshot.json.gz
   cp "$work/dra.snapshot.json.gz" testdata/dra.snapshot.json.gz
+  cp "$work/pools.snapshot.json.gz" testdata/pools.snapshot.json.gz
   GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
     go test -count=1 -run TestDemoGolden ./internal/cli -update-golden > /dev/null
   echo "e2e: updated the recordings in testdata/ and testdata/golden; review the diff"
@@ -98,11 +100,11 @@ fi
 echo "e2e: comparing the reports with the committed ones"
 GPUCOST_E2E_SNAPSHOT="$work/demo.snapshot.json.gz" GPUCOST_E2E_LATER_SNAPSHOT="$work/demo-later.snapshot.json.gz" \
   GPUCOST_E2E_SERVERS_SNAPSHOT="$work/servers.snapshot.json.gz" GPUCOST_E2E_FAULTS_SNAPSHOT="$work/faults.snapshot.json.gz" \
-  GPUCOST_E2E_DRA_SNAPSHOT="$work/dra.snapshot.json.gz" \
-  go test -count=1 -run 'TestDemo|TestServers|TestFaults|TestDRA' ./internal/analyze ./internal/cli
+  GPUCOST_E2E_DRA_SNAPSHOT="$work/dra.snapshot.json.gz" GPUCOST_E2E_POOLS_SNAPSHOT="$work/pools.snapshot.json.gz" \
+  go test -count=1 -run 'TestDemo|TestServers|TestFaults|TestDRA|TestPoolsScenario' ./internal/analyze ./internal/cli
 
 echo "e2e: checking the metrics gpucost writes with promtool"
-for name in demo servers faults dra; do
+for name in demo servers faults dra pools; do
   go run ./cmd/gpucost scan --snapshot "$work/$name.snapshot.json.gz" --prices testdata/demo.prices.csv -o prometheus > "$work/$name.prom"
   "$dir/promtool" check metrics < "$work/$name.prom"
 done
