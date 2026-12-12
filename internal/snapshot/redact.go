@@ -20,6 +20,9 @@ var identifying = map[string]string{
 	// model is Triton's label for a model's name; the DCGM exporter's modelName, the GPU product, is kept.
 	"model_name": "model", "model": "model", "UUID": "gpu", "uuid": "gpu", "gpu_uuid": "gpu", "pci_bus_id": "pci",
 	"instance": "inst", "job": "job", "provider_id": "pid", "uid": "uid",
+	// A ResourceClaim made from a template is named after its pod, and NVIDIA's DRA driver names a pool after its
+	// node: the pool gets the node's pseudonym, so the two still meet. Device names (gpu-0) name nothing.
+	"resourceclaim": "claim", "pool": "node",
 }
 
 // Redact replaces every name in the snapshot with a pseudonym, the same one wherever the name appears, so the

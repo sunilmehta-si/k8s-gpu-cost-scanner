@@ -39,6 +39,31 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// ResourceClaims carry names too: a claim made from a template is named after its pod, and a pool after its node.
+func TestRedactResourceClaims(t *testing.T) {
+	s := sample()
+	s.Range["dra_claim_pods"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "resourceclaim": "fraud-model-0-gpus-x7k2p", "pod": "fraud-model-0", "node": "gke-prod-h100-3"}}}
+	s.Range["dra_claim_devices"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "resourceclaim": "fraud-model-0-gpus-x7k2p", "pool": "gke-prod-h100-3", "device": "gpu-2-mig-1g24gb-19-0"}}}
+	s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "gke-prod-h100-3", "pool": "gke-prod-h100-3"}}}
+	RedactWithKey(s, []byte("k"))
+
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	for _, secret := range []string{"payments-ml", "fraud-model", "gke-prod"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Errorf("redacted snapshot still contains %q", secret)
+		}
+	}
+	pods, devs, node := s.Range["dra_claim_pods"][0].Labels, s.Range["dra_claim_devices"][0].Labels, s.Range["node_dra_devices"][0].Labels
+	if pods["resourceclaim"] != devs["resourceclaim"] || !strings.HasPrefix(pods["resourceclaim"], "claim-") {
+		t.Errorf("claim pseudonyms: %q and %q", pods["resourceclaim"], devs["resourceclaim"])
+	}
+	// The pool still names the pod's node, and the device still says what it is.
+	if devs["pool"] != pods["node"] || node["pool"] != node["node"] || devs["device"] != "gpu-2-mig-1g24gb-19-0" {
+		t.Errorf("devices = %v, pods = %v, node = %v", devs, pods, node)
+	}
+}
+
 func TestRedactKeysDiffer(t *testing.T) {
 	a, b := sample(), sample()
 	a.Range["x"] = []prom.Series{{Labels: prom.Labels{"pod": "p"}}}
