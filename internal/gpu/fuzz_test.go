@@ -42,3 +42,28 @@ func FuzzParseMIG(f *testing.F) {
 		}
 	})
 }
+
+func FuzzParseDRADevice(f *testing.F) {
+	for _, s := range []string{"gpu-0", "gpu-2-mig-1g24gb-19-0", "gpu-1-mig-1g10gb-me-21-6", "gpu-vfio-3", "channel-0", "gpu-", "gpu-0-mig-0g1gb-1-1", "gpu-99999999999999999999"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		d, ok := ParseDRADevice(s)
+		if !ok {
+			return
+		}
+		if d.GPU < 0 {
+			t.Fatalf("ParseDRADevice(%q) = %+v", s, d)
+		}
+		if d.MIG == nil {
+			if d.Resource() != "nvidia_com_gpu" {
+				t.Fatalf("ParseDRADevice(%q) is a whole GPU of resource %q", s, d.Resource())
+			}
+			return
+		}
+		// A MIG device's resource name reads back as its profile.
+		if m, ok := ParseMIG(d.Resource()); !ok || m != *d.MIG || d.Passthrough {
+			t.Fatalf("ParseDRADevice(%q) = %+v, resource %q reads back as %+v %v", s, d, d.Resource(), m, ok)
+		}
+	})
+}
