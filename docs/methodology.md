@@ -202,9 +202,10 @@ from 24 GPU-hours, medium from 4, low below that.
 
 A GPU-hour's price comes from you or from OpenCost; gpucost ships no price list, because list prices differ by
 cloud, region, commitment and contract, and a made-up price would make every dollar in the report wrong. A node
-takes the most specific price that applies: your price for its instance type, for its exact GPU model, for the
-model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_cost` for the node, then your `*`
-default. A node with no price is reported in GPU-hours and named as a blind spot. See [pricing](pricing.md).
+takes the most specific price that applies: your price for its node pool, for its instance type, for its exact
+GPU model, for the model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_cost` for the
+node, then your `*` default. A node with no price is reported in GPU-hours and named as a blind spot. See
+[pricing](pricing.md).
 
 **Cost per million tokens** is a model's cost over the window divided by the output tokens it generated, times a
 million: what a million tokens cost at the utilization actually seen, idle time included. A model that read tokens
@@ -233,6 +234,14 @@ with the total.
   as "at least".
 - **GPU models** adds the nodes up by GPU product: the L4s may be all requested and a tenth active while the H100s
   sit a quarter unrequested, and those call for different fixes.
+- **Node pools** adds the nodes up by the pool their labels name, with how the pool is bought. A node's pool is
+  the value of `karpenter.sh/nodepool`, `cloud.google.com/gke-nodepool`, `eks.amazonaws.com/nodegroup` or
+  `kubernetes.azure.com/agentpool`, the first of them the node carries, so a node Karpenter launched on EKS is in
+  Karpenter's pool. Its capacity is `karpenter.sh/capacity-type`, `eks.amazonaws.com/capacityType`, GKE's
+  `gke-spot` and `gke-preemptible`, or AKS's `scalesetpriority`, spelled one way: `spot`, `on-demand`, `reserved`,
+  `preemptible`. A pool whose nodes differ says `mixed`. Nodes with no pool label are one row, and a fleet where no
+  node has one gets no table. kube-state-metrics exports node labels only when its
+  `--metric-labels-allowlist` names them.
 - **Nodes** has, for each node, what it offered and what pods requested of it, the node with the most unrequested
   GPU-hours first. A node's waste is its pods' and its unrequested GPUs' together. A node's GPUs are shared by
   every namespace, so its pods and requested GPU-hours count all of them even in a scan limited with
@@ -277,16 +286,21 @@ collection (B005), and pods that refer to ResourceClaims on a cluster whose kube
   NVIDIA's driver are read; a device that several claims consume by shares counts as shared equally, whatever
   the shares.
 
+- **Node pools are read from labels, and tested on synthetic metrics.** The label names and values are those in
+  the source and documentation of kube-state-metrics 2.21.0, Karpenter 1.15, GKE, EKS and AKS; the fleet they are
+  tested on is synthetic. GPU014 moves pods between a pool's nodes by their GPU requests alone: it does not know
+  their CPU and memory, their affinities, or a PodDisruptionBudget that would keep a node from draining.
+
 ## How it is tested
 
 - Each rule and each step above has unit tests on hand-built snapshots.
 - A synthetic fleet (four nodes and ten workloads, nine of them with one problem each) is backfilled into a real
   Prometheus 3.15.1 with promtool and scanned by gpucost. Each finding is checked against the answer the scenario
-  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Four more fleets go the same
+  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Five more fleets go the same
   way: the same fleet a week on, for `gpucost diff`; one of every other model server; one of faults, a crash
-  loop and GPUs used without a request; and one whose GPUs are handed out through Dynamic Resource Allocation,
+  loop and GPUs used without a request; one whose GPUs are handed out through Dynamic Resource Allocation,
   with metrics shaped like those kube-state-metrics 2.21 and the DCGM exporter write for ResourceClaims and
-  ResourceSlices.
+  ResourceSlices; and one of node pools on EKS, two of Karpenter's and a managed node group.
 - The same script checks the metrics gpucost writes, and the example alerting rules over them, with promtool.
 - The recording of that fleet is committed, so the same checks and the golden reports in every format run in
   `go test` without Prometheus.

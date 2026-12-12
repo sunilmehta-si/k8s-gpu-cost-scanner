@@ -12,9 +12,11 @@ import (
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/report"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/synth"
 )
 
 // TestReadmeExampleIsRealOutput checks every line of the README's example report is a line of the golden report
@@ -551,5 +553,44 @@ func TestRunningDocNodePoolsExampleIsRealOutput(t *testing.T) {
 		if !strings.Contains(q, exported) {
 			t.Errorf("the node_labels query does not read %s", exported)
 		}
+	}
+}
+
+// The methodology's account of the node pools table: which label wins, and how capacity is spelled.
+func TestMethodologyOnNodePools(t *testing.T) {
+	doc := read(t, "docs", "methodology.md")
+	for _, want := range []string{"- **Node pools** adds the nodes up by the pool their labels name", "Five more fleets go the same", "Findings come from 14 rules"} {
+		if !strings.Contains(doc, want) {
+			t.Fatalf("docs/methodology.md lacks %q", want)
+		}
+	}
+	// "the first of them the node carries, so a node Karpenter launched on EKS is in Karpenter's pool", and
+	// capacity "spelled one way".
+	s := snapshot.New("test", "synthetic", snapshot.Window{})
+	s.Instant["node_labels"] = []prom.Sample{
+		{Labels: prom.Labels{"node": "a", "label_karpenter_sh_nodepool": "inference", "label_eks_amazonaws_com_nodegroup": "ng", "label_karpenter_sh_capacity_type": "reserved"}},
+		{Labels: prom.Labels{"node": "b", "label_eks_amazonaws_com_nodegroup": "ng", "label_eks_amazonaws_com_capacity_type": "ON_DEMAND"}},
+		{Labels: prom.Labels{"node": "c", "label_cloud_google_com_gke_nodepool": "p", "label_cloud_google_com_gke_preemptible": "true"}},
+		{Labels: prom.Labels{"node": "d", "label_kubernetes_azure_com_agentpool": "np", "label_kubernetes_azure_com_scalesetpriority": "spot"}},
+	}
+	for _, n := range []string{"a", "b", "c", "d"} {
+		s.Range["node_gpu_allocatable"] = append(s.Range["node_gpu_allocatable"], prom.Series{
+			Labels: prom.Labels{"node": n, "resource": "nvidia_com_gpu"}, Points: []prom.Point{{T: 1, V: 1}},
+		})
+	}
+	f := fleet.Build(s)
+	for node, want := range map[string][2]string{"a": {"inference", "reserved"}, "b": {"ng", "on-demand"}, "c": {"p", "preemptible"}, "d": {"np", "spot"}} {
+		n := f.Nodes[node]
+		if n == nil || n.Pool != want[0] || n.Capacity != want[1] {
+			t.Errorf("node %s = %+v, want pool %s, capacity %s", node, n, want[0], want[1])
+			continue
+		}
+		if !strings.Contains(doc, "`"+n.Capacity+"`") {
+			t.Errorf("docs/methodology.md does not list the capacity %q", n.Capacity)
+		}
+	}
+	// Six fleets are recorded: the demo and the five more.
+	if n := len(synth.Scenarios()); n != 6 {
+		t.Errorf("%d scenarios", n)
 	}
 }
