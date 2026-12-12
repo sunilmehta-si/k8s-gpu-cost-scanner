@@ -100,6 +100,12 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		add("warn", "kube-state-metrics: no allocatable GPUs per node, so GPUs no pod requested cannot be found",
 			"Scrape kube_node_status_allocatable; it is on by default.")
 	}
+	poolChecks := diagnosePools(f)
+	for _, c := range poolChecks {
+		if c.status == "ok" {
+			out = append(out, c)
+		}
+	}
 	if len(f.Pods) > 0 {
 		if _, ok := s.Queries["pod_restarts"]; ok {
 			looping := 0
@@ -236,6 +242,12 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		add("warn", fmt.Sprintf("GPU model unknown on %d of %s", unknown, count(len(f.Nodes), "node")),
 			"The DCGM exporter's modelName names it; so does the nvidia.com/gpu.product node label if kube-state-metrics exports it (--metric-labels-allowlist=nodes=[nvidia.com/gpu.product]).")
 	}
+	// What is optional goes with the rest of what is optional.
+	for _, c := range poolChecks {
+		if c.status != "ok" {
+			out = append(out, c)
+		}
+	}
 	if s.Has("node_gpu_hourly_cost") {
 		add("ok", "OpenCost: GPU prices per node", "")
 	} else {
@@ -369,4 +381,39 @@ func offerText(n int) string {
 		return "1 node offers"
 	}
 	return fmt.Sprintf("%d nodes offer", n)
+}
+
+// diagnosePools says whether node labels name the nodes' pools: what the node pools table and GPU014 read. A fleet
+// of one node has no pools to compare, and gets no line.
+func diagnosePools(f *fleet.Fleet) []check {
+	if len(f.Nodes) < 2 {
+		return nil
+	}
+	pools, pooled, bought := map[string]bool{}, 0, 0
+	for _, n := range f.Nodes {
+		if n.Pool != "" {
+			pools[n.Pool] = true
+			pooled++
+			if n.Capacity != "" {
+				bought++
+			}
+		}
+	}
+	if pooled == 0 {
+		return []check{{"skip", "Node pools: no node label names a pool, so the report has no node pools table and no pool is judged for spare nodes (GPU014)",
+			"To have them, let kube-state-metrics export the labels your nodes carry, with --metric-labels-allowlist=nodes=[...]: " +
+				"karpenter.sh/nodepool and karpenter.sh/capacity-type for Karpenter; cloud.google.com/gke-nodepool and cloud.google.com/gke-spot on GKE; " +
+				"eks.amazonaws.com/nodegroup and eks.amazonaws.com/capacityType on EKS; kubernetes.azure.com/agentpool and " +
+				"kubernetes.azure.com/scalesetpriority on AKS."}}
+	}
+	text := fmt.Sprintf("kube-state-metrics: node labels name the pool of %d of %s, in %s", pooled, count(len(f.Nodes), "GPU node"), count(len(pools), "pool"))
+	switch {
+	case bought == pooled:
+		text += "; spot or on-demand known for each"
+	case bought > 0:
+		text += fmt.Sprintf("; spot or on-demand known for %d", bought)
+	default:
+		text += "; none says whether it is spot or on-demand"
+	}
+	return []check{{"ok", text, ""}}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 	"path/filepath"
 	"strings"
@@ -177,5 +178,62 @@ func TestDoctorOnDynamicResourceAllocation(t *testing.T) {
 	_, out, _ := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
 	if strings.Contains(out, "ResourceClaim") || strings.Contains(out, "ResourceSlice") {
 		t.Errorf("the demo fleet has no ResourceClaims, yet:\n%s", out)
+	}
+}
+
+// Doctor says whether node labels name the pools, and which labels to export when none does.
+func TestDoctorOnNodePools(t *testing.T) {
+	code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if want := "✓ kube-state-metrics: node labels name the pool of 9 of 9 GPU nodes, in 3 pools; spot or on-demand known for each\n"; !strings.Contains(out, want) {
+		t.Errorf("doctor lacks %q:\n%s", want, out)
+	}
+	if strings.Contains(out, "--metric-labels-allowlist") {
+		t.Errorf("a fleet with pool labels told to export them:\n%s", out)
+	}
+	// The demo fleet's nodes carry no pool label: optional, said once, with the flag that exports them.
+	code, out, errOut = run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("a fleet without pool labels fails doctor: exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"  - Node pools: no node label names a pool",
+		"--metric-labels-allowlist=nodes=[...]",
+		"karpenter.sh/nodepool", "cloud.google.com/gke-nodepool", "eks.amazonaws.com/nodegroup", "kubernetes.azure.com/agentpool",
+		"Ready: gpucost scan has what it needs.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("doctor lacks %q:\n%s", want, out)
+		}
+	}
+	// The optional lines come after the checks that passed.
+	if strings.Index(out, "- Node pools") < strings.LastIndex(out, "✓ DCGM") {
+		t.Errorf("an optional line among the checks:\n%s", out)
+	}
+}
+
+func TestDiagnosePools(t *testing.T) {
+	node := func(pool, capacity string) *fleet.Node { return &fleet.Node{Pool: pool, Capacity: capacity} }
+	for _, c := range []struct {
+		nodes        map[string]*fleet.Node
+		status, text string
+	}{
+		{map[string]*fleet.Node{"a": node("p", "spot")}, "", ""},
+		{map[string]*fleet.Node{"a": node("p", "spot"), "b": node("p", ""), "c": node("", "")}, "ok", "the pool of 2 of 3 GPU nodes, in 1 pool; spot or on-demand known for 1"},
+		{map[string]*fleet.Node{"a": node("p", ""), "b": node("q", "")}, "ok", "the pool of 2 of 2 GPU nodes, in 2 pools; none says whether it is spot or on-demand"},
+		{map[string]*fleet.Node{"a": node("", ""), "b": node("", "")}, "skip", "no node label names a pool"},
+	} {
+		got := diagnosePools(&fleet.Fleet{Nodes: c.nodes})
+		if c.status == "" {
+			if len(got) != 0 {
+				t.Errorf("one node: %+v", got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].status != c.status || !strings.Contains(got[0].text, c.text) {
+			t.Errorf("got %+v, want %s %q", got, c.status, c.text)
+		}
 	}
 }
