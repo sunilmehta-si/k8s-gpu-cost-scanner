@@ -192,6 +192,54 @@ The report then counts those pods and nodes like any other, names the claim on e
 totals how much of the fleet holds GPUs this way. Without the first, a pod that refers to a ResourceClaim is a
 blind spot (B006) and its GPUs are in no figure. [How claims are counted](methodology.md#dynamic-resource-allocation).
 
+## Node pools
+
+GPUs are bought and resized by the node pool, so that is where a report has to end up. gpucost reads each node's
+pool, and whether the pool is spot capacity, from the node labels GKE, EKS, AKS and Karpenter set. kube-state-metrics
+exports node labels only when told to, so name the ones your nodes carry:
+
+```text
+--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,karpenter.sh/nodepool,karpenter.sh/capacity-type]
+```
+
+| Where | Pool | Capacity |
+|---|---|---|
+| Karpenter | `karpenter.sh/nodepool` | `karpenter.sh/capacity-type` |
+| GKE | `cloud.google.com/gke-nodepool` | `cloud.google.com/gke-spot`, `cloud.google.com/gke-preemptible` |
+| EKS managed node groups | `eks.amazonaws.com/nodegroup` | `eks.amazonaws.com/capacityType` |
+| AKS | `kubernetes.azure.com/agentpool` | `kubernetes.azure.com/scalesetpriority` |
+
+`gpucost doctor` says how many nodes it found a pool for. With the labels in, the report gains a table of the
+pools and a finding for each pool whose pods would have fitted on fewer of its nodes (GPU014). On the synthetic
+fleet of pools the end-to-end test records, with the spot pool at its own price:
+
+```text
+$ gpucost scan --prometheus http://localhost:9090 --price l4=0.70 --price a100-80gb=3.00 --price pool:inference-spot=0.28
+  MEDIUM GPU014 Node pool could run on fewer nodes · pool/inference-spot
+         - 4 nodes of 4 GPUs each; at the fullest step (Dec 7 00:00 UTC) its pods requested 5 GPUs,
+           which fit on 2 nodes when each pod is placed whole, the largest first
+         - 2 nodes were spare at every step of the window; over the window the nodes its pods did
+           not need add up to 48.2 node-hours, 192.7 GPU-hours
+         - the pool's nodes are spot capacity
+         - these GPU-hours are already counted, node by node, under GPU004: this finding adds no
+           waste
+         → Lower the pool's size, or its autoscaler's minimum, by 2 nodes, and make room first:
+           cordon the emptiest node and let its pods move. For the pods to stay packed afterwards
+           the scheduler has to fill nodes before it spreads: KAI Scheduler bin-packs GPUs by
+           default; the default scheduler needs MostAllocated scoring for nvidia.com/gpu. Keep the
+           spare if it is headroom you want for a node failure or a burst, and accept this finding.
+
+Node pools
+  POOL            CAPACITY   GPU        NODES  GPUS  OFFERED  REQUESTED      ACTIVITY  COST       WASTE GPU-HOURS
+  inference-spot  spot       l4         4      16    385.3    120.4 (31.2%)  69.9%     $107.89    264.9
+  research        on-demand  l4         2      8     192.7    48.2 (25.0%)   70.0%     $134.87    144.5
+  train-a100      on-demand  a100-80gb  3      24    578.0    433.5 (75.0%)  90.0%     $1,734.00  144.5
+```
+
+Each node of `train-a100` has two GPUs free as well, and the pool gets no finding: its jobs take six GPUs each,
+and no two fit on a node of eight. On GKE a pool that is not spot shows no capacity: GKE labels only the nodes
+that are spot or preemptible.
+
 ## When the GPUs work
 
 Every report ends its tables with the fleet by hour of the day, UTC. This is the demo fleet's:

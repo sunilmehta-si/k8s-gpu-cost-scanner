@@ -500,3 +500,56 @@ func TestPricingDocPoolPrice(t *testing.T) {
 		t.Errorf("rates per GPU-hour = %v", rate)
 	}
 }
+
+// The node pools example in docs/running.md is what the command prints on the recorded pools fleet, and the labels
+// its table names are the ones gpucost reads.
+func TestRunningDocNodePoolsExampleIsRealOutput(t *testing.T) {
+	doc := read(t, "docs", "running.md")
+	start := strings.Index(doc, "```text\n$ gpucost scan --prometheus http://localhost:9090 --price l4=0.70")
+	if start < 0 {
+		t.Fatal("no node pools example in docs/running.md")
+	}
+	end := strings.Index(doc[start+8:], "```")
+	code, out, errOut := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz"),
+		"--price", "l4=0.70", "--price", "a100-80gb=3.00", "--price", "pool:inference-spot=0.28")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	real := map[string]bool{}
+	for _, l := range strings.Split(out, "\n") {
+		real[l] = true
+	}
+	n := 0
+	for _, l := range strings.Split(doc[start+8:start+8+end], "\n") {
+		if l == "" || strings.HasPrefix(l, "$ ") {
+			continue
+		}
+		n++
+		if !real[l] {
+			t.Errorf("docs/running.md example line is not what the command prints:\n%q", l)
+		}
+	}
+	if n < 15 {
+		t.Errorf("only %d example lines checked", n)
+	}
+	// Each label the table names, as kube-state-metrics spells it, is in the query that reads node labels.
+	sig, ok := signals.ByName("node_labels")
+	if !ok {
+		t.Fatal("no node_labels signal")
+	}
+	q := sig.Variants[0].Query
+	for label, exported := range map[string]string{
+		"karpenter.sh/nodepool": "label_karpenter_sh_nodepool", "karpenter.sh/capacity-type": "label_karpenter_sh_capacity_type",
+		"cloud.google.com/gke-nodepool": "label_cloud_google_com_gke_nodepool", "cloud.google.com/gke-spot": "label_cloud_google_com_gke_spot",
+		"cloud.google.com/gke-preemptible": "label_cloud_google_com_gke_preemptible",
+		"eks.amazonaws.com/nodegroup":      "label_eks_amazonaws_com_nodegroup", "eks.amazonaws.com/capacityType": "label_eks_amazonaws_com_capacity_type",
+		"kubernetes.azure.com/agentpool": "label_kubernetes_azure_com_agentpool", "kubernetes.azure.com/scalesetpriority": "label_kubernetes_azure_com_scalesetpriority",
+	} {
+		if !strings.Contains(doc, "`"+label+"`") {
+			t.Errorf("docs/running.md does not name %s", label)
+		}
+		if !strings.Contains(q, exported) {
+			t.Errorf("the node_labels query does not read %s", exported)
+		}
+	}
+}
