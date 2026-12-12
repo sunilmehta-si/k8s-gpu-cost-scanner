@@ -49,9 +49,14 @@ func (a *analysis) poolSpare() {
 			ev = append(ev, "the pool's nodes are "+capacity+" capacity")
 		}
 		ev = append(ev, "these GPU-hours are already counted, node by node, under GPU004: this finding adds no waste")
+		// Ranked by the GPU-hours of the spare nodes, and never high: the waste is GPU004's.
+		sev := a.severity(spareGPUHours)
+		if sev == High {
+			sev = Medium
+		}
 		a.findings = append(a.findings, Finding{
 			Rule: "GPU014", Slug: "pool-spare-nodes", Title: "Node pool could run on fewer nodes",
-			Severity: Info, Target: "pool/" + name, Evidence: ev,
+			Severity: sev, Target: "pool/" + name, Evidence: ev,
 			Recommendation: fmt.Sprintf("Lower the pool's size, or its autoscaler's minimum, by %s, and make room first: cordon the "+
 				"emptiest node and let its pods move. For the pods to stay packed afterwards the scheduler has to fill nodes "+
 				"before it spreads: KAI Scheduler bin-packs GPUs by default; the default scheduler needs MostAllocated scoring "+

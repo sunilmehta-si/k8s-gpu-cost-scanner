@@ -25,7 +25,8 @@ func TestPoolCouldRunOnFewerNodes(t *testing.T) {
 	if fd == nil {
 		t.Fatalf("no GPU014: %+v", r.Findings)
 	}
-	if fd.Severity != Info || fd.WasteGPUHours != 0 || fd.Slug != "pool-spare-nodes" {
+	// 88 GPU-hours of spare nodes would rank high as waste; as advice it stops at medium.
+	if fd.Severity != Medium || fd.WasteGPUHours != 0 || fd.Slug != "pool-spare-nodes" {
 		t.Errorf("finding = %+v", fd)
 	}
 	ev := strings.Join(fd.Evidence, "\n")
