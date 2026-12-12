@@ -27,6 +27,36 @@ spot B004). These **GPU-equivalent hours** are the unit prices and waste are cou
 
 A node's **offered GPU-hours** are its allocatable GPUs (`kube_node_status_allocatable`) summed the same way.
 
+## Dynamic Resource Allocation
+
+A cluster can hand out GPUs through Dynamic Resource Allocation (DRA) instead of the device plugin. A pod then
+holds its GPUs through a ResourceClaim and requests no `nvidia.com/gpu`, and a node publishes its GPUs in
+ResourceSlices and advertises none, so neither shows in the two signals above. gpucost reads both from
+kube-state-metrics, for the devices of NVIDIA's DRA driver (`driver="gpu.nvidia.com"`):
+
+- **Pods.** `kube_resourceclaim_status_allocation_device_info` has one series for each device a claim holds, and
+  `kube_resourceclaim_status_reserved_for` one for each pod a claim is reserved for. A running pod's GPUs are the
+  devices of the claims reserved for it, read from the device's name: `gpu-0` is a whole GPU and
+  `gpu-0-mig-1g24gb-19-0` a MIG device of profile `1g.24gb`, counted as its share of the GPU like any MIG slice.
+  A claim reserved for several pods is shared: each pod counts an equal part of its devices, so the GPU is
+  counted once. A claim that stays allocated with no running pod counts for nobody.
+- **Requests met through DRA.** On a cluster that meets `nvidia.com/gpu` requests through DRA, a pod shows both as
+  a request and as the claim the scheduler made for it. They are the same GPUs: only what a pod's claims hold
+  beyond its request is added.
+- **Nodes.** `kube_resourceslice_devices` gives the number of devices in each of a node's slices, and not what
+  they are. NVIDIA's driver lists more devices than the node has GPUs when it publishes MIG devices, with dynamic
+  MIG on (every GPU and every way to partition it) and with passthrough on (every GPU twice). So the count is
+  capped at the physical GPUs the DCGM exporter reports on the node. On a node the exporter reports no GPU of,
+  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004), and the report says
+  so.
+- **Activity.** The DCGM exporter names the pod on a GPU allocated through a claim when it runs with
+  `--kubernetes-enable-dra`. It repeats a shared GPU's series for each pod that shares it, and the pods split the
+  GPU's power between them.
+
+kube-state-metrics exports ResourceClaims and ResourceSlices from 2.21.0, and only when `resourceclaims` and
+`resourceslices` are added to its `--resources`. When pods refer to ResourceClaims and none is exported, the
+report has a blind spot (B006), and `gpucost doctor` says what to turn on.
+
 ## Activity
 
 GPU activity comes from NVIDIA's DCGM exporter. gpucost prefers the graphics-engine activity profiling field
@@ -226,9 +256,11 @@ collection (B005), and pods that refer to ResourceClaims on a cluster whose kube
   `nvidia.com/gpu.count` and `nvidia.com/gpu.replicas` node labels, a replica counts as its share of a GPU (the
   physical count over the allocatable replicas). Without those labels each replica counts as a whole GPU, which
   overstates GPU-hours and cost on shared nodes.
-- **Dynamic Resource Allocation.** GPUs handed out through DRA ResourceClaims instead of `nvidia.com/gpu` requests
-  are not counted yet: such pods request no `nvidia.com/gpu` and such nodes advertise none, so both are invisible
-  to the request and allocatable signals, and a report on a DRA cluster understates its GPUs.
+- **Dynamic Resource Allocation is tested on synthetic metrics only.** The queries run against a real Prometheus
+  in the end-to-end test, on series shaped like those in the source of kube-state-metrics 2.21.0, NVIDIA's DRA
+  driver 0.5.1 and the DCGM exporter 4.10.0. No part of it has run on a cluster with GPUs. Only the devices of
+  NVIDIA's driver are read; a device that several claims consume by shares counts as shared equally, whatever
+  the shares.
 
 ## How it is tested
 

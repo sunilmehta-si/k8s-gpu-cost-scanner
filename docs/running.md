@@ -116,6 +116,27 @@ gpucost scan --snapshot week.json.gz --prices prices.csv -o markdown --out week.
 `--redact` replaces namespaces, pods, nodes, models and GPU IDs with pseudonyms, the same one wherever a name
 appears, so a snapshot can be shared, with a vendor or in a bug report, and still gives the same findings.
 
+## On a cluster with Dynamic Resource Allocation
+
+Pods that get their GPUs through ResourceClaims request no `nvidia.com/gpu`, so gpucost reads the claims. Two
+things have to be turned on, and `gpucost doctor` checks both:
+
+- kube-state-metrics 2.21.0 or later, with `resourceclaims` and `resourceslices` added to `--resources`. The flag
+  replaces the default list, so name the resources you already use as well, and let its ClusterRole list and
+  watch both in the `resource.k8s.io` API group.
+- The DCGM exporter 4.3.1-4.4.0 or later, started with `--kubernetes-enable-dra` (or `KUBERNETES_ENABLE_DRA=true`),
+  so that a GPU allocated through a claim carries its pod's name.
+
+```console
+$ gpucost doctor
+  ✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims
+  ✓ kube-state-metrics: ResourceSlices exported; 2 nodes offer GPUs through them alone
+```
+
+The report then counts those pods and nodes like any other, names the claim on each finding, and says under its
+totals how much of the fleet holds GPUs this way. Without the first, a pod that refers to a ResourceClaim is a
+blind spot (B006) and its GPUs are in no figure. [How claims are counted](methodology.md#dynamic-resource-allocation).
+
 ## When the GPUs work
 
 Every report ends its tables with the fleet by hour of the day, UTC. This is the demo fleet's:

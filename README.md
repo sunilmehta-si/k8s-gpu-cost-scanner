@@ -116,6 +116,12 @@ the old units, so reports read the same across the upgrade. It also handles the 
 `exported_pod`, MIG slices, vLLM's data-parallel engines and SGLang's tensor-parallel ranks. The
 [metrics reference](docs/metrics.md) lists every query.
 
+On a cluster that hands out GPUs through Dynamic Resource Allocation, pods hold GPUs through ResourceClaims and
+request no `nvidia.com/gpu`. gpucost counts those GPUs from the ResourceClaims and ResourceSlices that
+kube-state-metrics 2.21 exports once `resourceclaims` and `resourceslices` are added to its `--resources`, and
+`gpucost doctor` says when they are missing. This part is tested on synthetic metrics only: see the
+[methodology](docs/methodology.md#dynamic-resource-allocation).
+
 ## Prices
 
 gpucost ships no price list: list prices differ by cloud, region, commitment and contract, and a made-up number would

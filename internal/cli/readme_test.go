@@ -10,6 +10,9 @@ import (
 	"testing"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/signals"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 // TestReadmeExampleIsRealOutput checks every line of the README's example report is a line of the golden report
@@ -319,4 +322,79 @@ func TestDocsCountAndOrderRules(t *testing.T) {
 			t.Errorf("methodology row %d is %s %s, want %d %s", i+1, row[1], row[2], i+1, analyze.Rules[i].Rule)
 		}
 	}
+}
+
+// TestDocsOnDynamicResourceAllocation checks what the docs say about DRA against the tool: the doctor lines shown
+// in docs/running.md are what doctor prints for the recorded DRA fleet, the metrics the methodology names are ones
+// a signal reads, and the flag and versions the docs give are the ones doctor gives.
+func TestDocsOnDynamicResourceAllocation(t *testing.T) {
+	running := read(t, "docs", "running.md")
+	start := strings.Index(running, "```console\n$ gpucost doctor\n")
+	if start < 0 {
+		t.Fatal("no doctor example in docs/running.md")
+	}
+	body := running[start+len("```console\n$ gpucost doctor\n"):]
+	body = body[:strings.Index(body, "```")]
+	code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "dra.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("doctor: exit %d: %s", code, errOut)
+	}
+	lines := strings.Split(strings.TrimRight(body, "\n"), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("the example has %d lines", len(lines))
+	}
+	for _, l := range lines {
+		if !strings.Contains(out, l+"\n") {
+			t.Errorf("docs/running.md shows a line doctor does not print for the DRA fleet:\n%q\n%s", l, out)
+		}
+	}
+
+	methodology := read(t, "docs", "methodology.md")
+	known := map[string]bool{}
+	for _, m := range signals.Metrics() {
+		known[m] = true
+	}
+	for _, m := range regexp.MustCompile("`(kube_resource[a-z_]+)`").FindAllStringSubmatch(methodology, -1) {
+		if !known[m[1]] {
+			t.Errorf("docs/methodology.md names %s, which no signal reads", m[1])
+		}
+	}
+	for _, m := range []string{"kube_resourceclaim_status_allocation_device_info", "kube_resourceclaim_status_reserved_for", "kube_resourceslice_devices"} {
+		if !strings.Contains(methodology, "`"+m+"`") {
+			t.Errorf("docs/methodology.md does not name %s", m)
+		}
+	}
+
+	// What to turn on, said the same way by the docs and by doctor's advice.
+	var advice strings.Builder
+	for _, c := range diagnoseDRA(snapshotWithClaimsMissing(t)) {
+		advice.WriteString(c.text + " " + c.fix + "\n")
+	}
+	for _, want := range []string{"kube-state-metrics 2.21.0 or later", "resourceclaims", "resourceslices", "--resources"} {
+		if !strings.Contains(advice.String(), want) || !strings.Contains(running, want) {
+			t.Errorf("%q: in doctor's advice %v, in docs/running.md %v", want, strings.Contains(advice.String(), want), strings.Contains(running, want))
+		}
+	}
+	for _, want := range []string{"--kubernetes-enable-dra", "KUBERNETES_ENABLE_DRA=true", "4.3.1-4.4.0"} {
+		if !strings.Contains(running, want) {
+			t.Errorf("docs/running.md does not give %q", want)
+		}
+	}
+	if !strings.Contains(read(t, "README.md"), "docs/methodology.md#dynamic-resource-allocation") || !strings.Contains(methodology, "\n## Dynamic Resource Allocation\n") {
+		t.Error("the README links to a methodology section that is not there")
+	}
+}
+
+// snapshotWithClaimsMissing is the DRA fleet as a kube-state-metrics that exports no ResourceClaim shows it.
+func snapshotWithClaimsMissing(t *testing.T) (*snapshot.Snapshot, *fleet.Fleet) {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", "dra.snapshot.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sig := range []string{"dra_claim_devices", "dra_claim_pods", "node_dra_devices"} {
+		delete(s.Range, sig)
+		delete(s.Queries, sig)
+	}
+	return s, fleet.Build(s)
 }
