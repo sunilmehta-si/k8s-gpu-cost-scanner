@@ -247,3 +247,35 @@ func TestNodesFromResourceSlices(t *testing.T) {
 		t.Errorf("notes = %q", f.Notes)
 	}
 }
+
+// The exporter repeats a shared GPU's series, power included, for each pod that shares it: the pods split it.
+func TestSharedGPUPowerIsSplit(t *testing.T) {
+	d := newDRAWorld(t)
+	d.device("ml", "shared-gpu", "n1", "gpu-0", 0, 4)
+	d.device("ml", "own-gpu", "n1", "gpu-1", 0, 4)
+	for _, pod := range []string{"embed-a", "embed-b"} {
+		d.reserved("ml", "shared-gpu", pod, "n1", 0, 4)
+		d.dcgm("n1", "GPU-a0", "ml", pod)
+		d.s.Instant["gpu_power_watts"] = append(d.s.Instant["gpu_power_watts"], prom.Sample{
+			Labels: prom.Labels{"Hostname": "n1", "UUID": "GPU-a0", "gpu": "0", "exported_namespace": "ml", "exported_pod": pod}, Value: 300,
+		})
+	}
+	// A pod with a claim and a GPU of its own keeps all of that GPU's power.
+	d.reserved("ml", "own-gpu", "solo", "n1", 0, 4)
+	d.dcgm("n1", "GPU-a1", "ml", "solo")
+	d.s.Instant["gpu_power_watts"] = append(d.s.Instant["gpu_power_watts"], prom.Sample{
+		Labels: prom.Labels{"Hostname": "n1", "UUID": "GPU-a1", "gpu": "1", "exported_namespace": "ml", "exported_pod": "solo"}, Value: 200,
+	})
+
+	f := Build(d.s)
+	for pod, want := range map[string]float64{"embed-a": 150, "embed-b": 150, "solo": 200} {
+		p := f.Pods[PodKey{"ml", pod}]
+		if p == nil || p.Usage.PowerWatts != want {
+			t.Errorf("%s: %+v", pod, p.Usage)
+		}
+	}
+	// Each of the two holds half the GPU and is measured on all of it.
+	if p := f.Pods[PodKey{"ml", "embed-a"}]; p.GPUs() != 0.5 || p.Usage.Activity.Avg != 0.5 || p.Usage.Coverage != 1 {
+		t.Errorf("embed-a: %v GPUs, usage %+v", p.GPUs(), p.Usage)
+	}
+}
