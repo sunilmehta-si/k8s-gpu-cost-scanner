@@ -92,6 +92,9 @@ type Finding struct {
 	Pods      []string `json:"pods,omitempty"`
 	Node      string   `json:"node,omitempty"`
 	Evidence  []string `json:"evidence"`
+	// Claims names the ResourceClaims the finding's pods hold their GPUs through, on a cluster that hands GPUs out
+	// by Dynamic Resource Allocation; the claims are in the pods' namespace.
+	Claims []string `json:"resource_claims,omitempty"`
 	// WasteGPUHours are recoverable GPU-hours, counted once across all findings. Zero for findings that are
 	// advice, such as a GPU that may be bigger than needed.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
@@ -388,7 +391,32 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 	if fd.Severity == "" {
 		fd.Severity = a.severity(hours)
 	}
+	fd.throughClaims(p)
 	a.findings = append(a.findings, fd)
+}
+
+// throughClaims says, on a finding about pods that hold their GPUs through ResourceClaims, which claims: the GPUs
+// are released by what releases the claim, and no nvidia.com/gpu request on the pod names them.
+func (fd *Finding) throughClaims(pods ...*fleet.Pod) {
+	seen := map[string]bool{}
+	for _, p := range pods {
+		for _, c := range p.Claims {
+			if !seen[c] {
+				seen[c] = true
+				fd.Claims = append(fd.Claims, c)
+			}
+		}
+	}
+	switch {
+	case len(fd.Claims) == 0:
+	case len(fd.Claims) == 1 && len(pods) == 1:
+		fd.Evidence = append(fd.Evidence, "it holds its GPUs through ResourceClaim "+fd.Claims[0]+" (Dynamic Resource Allocation)")
+	case len(fd.Claims) == 1:
+		fd.Evidence = append(fd.Evidence, "its pods share the GPUs of ResourceClaim "+fd.Claims[0]+" (Dynamic Resource Allocation)")
+	default:
+		sort.Strings(fd.Claims)
+		fd.Evidence = append(fd.Evidence, fmt.Sprintf("its pods hold their GPUs through %d ResourceClaims (Dynamic Resource Allocation): %s", len(fd.Claims), list(fd.Claims, 3)))
+	}
 }
 
 // claimWorkload records a finding about a workload that wastes the given GPU-hours, spread over its pods' hours
@@ -418,6 +446,7 @@ func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Find
 	if fd.Severity == "" {
 		fd.Severity = a.severity(fd.WasteGPUHours)
 	}
+	fd.throughClaims(pods...)
 	a.findings = append(a.findings, fd)
 }
 

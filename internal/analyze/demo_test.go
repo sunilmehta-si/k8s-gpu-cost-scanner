@@ -148,6 +148,9 @@ func TestDRAScenario(t *testing.T) {
 		if fd.Target == "ml/Deployment/crash-dra" && (!strings.Contains(ev, "restarted 96 times") || !strings.Contains(ev, "OOMKilled")) {
 			t.Errorf("crash-dra evidence:\n%s", ev)
 		}
+		if fd.Target == "research/Deployment/notebook-dra" && (len(fd.Claims) != 1 || !strings.Contains(ev, "it holds its GPUs through ResourceClaim notebook-dra-")) {
+			t.Errorf("notebook-dra claims %v, evidence:\n%s", fd.Claims, ev)
+		}
 	}
 	// The two pods that share a GPU split its energy: one A100 near 540 W for a day, not two.
 	shared := false

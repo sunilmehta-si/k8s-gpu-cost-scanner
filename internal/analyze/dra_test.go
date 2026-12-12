@@ -87,3 +87,39 @@ func TestUnclaimedGPUsOnADRANode(t *testing.T) {
 		t.Errorf("no blind spot says the node's unclaimed GPUs are left out: %+v", r.BlindSpots)
 	}
 }
+
+// A finding about pods that hold their GPUs through ResourceClaims names the claims.
+func TestFindingsNameTheClaims(t *testing.T) {
+	w := newWorld(t)
+	w.s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "n1", "pool": "n1"}, Points: w.series(func(int) float64 { return 3 })}}
+	claim := func(name, device string, pods ...string) {
+		w.s.Range["dra_claim_devices"] = append(w.s.Range["dra_claim_devices"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "resourceclaim": name, "pool": "n1", "device": device}, Points: w.series(func(int) float64 { return 1 }),
+		})
+		for _, pod := range pods {
+			w.s.Range["dra_claim_pods"] = append(w.s.Range["dra_claim_pods"], prom.Series{
+				Labels: prom.Labels{"namespace": "ml", "resourceclaim": name, "pod": pod, "node": "n1"}, Points: w.series(func(int) float64 { return 1 }),
+			})
+		}
+	}
+	// One idle pod with a claim of its own, and one pod that requests its GPU the old way.
+	claim("notebook-gpu-x7k2p", "gpu-0", "notebook-0")
+	w.loose("n1", "0", "ml", "notebook-0", func(int) float64 { return 0 })
+	w.pod("ml", "plain-0", "n1", "", 1, func(int) bool { return true })
+	w.loose("n1", "1", "ml", "plain-0", func(int) float64 { return 0 })
+	w.loose("n1", "2", "", "", func(int) float64 { return 0 })
+
+	found := map[string]Finding{}
+	for _, fd := range w.run().Findings {
+		found[fd.Target] = fd
+	}
+	nb := found["ml/Pod/notebook-0"]
+	if nb.Rule != "GPU001" || len(nb.Claims) != 1 || nb.Claims[0] != "notebook-gpu-x7k2p" ||
+		!strings.Contains(strings.Join(nb.Evidence, "\n"), "it holds its GPUs through ResourceClaim notebook-gpu-x7k2p (Dynamic Resource Allocation)") {
+		t.Errorf("notebook-0: %+v", nb)
+	}
+	plain := found["ml/Pod/plain-0"]
+	if plain.Rule != "GPU001" || len(plain.Claims) != 0 || strings.Contains(strings.Join(plain.Evidence, "\n"), "ResourceClaim") {
+		t.Errorf("plain-0: %+v", plain)
+	}
+}
