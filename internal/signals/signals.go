@@ -89,6 +89,15 @@ var Catalog = []Signal{
 		}},
 	},
 	{
+		Name: "pod_ready", Kind: Range, Source: KubeStateMetrics, Unit: "0 or 1",
+		Doc: "Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. " +
+			"A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_status_ready", "kube_pod_container_resource_requests"},
+			Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}))`,
+		}},
+	},
+	{
 		Name: "pod_restarts", Kind: Instant, Source: KubeStateMetrics, Unit: "restarts",
 		Doc: "How many times the containers of each pod that requested GPUs restarted in the window. Only pods " +
 			"with a restart are returned.",

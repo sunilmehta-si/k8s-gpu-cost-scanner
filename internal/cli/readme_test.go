@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -294,6 +295,28 @@ func TestDemoFleetIsAsDescribed(t *testing.T) {
 		text := strings.Join(strings.Fields(read(t, doc...)), " ")
 		if !strings.Contains(text, "ten workloads") || !strings.Contains(text, "nine of them") || !regexp.MustCompile(`(?i)four (GPU )?nodes`).MatchString(text) {
 			t.Errorf("%s does not describe the demo fleet as four nodes, ten workloads, nine of them with a problem", filepath.Join(doc...))
+		}
+	}
+}
+
+// TestDocsCountAndOrderRules checks the README's diagram and the methodology say how many rules there are, and
+// that the methodology's table lists them in the order they run.
+func TestDocsCountAndOrderRules(t *testing.T) {
+	n := len(analyze.Rules)
+	if want := fmt.Sprintf("analyse: %d rules", n); !strings.Contains(read(t, "README.md"), want) {
+		t.Errorf("README diagram does not say %q", want)
+	}
+	method := read(t, "docs", "methodology.md")
+	if want := fmt.Sprintf("Findings come from %d rules", n); !strings.Contains(method, want) {
+		t.Errorf("methodology does not say %q", want)
+	}
+	rows := regexp.MustCompile(`(?m)^\| (\d+) \| (GPU\d{3}) `).FindAllStringSubmatch(method, -1)
+	if len(rows) != n {
+		t.Fatalf("methodology's table has %d rules, there are %d", len(rows), n)
+	}
+	for i, row := range rows {
+		if row[1] != fmt.Sprint(i+1) || row[2] != analyze.Rules[i].Rule {
+			t.Errorf("methodology row %d is %s %s, want %d %s", i+1, row[1], row[2], i+1, analyze.Rules[i].Rule)
 		}
 	}
 }

@@ -55,12 +55,17 @@ type Pod struct {
 	LastTerminated string  `json:"last_terminated,omitempty"`
 	// Usage is how busy the pod's GPUs were, from the DCGM exporter.
 	Usage Usage `json:"usage"`
+	// Readiness is the pod's Ready condition over the time it held GPUs; nil when kube-state-metrics did not
+	// report it.
+	Readiness *Readiness `json:"readiness,omitempty"`
 	// Engine is what the pod's model server reported; nil for pods that run none of Engines.
 	Engine *Engine `json:"engine,omitempty"`
 	// held marks the steps (by Unix milliseconds) the pod held GPUs, to line other series up against.
 	held map[int64]float64
 	// whole is the whole GPUs (nvidia.com/gpu) the pod requested at each step.
 	whole map[int64]float64
+	// ready is the pod's Ready condition at each step it held GPUs and kube-state-metrics reported it.
+	ready map[int64]bool
 }
 
 // GPUs is the most whole GPUs the pod requested; MIG slices are not counted here.
@@ -242,6 +247,7 @@ func Build(s *snapshot.Snapshot) *Fleet {
 
 	f.resolveWorkloads(s)
 	f.attachRestarts(s)
+	f.attachReady(s)
 	f.attachDCGM(s)
 	f.attachEngines(s)
 	f.describeNodes(s)

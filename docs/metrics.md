@@ -28,6 +28,16 @@ Needs `kube_pod_container_resource_requests`, `kube_pod_status_unschedulable`:
 sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
 ```
 
+### `pod_ready` (range, 0 or 1)
+
+Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.
+
+Needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`:
+
+```promql
+max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}))
+```
+
 ### `pod_restarts` (instant, restarts)
 
 How many times the containers of each pod that requested GPUs restarted in the window. Only pods with a restart are returned.

@@ -78,24 +78,25 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from twelve rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from 13 rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
 | Order | Rule | Waste |
 |---|---|---|
 | 1 | GPU011 restart loop | all the pod's GPU-hours, when it did no work between restarts |
-| 2 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
-| 3 | GPU002 no traffic | all the pod's GPU-hours |
-| 4 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
-| 5 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 6 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
-| 7 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
-| 8 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
-| 9 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
-| 10 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 11 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
-| 12 | GPU007 oversized | none: advice |
+| 2 | GPU013 not ready | the pod's GPU-hours at the steps it was Running and not Ready, when its GPUs were idle in them |
+| 3 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
+| 4 | GPU002 no traffic | all the pod's GPU-hours |
+| 5 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
+| 6 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
+| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
+| 8 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
+| 9 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
+| 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
+| 11 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 12 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 13 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
 

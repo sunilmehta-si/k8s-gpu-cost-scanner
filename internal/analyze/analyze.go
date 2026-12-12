@@ -220,7 +220,9 @@ type analysis struct {
 	// offBooksHours holds, per node, the GPU-hours of work on GPUs no pod requested, which the stranded rule
 	// must not count as waste.
 	offBooksHours map[string]float64
-	findings      []Finding
+	// looping marks the pods the restart-loop rule reported, which the not-ready rule leaves to it.
+	looping  map[fleet.PodKey]bool
+	findings []Finding
 }
 
 // Run analyses the fleet built from the snapshot.
@@ -234,7 +236,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}}
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}, looping: map[fleet.PodKey]bool{}}
 	var skipped []string
 	for i, rule := range rules {
 		if id := Rules[i].Rule; opts.SkipRules[id] {
@@ -304,6 +306,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 // order, which is how a rule is found by its ID.
 var rules = []func(*analysis){
 	(*analysis).restartLoop,
+	(*analysis).notReady,
 	(*analysis).asleep,
 	(*analysis).noTraffic,
 	(*analysis).idleStretch,

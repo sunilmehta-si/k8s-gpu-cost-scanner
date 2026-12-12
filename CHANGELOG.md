@@ -1,5 +1,13 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- GPU013, pod held GPUs while not ready: a pod that was Running and not Ready for `--min-hours` or more while it
+  held GPUs, such as a model server whose readiness check never passes or one that takes hours to load. A Service
+  sends it no request. The hours it was not ready count as waste when its GPUs were idle in them; a pod whose GPUs
+  worked meanwhile gets the finding with no waste. Reads `kube_pod_status_ready`.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
