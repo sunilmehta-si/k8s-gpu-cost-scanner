@@ -63,6 +63,19 @@ const (
 
 const gpuResources = `resource=~"nvidia_com_gpu|nvidia_com_mig_.+"`
 
+// claimPods selects the pods that held GPUs through a ResourceClaim at any time in the window, and claimPodsNow
+// those that hold some at the step: the pods of Dynamic Resource Allocation, which request no GPU resource and
+// so are not among gpuPods.
+const (
+	claimPods = `(max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") ` +
+		`and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}[$WINDOW])))`
+	claimPodsNow = `(max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") ` +
+		`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}))`
+)
+
+// claimMetrics are the metrics claimPods needs.
+var claimMetrics = []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info"}
+
 // draGPUs selects the devices of NVIDIA's DRA driver for GPUs.
 const draGPUs = `driver="gpu.nvidia.com"`
 
@@ -101,29 +114,48 @@ var Catalog = []Signal{
 		Name: "pod_ready", Kind: Range, Source: KubeStateMetrics, Unit: "0 or 1",
 		Doc: "Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. " +
 			"A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.",
-		Variants: []Variant{{
-			Needs: []string{"kube_pod_status_ready", "kube_pod_container_resource_requests"},
-			Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}))`,
-		}},
+		Variants: []Variant{
+			{
+				Needs: append([]string{"kube_pod_status_ready", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}) or ` + claimPodsNow + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_status_ready", "kube_pod_container_resource_requests"},
+				Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}))`,
+			},
+		},
 	},
 	{
 		Name: "pod_restarts", Kind: Instant, Source: KubeStateMetrics, Unit: "restarts",
 		Doc: "How many times the containers of each pod that requested GPUs restarted in the window. Only pods " +
 			"with a restart are returned.",
-		Variants: []Variant{{
-			Needs: []string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"},
-			Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ` + gpuPods,
-		}},
+		Variants: []Variant{
+			{
+				// On a cluster with ResourceClaims, the pods that hold GPUs through one count too.
+				Needs: append([]string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) (` + gpuPods + ` or ` + claimPods + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"},
+				Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ` + gpuPods,
+			},
+		},
 	},
 	{
 		Name: "pod_last_terminated", Kind: Instant, Source: KubeStateMetrics,
 		Doc: "Why a container of each pod that requested GPUs last terminated, such as OOMKilled or Error. " +
 			"kube-state-metrics marks the metric experimental and exports it only for containers that have " +
 			"terminated, so the signal is skipped on a cluster where none has.",
-		Variants: []Variant{{
-			Needs: []string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"},
-			Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ` + gpuPods,
-		}},
+		Variants: []Variant{
+			{
+				Needs: append([]string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) (` + gpuPods + ` or ` + claimPods + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"},
+				Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ` + gpuPods,
+			},
+		},
 	},
 	{
 		Name: "node_gpu_allocatable", Kind: Range, Source: KubeStateMetrics, Unit: "GPUs or MIG slices",

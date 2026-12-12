@@ -32,7 +32,13 @@ sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) 
 
 Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.
 
-Needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`:
+Variant 1 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}) or (max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})))
+```
+
+Variant 2 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`:
 
 ```promql
 max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}))
@@ -42,7 +48,13 @@ max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namesp
 
 How many times the containers of each pod that requested GPUs restarted in the window. Only pods with a restart are returned.
 
-Needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`:
+Variant 1 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+```
+
+Variant 2 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`:
 
 ```promql
 (sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW])))
@@ -52,7 +64,13 @@ Needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_r
 
 Why a container of each pod that requested GPUs last terminated, such as OOMKilled or Error. kube-state-metrics marks the metric experimental and exports it only for containers that have terminated, so the signal is skipped on a cluster where none has.
 
-Needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`:
+Variant 1 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+```
+
+Variant 2 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`:
 
 ```promql
 max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW])))
