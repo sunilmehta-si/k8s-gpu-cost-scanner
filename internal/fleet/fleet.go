@@ -101,6 +101,9 @@ type Node struct {
 	SlotShare float64 `json:"slot_share"`
 	// DRA is true for a node that offered GPUs through ResourceSlices, by Dynamic Resource Allocation.
 	DRA bool `json:"dra,omitempty"`
+	// SlicesUnchecked is true for such a node when the DCGM exporter reported none of its GPUs, so the devices
+	// its ResourceSlices list could not be checked against the GPUs it has.
+	SlicesUnchecked bool `json:"slices_unchecked,omitempty"`
 	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
 	whole map[int64]float64
 	// draMIG marks a node whose claims hold MIG devices: its free whole GPUs are not known.

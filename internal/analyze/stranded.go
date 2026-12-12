@@ -38,6 +38,11 @@ func (a *analysis) stranded() {
 		if offered <= 0 || left < a.t.MinStrandedHours {
 			continue
 		}
+		// A node whose ResourceSlices could not be checked against its GPUs may list several devices for one
+		// GPU: what is left of that count is not known to be GPUs, and is no finding.
+		if n.SlicesUnchecked {
+			continue
+		}
 		ev := []string{
 			fmt.Sprintf("offered %s (%s GPUs at most); pods requested %s, %s on average",
 				hrs(offered), offeredText(n), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),

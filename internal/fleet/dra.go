@@ -266,9 +266,10 @@ func (f *Fleet) offerDRADevices(s *snapshot.Snapshot) {
 		}
 		n.DRA = true
 		if limit == 0 {
+			n.SlicesUnchecked = true
 			f.note("node %s offers GPUs through Dynamic Resource Allocation and the DCGM exporter reported none of its GPUs: "+
 				"every device in its ResourceSlices is counted as a whole GPU, which is too many if it publishes MIG "+
-				"devices or has dynamic MIG or passthrough on", name)
+				"devices or has dynamic MIG or passthrough on, so the GPUs no pod claimed on it are not reported", name)
 		}
 	}
 	// On a node whose GPUs are handed out as MIG devices, the whole GPUs left free cannot be told from the count.

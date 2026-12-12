@@ -239,9 +239,12 @@ func TestNodesFromResourceSlices(t *testing.T) {
 	}
 	notes := 0
 	for _, n := range f.Notes {
-		if n == "node n3 offers GPUs through Dynamic Resource Allocation and the DCGM exporter reported none of its GPUs: every device in its ResourceSlices is counted as a whole GPU, which is too many if it publishes MIG devices or has dynamic MIG or passthrough on" {
+		if n == "node n3 offers GPUs through Dynamic Resource Allocation and the DCGM exporter reported none of its GPUs: every device in its ResourceSlices is counted as a whole GPU, which is too many if it publishes MIG devices or has dynamic MIG or passthrough on, so the GPUs no pod claimed on it are not reported" {
 			notes++
 		}
+	}
+	if !f.Nodes["n3"].SlicesUnchecked || f.Nodes["n1"].SlicesUnchecked || f.Nodes["n2"].SlicesUnchecked {
+		t.Error("only n3's slices could not be checked against its GPUs")
 	}
 	if notes != 1 {
 		t.Errorf("notes = %q", f.Notes)
