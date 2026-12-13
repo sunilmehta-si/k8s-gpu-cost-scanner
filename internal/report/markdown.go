@@ -18,6 +18,9 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 
 	b.printf("| | |\n|---|---|\n")
 	b.printf("| GPU-hours offered / requested | %s / %s (%s) |\n", hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
+	if line := draLine(r); line != "" {
+		b.printf("| Dynamic Resource Allocation | %s |\n", cell(strings.TrimPrefix(line, "Dynamic Resource Allocation: ")))
+	}
 	if s.MeasuredGPUHours > 0 {
 		b.printf("| GPU activity | %s |\n", pct(s.Activity))
 	}
@@ -95,6 +98,16 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 			b.printf("| %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
 				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
 				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		b.printf("\n")
+	}
+
+	if len(r.Pools) > 0 {
+		b.printf("### Node pools\n\n| Pool | Capacity | GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|---|\n")
+		for _, p := range r.Pools {
+			b.printf("| %s | %s | %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(poolCell(p.Pool)), capacityCell(p.Capacity), gpuCell(p.GPU), p.Nodes,
+				trimFloat(p.GPUs), hours(p.OfferedGPUHours), hours(p.RequestedGPUHours), share(p.RequestedGPUHours, p.OfferedGPUHours),
+				activityCell(p.Activity, p.Measured), costCell(p.Cost, p.Priced, r.Currency), hours(p.WasteGPUHours))
 		}
 		b.printf("\n")
 	}

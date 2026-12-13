@@ -63,6 +63,36 @@ const (
 
 const gpuResources = `resource=~"nvidia_com_gpu|nvidia_com_mig_.+"`
 
+// claimPods selects the pods that held GPUs through a ResourceClaim at any time in the window, and claimPodsNow
+// those that hold some at the step: the pods of Dynamic Resource Allocation, which request no GPU resource and
+// so are not among gpuPods.
+const (
+	claimPods = `(max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") ` +
+		`and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}[$WINDOW])))`
+	claimPodsNow = `(max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") ` +
+		`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}))`
+)
+
+// claimMetrics are the metrics claimPods needs.
+var claimMetrics = []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info"}
+
+// poolLabels are the node labels that name a node's pool and its kind of capacity, as kube-state-metrics spells
+// them: every character outside letters, digits and underscores becomes an underscore, and camelCase becomes
+// snake_case, so eks.amazonaws.com/capacityType is label_eks_amazonaws_com_capacity_type.
+const poolLabels = `label_karpenter_sh_nodepool, label_karpenter_sh_capacity_type, ` +
+	`label_cloud_google_com_gke_nodepool, label_cloud_google_com_gke_spot, label_cloud_google_com_gke_preemptible, label_cloud_google_com_gke_provisioning, ` +
+	`label_eks_amazonaws_com_nodegroup, label_eks_amazonaws_com_capacity_type, ` +
+	`label_kubernetes_azure_com_agentpool, label_agentpool, label_kubernetes_azure_com_priority, label_kubernetes_azure_com_scalesetpriority`
+
+// draGPUs selects the devices of NVIDIA's DRA driver for GPUs.
+const draGPUs = `driver="gpu.nvidia.com"`
+
+// draClaimPods is, at each step, one series for each pair of a ResourceClaim holding GPUs and a running pod it is
+// reserved for. kube-state-metrics names the pod in the claim's consumer_name label.
+const draClaimPods = `max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) ` +
+	`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `} ` +
+	`and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)`
+
 // gpuPods selects the pods that requested GPUs at any time in the window, to keep to them a query over every pod
 // of the cluster.
 const gpuPods = `(max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{` + gpuResources + `}[$WINDOW])))`
@@ -89,23 +119,51 @@ var Catalog = []Signal{
 		}},
 	},
 	{
+		Name: "pod_ready", Kind: Range, Source: KubeStateMetrics, Unit: "0 or 1",
+		Doc: "Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. " +
+			"A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.",
+		Variants: []Variant{
+			{
+				Needs: append([]string{"kube_pod_status_ready", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}) or ` + claimPodsNow + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_status_ready", "kube_pod_container_resource_requests"},
+				Query: `max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{` + gpuResources + `}))`,
+			},
+		},
+	},
+	{
 		Name: "pod_restarts", Kind: Instant, Source: KubeStateMetrics, Unit: "restarts",
 		Doc: "How many times the containers of each pod that requested GPUs restarted in the window. Only pods " +
 			"with a restart are returned.",
-		Variants: []Variant{{
-			Needs: []string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"},
-			Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ` + gpuPods,
-		}},
+		Variants: []Variant{
+			{
+				// On a cluster with ResourceClaims, the pods that hold GPUs through one count too.
+				Needs: append([]string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) (` + gpuPods + ` or ` + claimPods + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_container_status_restarts_total", "kube_pod_container_resource_requests"},
+				Query: `(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ` + gpuPods,
+			},
+		},
 	},
 	{
 		Name: "pod_last_terminated", Kind: Instant, Source: KubeStateMetrics,
 		Doc: "Why a container of each pod that requested GPUs last terminated, such as OOMKilled or Error. " +
 			"kube-state-metrics marks the metric experimental and exports it only for containers that have " +
 			"terminated, so the signal is skipped on a cluster where none has.",
-		Variants: []Variant{{
-			Needs: []string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"},
-			Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ` + gpuPods,
-		}},
+		Variants: []Variant{
+			{
+				Needs: append([]string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"}, claimMetrics...),
+				Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) (` + gpuPods + ` or ` + claimPods + `)`,
+			},
+			{
+				Needs: []string{"kube_pod_container_status_last_terminated_reason", "kube_pod_container_resource_requests"},
+				Query: `max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ` + gpuPods,
+			},
+		},
 	},
 	{
 		Name: "node_gpu_allocatable", Kind: Range, Source: KubeStateMetrics, Unit: "GPUs or MIG slices",
@@ -113,6 +171,53 @@ var Catalog = []Signal{
 		Variants: []Variant{{
 			Needs: []string{"kube_node_status_allocatable"},
 			Query: `max by (node, resource) (kube_node_status_allocatable{` + gpuResources + `})`,
+		}},
+	},
+	{
+		Name: "dra_claim_devices", Kind: Range, Source: KubeStateMetrics, Unit: "1 per device",
+		Doc: "The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic " +
+			"Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with " +
+			"its pool, which that driver names after the node, and its device name. kube-state-metrics exports " +
+			"ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.",
+		Variants: []Variant{{
+			Needs: []string{"kube_resourceclaim_status_allocation_device_info"},
+			Query: `max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{` + draGPUs + `})`,
+		}},
+	},
+	{
+		Name: "dra_claim_pods", Kind: Range, Source: KubeStateMetrics, Unit: "1 per pod",
+		Doc: "The running pods each ResourceClaim that holds GPUs is reserved for, with the pod's node. A claim " +
+			"reserved for several pods is shared by them. The claim's status names its pods whether the pod " +
+			"refers to the claim or asked for nvidia.com/gpu and had it met through DRA.",
+		Variants: []Variant{
+			{
+				Needs: []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info", "kube_pod_status_phase", "kube_pod_info"},
+				Query: `(` + draClaimPods + `) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)`,
+			},
+			{
+				Needs: []string{"kube_resourceclaim_status_reserved_for", "kube_resourceclaim_status_allocation_device_info", "kube_pod_status_phase"},
+				Query: draClaimPods,
+			},
+		},
+	},
+	{
+		Name: "pod_resource_claims", Kind: Instant, Source: KubeStateMetrics, Unit: "claims",
+		Doc: "The pods that referred to a ResourceClaim in the window, and to how many. kube-state-metrics exports " +
+			"this with its pod metrics, so it is there on a cluster whose ResourceClaims themselves are not " +
+			"exported: the scan then says that it cannot see what those pods hold.",
+		Variants: []Variant{{
+			Needs: []string{"kube_pod_resourceclaim_info"},
+			Query: `count by (namespace, pod) (last_over_time(kube_pod_resourceclaim_info[$WINDOW]))`,
+		}},
+	},
+	{
+		Name: "node_dra_devices", Kind: Range, Source: KubeStateMetrics, Unit: "devices",
+		Doc: "The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or " +
+			"passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at " +
+			"the GPUs the DCGM exporter reports on the node. Needs resourceslices in kube-state-metrics' --resources.",
+		Variants: []Variant{{
+			Needs: []string{"kube_resourceslice_devices"},
+			Query: `sum by (node, pool) (max by (resourceslice, node, pool) (kube_resourceslice_devices{` + draGPUs + `}))`,
 		}},
 	},
 	{
@@ -134,11 +239,13 @@ var Catalog = []Signal{
 	{
 		Name: "node_labels", Kind: Instant, Source: KubeStateMetrics,
 		Doc: "Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the " +
-			"DCGM exporter does not name them, and GPU Feature Discovery's sharing labels, so a time-sliced GPU's " +
-			"replicas count as shares of one GPU.",
+			"DCGM exporter does not name them; GPU Feature Discovery's sharing labels, so a time-sliced GPU's " +
+			"replicas count as shares of one GPU; and the labels GKE, EKS, AKS and Karpenter put on a node for its " +
+			"node pool and for whether it is spot capacity.",
 		Variants: []Variant{{
 			Needs: []string{"kube_node_labels"},
-			Query: `max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[$WINDOW]))`,
+			Query: `max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy, ` +
+				poolLabels + `) (last_over_time(kube_node_labels[$WINDOW]))`,
 		}},
 	},
 	{

@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.4.0] - 2026-12-13
+
+### Added
+- GPUs handed out through Dynamic Resource Allocation are counted. A pod that holds GPUs through a ResourceClaim
+  requests no `nvidia.com/gpu`, and a node that publishes them in ResourceSlices advertises none; both were
+  invisible before. gpucost reads the claims and slices of NVIDIA's DRA driver from kube-state-metrics 2.21
+  (`kube_resourceclaim_status_allocation_device_info`, `kube_resourceclaim_status_reserved_for`,
+  `kube_resourceslice_devices`): whole GPUs and MIG devices, a claim shared by several pods counted once, a
+  request met through DRA not counted twice, and a node's device count capped at the GPUs the DCGM exporter
+  reports. Findings name the claim, the report says how much of the fleet holds GPUs this way, and
+  `record --redact` replaces claim and pool names. Tested on synthetic metrics against a real Prometheus, not on a
+  cluster with GPUs: see the methodology.
+- `gpucost trend REPORT.json...` lines up two or more saved JSON reports by their windows: the waste a day in
+  each, drawn as a row of bars; the waste by rule in the first against the latest; how long each finding of the
+  latest report has stood and what it wasted in that time; and what was resolved since the first. Windows of
+  different lengths compare by the day and as a share of the GPU-hours offered. Output as a table, Markdown, JSON
+  (schema `gpucost.trend/v1`) or CSV with one row for each report. `--fail-over-share` exits 3 when the latest
+  report wastes more than that share of the GPU-hours offered, and `--fail-on-rising N` when the waste a day rose
+  in each of the last N reports.
+- Node pools. gpucost reads each node's pool, and whether it is spot, on-demand or reserved capacity, from the
+  node labels Karpenter, GKE, EKS and AKS set, when kube-state-metrics exports them
+  (`--metric-labels-allowlist=nodes=[...]`). The report gains a node pools table in the table, Markdown, HTML and
+  JSON formats, `-o prometheus` writes `gpucost_pool_*` series, a GPU004 finding names the node's pool, and
+  `record --redact` replaces pool names.
+- GPU014, node pool could run on fewer nodes: a pool of two nodes or more whose pods, each placed whole and the
+  largest first, would have fitted on fewer of its nodes at every step of the window. The finding gives the nodes
+  to spare and their node-hours. It is advice and counts no waste, since GPU004 counts the same GPU-hours node by
+  node. Pools of mixed node sizes, MIG slices or shared GPUs are not judged.
+- A price for a node pool, `pool:NAME` in the price file or `--price pool:NAME=0.28`, which comes before every
+  other price: a spot pool no longer has to be priced at its GPU model's on-demand rate.
+- `gpucost doctor` says how many nodes it found a pool for, and lists the labels to export when it found none.
+- Blind spot B006: pods refer to ResourceClaims and kube-state-metrics exports none, so their GPUs are in no
+  figure.
+- `gpucost doctor` says whether ResourceClaims and ResourceSlices are exported and whether the DCGM exporter names
+  the pods that hold GPUs through claims, with what to turn on.
+- GPU013, pod held GPUs while not ready: a pod that was Running and not Ready for `--min-hours` or more while it
+  held GPUs, such as a model server whose readiness check never passes or one that takes hours to load. A Service
+  sends it no request. The hours it was not ready count as waste when its GPUs were idle in them; a pod whose GPUs
+  worked meanwhile gets the finding with no waste. Reads `kube_pod_status_ready`.
+- `gpucost doctor` says whether pod readiness is reported and how many GPU pods stayed not Ready.
+
+### Changed
+- The note for a signal that was skipped names the least the signal needs, not every combination of metrics it
+  could have used.
+
+### Fixed
+- A report's figures could differ in their last digits from one run to the next on the same snapshot: unrequested
+  GPU-hours and a pod's power were added up in the order Go walks a map, which changes each run. They are now added
+  in a fixed order, and a test analyses each recorded fleet sixty times and wants one report.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added

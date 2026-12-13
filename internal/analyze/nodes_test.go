@@ -1,6 +1,10 @@
 package analyze
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+)
 
 func TestNodes(t *testing.T) {
 	w := newWorld(t)
@@ -78,7 +82,7 @@ func TestGPUModels(t *testing.T) {
 // The methodology's account of the tables: the nodes' waste adds up to the total, and the namespaces' to the total
 // less the GPUs no pod requested, which belong to no namespace.
 func TestTablesAgreeWithTheTotal(t *testing.T) {
-	for _, name := range []string{"demo", "servers", "faults"} {
+	for _, name := range []string{"demo", "servers", "faults", "dra", "pools"} {
 		r := scenarioReport(t, name)
 		var nodes, namespaces, workloads, models, stranded, byRule float64
 		for _, n := range r.Nodes {
@@ -105,6 +109,99 @@ func TestTablesAgreeWithTheTotal(t *testing.T) {
 		if !near(nodes, total) || !near(models, total) || !near(byRule, total) || !near(namespaces, total-stranded) || !near(workloads, total-stranded) {
 			t.Errorf("%s: total %.2f (%.2f of it GPU004), nodes %.2f, GPU models %.2f, rules %.2f, namespaces %.2f, workloads %.2f",
 				name, total, stranded, nodes, models, byRule, namespaces, workloads)
+		}
+	}
+}
+
+// pool labels a node of the world as kube-state-metrics would: with its pool and how it is bought.
+func (w *world) pool(node string, labels ...string) {
+	l := prom.Labels{"node": node}
+	for i := 0; i+1 < len(labels); i += 2 {
+		l[labels[i]] = labels[i+1]
+	}
+	for i, smp := range w.s.Instant["node_labels"] {
+		if smp.Labels["node"] == node {
+			for k, v := range l {
+				w.s.Instant["node_labels"][i].Labels[k] = v
+			}
+			return
+		}
+	}
+	w.s.Instant["node_labels"] = append(w.s.Instant["node_labels"], prom.Sample{Labels: l, Value: 1})
+}
+
+func TestPools(t *testing.T) {
+	w := newWorld(t)
+	// A spot pool of two H100 nodes, one full and busy and one half requested and idle; an on-demand pool of one
+	// node; and a node no label names a pool for.
+	w.node("h1", "NVIDIA-H100-80GB-HBM3", 2)
+	w.node("h2", "NVIDIA-H100-80GB-HBM3", 2)
+	w.node("l1", "NVIDIA-L4", 4)
+	w.node("x1", "", 1)
+	w.pool("h1", "label_karpenter_sh_nodepool", "train-spot", "label_karpenter_sh_capacity_type", "spot")
+	w.pool("h2", "label_karpenter_sh_nodepool", "train-spot", "label_karpenter_sh_capacity_type", "spot")
+	w.pool("l1", "label_eks_amazonaws_com_nodegroup", "serve", "label_eks_amazonaws_com_capacity_type", "ON_DEMAND")
+	w.pod("ml", "trainer-0", "h1", "", 2, always)
+	w.gpu("ml", "trainer-0", "0", constant(0.8))
+	w.gpu("ml", "trainer-0", "1", constant(0.8))
+	w.pod("research", "notebook-0", "h2", "", 1, always)
+	w.gpu("research", "notebook-0", "0", constant(0))
+	w.pod("ml", "server-0", "l1", "server", 4, always)
+	w.pod("ml", "solo-0", "x1", "", 1, always)
+
+	r := w.run()
+	if len(r.Pools) != 3 {
+		t.Fatalf("pools = %+v", r.Pools)
+	}
+	// The pool with the most unrequested GPU-hours first: train-spot has 11, the others none, and tie by name.
+	spot, none, serve := r.Pools[0], r.Pools[1], r.Pools[2]
+	if spot.Pool != "train-spot" || spot.Capacity != "spot" || spot.GPU != "h100-80gb" || spot.Nodes != 2 || spot.GPUs != 4 ||
+		!near(spot.OfferedGPUHours, 44) || !near(spot.RequestedGPUHours, 33) || !spot.Measured || !near(spot.Activity, 1.6/3) || !near(spot.WasteGPUHours, 22) {
+		t.Errorf("train-spot = %+v", spot)
+	}
+	if serve.Pool != "serve" || serve.Capacity != "on-demand" || serve.GPU != "l4" || serve.Nodes != 1 || !near(serve.RequestedGPUHours, 44) || serve.Measured {
+		t.Errorf("serve = %+v", serve)
+	}
+	if none.Pool != "" || none.Capacity != "" || none.Nodes != 1 || none.GPU != "unknown" {
+		t.Errorf("the nodes of no pool = %+v", none)
+	}
+	for _, n := range r.Nodes {
+		if want := map[string]string{"h1": "train-spot", "h2": "train-spot", "l1": "serve", "x1": ""}[n.Node]; n.Pool != want {
+			t.Errorf("node %s in pool %q", n.Node, n.Pool)
+		}
+	}
+	// The pools' figures are the nodes' added up.
+	var offered, waste, poolOffered, poolWaste float64
+	for _, n := range r.Nodes {
+		offered, waste = offered+n.OfferedGPUHours, waste+n.WasteGPUHours
+	}
+	for _, p := range r.Pools {
+		poolOffered, poolWaste = poolOffered+p.OfferedGPUHours, poolWaste+p.WasteGPUHours
+	}
+	if !near(poolOffered, offered) || !near(poolWaste, waste) {
+		t.Errorf("pools offer %v and waste %v; nodes %v and %v", poolOffered, poolWaste, offered, waste)
+	}
+
+	// A pool whose nodes are bought two ways, or hold two products, says mixed.
+	w.pool("l1", "label_karpenter_sh_nodepool", "train-spot", "label_karpenter_sh_capacity_type", "on-demand")
+	r = w.run()
+	if p := r.Pools[0]; p.Pool != "train-spot" || p.Capacity != "mixed" || p.GPU != "mixed" || p.Nodes != 3 {
+		t.Errorf("mixed pool = %+v", p)
+	}
+}
+
+// A fleet whose node labels name no pool has no pools table, in the report or in its JSON.
+func TestNoPoolsWithoutLabels(t *testing.T) {
+	w := newWorld(t)
+	w.node("h1", "NVIDIA-H100-80GB-HBM3", 2)
+	w.pod("ml", "trainer-0", "h1", "", 2, always)
+	if r := w.run(); r.Pools != nil {
+		t.Errorf("pools = %+v", r.Pools)
+	}
+	// The recorded fleets without pool labels.
+	for _, name := range []string{"demo", "servers", "faults", "dra"} {
+		if r := scenarioReport(t, name); len(r.Pools) != 0 {
+			t.Errorf("%s: pools = %+v", name, r.Pools)
 		}
 	}
 }

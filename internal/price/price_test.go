@@ -94,6 +94,50 @@ func TestResolveOrder(t *testing.T) {
 	}
 }
 
+// A price for a node pool is the most specific there is: a pool is bought one way, and a spot pool of L4s does not
+// cost what an on-demand one does.
+func TestPriceByNodePool(t *testing.T) {
+	f := &fleet.Fleet{Nodes: map[string]*fleet.Node{
+		"spot-1":   {Name: "spot-1", Product: "l4", InstanceType: "g6.xlarge", Pool: "inference-spot", Capacity: "spot"},
+		"spot-2":   {Name: "spot-2", Product: "l4", InstanceType: "g6.xlarge", Pool: "inference-spot", Capacity: "spot"},
+		"demand-1": {Name: "demand-1", Product: "l4", InstanceType: "g6.xlarge", Pool: "research", Capacity: "on-demand"},
+		"no-pool":  {Name: "no-pool", Product: "l4"},
+	}}
+	s := snapshot.New("t", "synthetic", snapshot.Window{})
+	tb := NewTable()
+	if err := tb.readCSV(strings.NewReader("gpu,price_per_gpu_hour,note\nl4,0.70,on demand\ninstance:g6.xlarge,0.80,on demand\npool: inference-spot ,0.28,last month's spot average\n"), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.Len() != 3 {
+		t.Errorf("%d prices", tb.Len())
+	}
+	b := Resolve(tb, f, s)
+	for node, want := range map[string]float64{"spot-1": 0.28, "spot-2": 0.28, "demand-1": 0.80, "no-pool": 0.70} {
+		if p, ok := b.For(node); !ok || p.PerGPUHour != want {
+			t.Errorf("%s = %+v, want %v", node, p, want)
+		}
+	}
+	if p, _ := b.For("spot-1"); !strings.Contains(p.Source, "(node pool inference-spot)") {
+		t.Errorf("source = %q", p.Source)
+	}
+	// On the command line too, over the file.
+	if err := tb.ParseFlag("pool:inference-spot=0.31"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := Resolve(tb, f, s).For("spot-2"); p.PerGPUHour != 0.31 || !strings.Contains(p.Source, "--price pool:inference-spot") {
+		t.Errorf("spot-2 = %+v", p)
+	}
+	// A pool's price is no price for a node with no pool, and "pool:" alone names none.
+	if err := NewTable().Set("pool:", 1, "t"); err == nil {
+		t.Error(`"pool:" accepted`)
+	}
+	only := NewTable()
+	only.Set("pool:research", 1, "t")
+	if _, ok := Resolve(only, f, s).For("no-pool"); ok {
+		t.Error("a node of no pool priced by a pool")
+	}
+}
+
 // TestExamplePricesLoad keeps examples/prices.csv valid.
 func TestExamplePricesLoad(t *testing.T) {
 	tb := NewTable()

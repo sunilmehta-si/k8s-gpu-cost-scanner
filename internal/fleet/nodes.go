@@ -2,6 +2,7 @@ package fleet
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/gpu"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
@@ -53,6 +54,12 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 			n.InstanceType = smp.Labels["label_node_kubernetes_io_instance_type"]
 		}
 		n.SlotShare = slotShare(smp.Labels, n.Offered["nvidia_com_gpu"])
+		if n.Pool == "" {
+			n.Pool = poolOf(smp.Labels)
+		}
+		if n.Capacity == "" {
+			n.Capacity = capacityOf(smp.Labels)
+		}
 	}
 	for _, smp := range s.Instant["opencost_gpu_hourly"] {
 		if n, ok := f.Nodes[smp.Labels["node"]]; ok && n.InstanceType == "" {
@@ -145,4 +152,50 @@ func (f *Fleet) slotShare(node string) float64 {
 		return n.SlotShare
 	}
 	return 1
+}
+
+// poolOf reads a node's pool from its labels. Karpenter's NodePool comes first: a node it launched is in no
+// managed node group. Then GKE's node pool, EKS's managed node group, and AKS's agent pool under its current and
+// its older label.
+func poolOf(l map[string]string) string {
+	for _, k := range []string{
+		"label_karpenter_sh_nodepool", "label_cloud_google_com_gke_nodepool", "label_eks_amazonaws_com_nodegroup",
+		"label_kubernetes_azure_com_agentpool", "label_agentpool",
+	} {
+		if v := l[k]; v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// capacityOf reads how a node is bought from its labels, in one spelling whatever the cloud's: Karpenter's
+// capacity type (spot, on-demand, reserved), EKS's (SPOT, ON_DEMAND, CAPACITY_BLOCK), GKE's marks for Spot and
+// preemptible VMs, and AKS's priority (spot, regular). A node with none of them is "": GKE and older AKS label
+// only what is not on demand, so their on-demand nodes cannot be told from nodes whose labels are not exported.
+func capacityOf(l map[string]string) string {
+	for _, k := range []string{"label_karpenter_sh_capacity_type", "label_eks_amazonaws_com_capacity_type"} {
+		if v := l[k]; v != "" {
+			return strings.ReplaceAll(strings.ToLower(v), "_", "-")
+		}
+	}
+	switch {
+	case l["label_cloud_google_com_gke_spot"] == "true":
+		return "spot"
+	case l["label_cloud_google_com_gke_preemptible"] == "true":
+		return "preemptible"
+	}
+	if v := l["label_cloud_google_com_gke_provisioning"]; v != "" {
+		return strings.ToLower(v)
+	}
+	for _, k := range []string{"label_kubernetes_azure_com_priority", "label_kubernetes_azure_com_scalesetpriority"} {
+		switch v := strings.ToLower(l[k]); v {
+		case "":
+		case "regular":
+			return "on-demand"
+		default:
+			return v
+		}
+	}
+	return ""
 }

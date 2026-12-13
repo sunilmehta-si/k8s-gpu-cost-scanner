@@ -37,6 +37,13 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	b.printf("GPU fleet\n")
 	b.printf("  %s · %s · %s GPU-hours offered · %s requested (%s)\n",
 		plural(s.Nodes, "node"), plural(s.Pods, "GPU pod"), hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
+	for i, part := range draParts(r) {
+		if i == 0 {
+			b.printf("  Dynamic Resource Allocation: %s\n", part)
+		} else {
+			b.printf("  %s%s\n", strings.Repeat(" ", len("Dynamic Resource Allocation: ")), part)
+		}
+	}
 	if s.MeasuredGPUHours > 0 {
 		b.printf("  GPU activity %s, over the %s of requested GPU-hours DCGM measured\n", pct(s.Activity), share(s.MeasuredGPUHours, s.RequestedGPUHours))
 	}
@@ -163,6 +170,17 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 			fmt.Fprintf(tw, "  %s\t%d\t%s\t%s\t%s (%s)\t%s\t%s\t%s\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
 				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
 				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
+		}
+		tw.Flush()
+	}
+	if len(r.Pools) > 0 {
+		b.printf("\nNode pools\n")
+		tw := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+		fmt.Fprintf(tw, "  POOL\tCAPACITY\tGPU\tNODES\tGPUS\tOFFERED\tREQUESTED\tACTIVITY\tCOST\tWASTE GPU-HOURS\n")
+		for _, p := range r.Pools {
+			fmt.Fprintf(tw, "  %s\t%s\t%s\t%d\t%s\t%s\t%s (%s)\t%s\t%s\t%s\n", truncate(poolCell(p.Pool), 40), capacityCell(p.Capacity), gpuCell(p.GPU), p.Nodes,
+				trimFloat(p.GPUs), hours(p.OfferedGPUHours), hours(p.RequestedGPUHours), share(p.RequestedGPUHours, p.OfferedGPUHours),
+				activityCell(p.Activity, p.Measured), costCell(p.Cost, p.Priced, r.Currency), hours(p.WasteGPUHours))
 		}
 		tw.Flush()
 	}
@@ -451,4 +469,44 @@ func ruleCost(rw analyze.RuleWaste, currency string) string {
 		return "at least " + money(rw.WasteCost, currency)
 	}
 	return "unpriced"
+}
+
+// draParts says how much of the fleet hands out its GPUs through Dynamic Resource Allocation: a part for the pods
+// and a part for the nodes, and none on a fleet that does not use it.
+func draParts(r *analyze.Report) []string {
+	s := r.Summary
+	var parts []string
+	if s.ClaimPods > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %s held GPUs through ResourceClaims (%s of the requested GPU-hours)",
+			s.ClaimPods, plural(s.Pods, "GPU pod"), share(s.ClaimGPUHours, s.RequestedGPUHours)))
+	}
+	if s.DRANodes > 0 {
+		parts = append(parts, fmt.Sprintf("%d of %s offered GPUs through ResourceSlices alone", s.DRANodes, plural(s.Nodes, "node")))
+	}
+	return parts
+}
+
+// draLine is draParts on one line, or "".
+func draLine(r *analyze.Report) string {
+	parts := draParts(r)
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Dynamic Resource Allocation: " + strings.Join(parts, " · ")
+}
+
+// poolCell names a pool, and the nodes no label named a pool for.
+func poolCell(pool string) string {
+	if pool == "" {
+		return "(no pool label)"
+	}
+	return pool
+}
+
+// capacityCell is how a pool is bought, or a dash when no label said.
+func capacityCell(capacity string) string {
+	if capacity == "" {
+		return "-"
+	}
+	return capacity
 }

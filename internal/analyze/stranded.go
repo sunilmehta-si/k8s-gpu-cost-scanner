@@ -11,7 +11,8 @@ import (
 // they never overlap the pod rules. Every pod on the node counts, whatever namespaces the scan is limited to.
 func (a *analysis) stranded() {
 	requested := map[string]float64{}
-	for _, p := range a.f.Pods {
+	// In a fixed order: a sum of floats depends on it in its last digits, and a report must not vary by run.
+	for _, p := range a.f.SortedPods() {
 		eq, _ := a.f.GPUEquivalents(p)
 		requested[p.Node] += eq
 	}
@@ -37,6 +38,11 @@ func (a *analysis) stranded() {
 		if offered <= 0 || left < a.t.MinStrandedHours {
 			continue
 		}
+		// A node whose ResourceSlices could not be checked against its GPUs may list several devices for one
+		// GPU: what is left of that count is not known to be GPUs, and is no finding.
+		if n.SlicesUnchecked {
+			continue
+		}
 		ev := []string{
 			fmt.Sprintf("offered %s (%s GPUs at most); pods requested %s, %s on average",
 				hrs(offered), offeredText(n), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),
@@ -47,6 +53,14 @@ func (a *analysis) stranded() {
 		} else if l := loose[n.Name]; l != nil {
 			ev = append(ev, fmt.Sprintf("the DCGM exporter measured the node's GPUs for %s of that: they averaged %s activity",
 				hrs(math.Min(l.steps*stepHours, left)), pct(l.activity/l.steps)))
+		}
+		if n.Pool != "" {
+			// The pool is what an owner resizes: name it, and how its nodes are bought.
+			line := "the node is in node pool " + n.Pool
+			if n.Capacity != "" {
+				line += " (" + n.Capacity + " capacity)"
+			}
+			ev = append(ev, line)
 		}
 		fd := Finding{
 			Rule: "GPU004", Slug: "stranded-gpus", Title: "GPUs no pod requested",

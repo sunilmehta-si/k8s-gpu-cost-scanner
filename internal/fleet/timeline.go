@@ -30,7 +30,7 @@ func (f *Fleet) Timeline(pods []*Pod) []Moment {
 		return l
 	}
 	stepHours := f.Window.StepHours()
-	for _, n := range f.Nodes {
+	for _, n := range f.SortedNodes() {
 		slotHours := 0.0
 		for _, v := range n.slots {
 			slotHours += v * stepHours

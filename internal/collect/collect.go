@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -148,8 +149,25 @@ func Collect(ctx context.Context, q Querier, w snapshot.Window, opts Options) (*
 
 func needsList(s signals.Signal) string {
 	var names []string
-	for _, v := range s.Variants {
-		names = append(names, strings.Join(v.Needs, "+"))
+	for i, v := range s.Variants {
+		// A variant that needs all another does and more adds no way to have the signal: naming it would send
+		// the reader after metrics the signal can do without.
+		more := false
+		for j, o := range s.Variants {
+			more = more || (i != j && len(o.Needs) < len(v.Needs) && containsAll(v.Needs, o.Needs))
+		}
+		if !more {
+			names = append(names, strings.Join(v.Needs, "+"))
+		}
 	}
 	return strings.Join(names, ", ")
+}
+
+func containsAll(have, want []string) bool {
+	for _, w := range want {
+		if !slices.Contains(have, w) {
+			return false
+		}
+	}
+	return true
 }

@@ -26,6 +26,7 @@ type htmlView struct {
 	Accepted []htmlFinding
 	Chart    *hourChart
 	Energy   []string
+	DRA      string
 	Monthly  string
 	Rules    []analyze.RuleWaste
 }
@@ -40,7 +41,7 @@ type htmlFinding struct {
 func newHTMLView(r *analyze.Report) htmlView {
 	s := r.Summary
 	v := htmlView{R: r, Window: fmt.Sprintf("%s window ending %s", windowText(r), r.Window.End.Format("2006-01-02 15:04 MST")),
-		Chart: newHourChart(r), Energy: energyLines(r), Monthly: monthly(r), Rules: rulesWorthATable(r)}
+		Chart: newHourChart(r), Energy: energyLines(r), Monthly: monthly(r), Rules: rulesWorthATable(r), DRA: draLine(r)}
 	waste := htmlTile{Label: "Recoverable waste", Value: hours(s.WasteGPUHours) + " GPU-hours", Note: findingCounts(s.Findings)}
 	if s.PricedShare > 0 {
 		waste.Value, waste.Note = money(s.WasteCost, r.Currency), hours(s.WasteGPUHours)+" GPU-hours · "+findingCounts(s.Findings)
@@ -231,7 +232,7 @@ func niceStep(v float64) float64 {
 func round1(v float64) float64 { return math.Round(v*10) / 10 }
 
 var htmlPage = template.Must(template.New("report").Funcs(template.FuncMap{
-	"hours": hours, "pct": pct, "share": share, "trim": trimFloat, "gpu": gpuCell,
+	"hours": hours, "pct": pct, "share": share, "trim": trimFloat, "gpu": gpuCell, "pool": poolCell, "capacity": capacityCell,
 	"money":    func(v float64, r *analyze.Report) string { return money(v, r.Currency) },
 	"cost":     func(v float64, priced bool, r *analyze.Report) string { return costCell(v, priced, r.Currency) },
 	"activity": activityCell, "energy": energyCell, "tokens": tokensCell,
@@ -319,11 +320,12 @@ footer { color: var(--ink-2); font-size: 12px; }
 <div class="tile"><div class="label">{{.Label}}</div><div class="value">{{.Value}}</div><div class="note">{{.Note}}</div></div>
 {{- end}}
 </div>
-{{- if or .Monthly .Energy (gt .R.Summary.IdleGPUHours 0.0) .Accepted}}
+{{- if or .Monthly .Energy .DRA (gt .R.Summary.IdleGPUHours 0.0) .Accepted}}
 <section>
 <ul>
 {{- if .Monthly}}<li>Waste {{.Monthly}}</li>{{end}}
 {{- range .Energy}}<li>{{.}}</li>{{end}}
+{{- if .DRA}}<li>{{.DRA}}</li>{{end}}
 {{- if gt .R.Summary.IdleGPUHours 0.0}}<li>Idle time in serving pods: {{hours .R.Summary.IdleGPUHours}} GPU-hours (advice: only scaling to zero or sharing recovers it)</li>{{end}}
 {{- if .Accepted}}<li>Accepted findings, in no total above: {{len .Accepted}}{{if gt .R.Summary.AcceptedGPUHours 0.0}} · {{hours .R.Summary.AcceptedGPUHours}} GPU-hours{{end}}</li>{{end}}
 </ul>
@@ -453,6 +455,20 @@ footer { color: var(--ink-2); font-size: 12px; }
 <tbody>
 {{- range .R.GPUModels}}
 <tr><td>{{gpu .GPU}}</td><td class="n">{{.Nodes}}</td><td class="n">{{trim .GPUs}}</td><td class="n">{{hours .OfferedGPUHours}}</td><td class="n">{{hours .RequestedGPUHours}} ({{share .RequestedGPUHours .OfferedGPUHours}})</td><td class="n">{{activity .Activity .Measured}}</td><td class="n">{{cost .Cost .Priced $.R}}</td><td class="n">{{hours .WasteGPUHours}}</td></tr>
+{{- end}}
+</tbody>
+</table>
+</section>
+{{- end}}
+{{- if .R.Pools}}
+
+<section>
+<h2>Node pools</h2>
+<table>
+<thead><tr><th>Pool</th><th>Capacity</th><th>GPU</th><th class="n">Nodes</th><th class="n">GPUs</th><th class="n">Offered</th><th class="n">Requested</th><th class="n">Activity</th><th class="n">Cost</th><th class="n">Waste GPU-hours</th></tr></thead>
+<tbody>
+{{- range .R.Pools}}
+<tr><td>{{pool .Pool}}</td><td>{{capacity .Capacity}}</td><td>{{gpu .GPU}}</td><td class="n">{{.Nodes}}</td><td class="n">{{trim .GPUs}}</td><td class="n">{{hours .OfferedGPUHours}}</td><td class="n">{{hours .RequestedGPUHours}} ({{share .RequestedGPUHours .OfferedGPUHours}})</td><td class="n">{{activity .Activity .Measured}}</td><td class="n">{{cost .Cost .Priced $.R}}</td><td class="n">{{hours .WasteGPUHours}}</td></tr>
 {{- end}}
 </tbody>
 </table>

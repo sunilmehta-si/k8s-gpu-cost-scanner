@@ -16,7 +16,7 @@ gpucost scan --prometheus http://localhost:9090 --prices prices.csv
 Or download a release archive and check it came from this repository's release workflow:
 
 ```bash
-gh attestation verify gpucost-v0.3.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
+gh attestation verify gpucost-v0.4.0-linux-amd64.tar.gz --repo sunilmehta-si/k8s-gpu-cost-scanner
 ```
 
 ## Against a hosted or multi-tenant Prometheus
@@ -103,6 +103,61 @@ changed (0.1 by default).
 does not fail every week for the waste already known. The comparison says when the two reports are hard to
 compare: windows of different length, another gpucost version or other thresholds, or prices in only one.
 
+### Many weeks
+
+`gpucost trend` takes two or more JSON reports, in any order, and lines them up by their windows: the waste a
+day in each, the waste by rule in the first against the latest, and how long each finding of the latest report
+has stood. A finding stands for the unbroken run of reports, back from the latest, that have it.
+
+```bash
+gpucost trend reports/*.json
+```
+
+The same two reports as above:
+
+```text
+$ gpucost trend last-week.json this-week.json
+gpucost trend · 2 reports · 2026-11-01 to 2026-11-08 · http://prometheus
+
+  Waste a day   ██  226.3 → 226.3 GPU-hours (0.0) · $727.41 → $727.41 ($0.00)
+  Wasted        44.8% → 44.8% of the GPU-hours offered
+
+Reports
+  WINDOW ENDING     LENGTH  REQUESTED  ACTIVITY  COST       WASTE GPU-HOURS  WASTE    WASTED  FINDINGS
+  2026-11-01 00:00  1d      461.8      36.7%     $1,449.96  226.3            $727.41  44.8%   7
+  2026-11-08 00:00  1d      317.3      38.9%     $951.43    226.3            $727.41  44.8%   5
+
+Waste by rule, GPU-hours a day
+  RULE    WHAT                                     FIRST  LATEST  CHANGE
+  GPU004  GPUs no pod requested                    43.9   188.4   +144.5
+  GPU003  Engine asleep while holding GPUs         16.8   16.8    0.0
+  GPU008  Model idle for hours at a stretch        13.0   13.0    0.0
+  GPU010  Pod used only some of its GPUs           8.1    8.1     0.0
+  GPU005  More replicas than the peak load needed  96.3   0.0     -96.3
+  GPU001  GPUs held but never used                 24.1   0.0     -24.1
+  GPU002  Model served no traffic                  24.1   0.0     -24.1
+
+Standing findings (5 in the latest report, 4 of them in every report)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-h100-b
+         2 reports, since 2026-11-01 · 164.3 GPU-hours now · 208.2 in all ($833.00)
+  MEDIUM GPU003 Engine asleep while holding GPUs · rl/Deployment/policy-server
+         2 reports, since 2026-11-01 · 16.8 GPU-hours now · 33.7 in all ($23.57)
+  MEDIUM GPU008 Model idle for hours at a stretch · support/Deployment/helpdesk-phi4
+         2 reports, since 2026-11-01 · 13.0 GPU-hours now · 26.0 in all ($18.20)
+  MEDIUM GPU010 Pod used only some of its GPUs · batch/Job/distill-bert
+         2 reports, since 2026-11-01 · 8.1 GPU-hours now · 16.2 in all ($64.67)
+  HIGH   GPU004 GPUs no pod requested · node/gpu-l4-a
+         1 report, since 2026-11-08 · 24.1 GPU-hours now ($16.86)
+
+Resolved since the first report: 3 findings, 144.5 GPU-hours a day then.
+```
+
+Windows of different lengths compare by the day and as a share of the GPU-hours the nodes offered. `-o markdown`
+writes the trend for a job summary, `-o csv` one row for each report for a spreadsheet, and `-o json` everything
+(schema `gpucost.trend/v1`). In CI, `--fail-over-share 0.2` exits 3 when the latest report wastes more than a
+fifth of the GPU-hours offered, and `--fail-on-rising 3` when the waste a day rose in each of the last three
+reports.
+
 ## Offline, and shared
 
 `gpucost record` saves a window's raw metrics; `gpucost scan --snapshot` analyses it later, anywhere, with
@@ -115,6 +170,75 @@ gpucost scan --snapshot week.json.gz --prices prices.csv -o markdown --out week.
 
 `--redact` replaces namespaces, pods, nodes, models and GPU IDs with pseudonyms, the same one wherever a name
 appears, so a snapshot can be shared, with a vendor or in a bug report, and still gives the same findings.
+
+## On a cluster with Dynamic Resource Allocation
+
+Pods that get their GPUs through ResourceClaims request no `nvidia.com/gpu`, so gpucost reads the claims. Two
+things have to be turned on, and `gpucost doctor` checks both:
+
+- kube-state-metrics 2.21.0 or later, with `resourceclaims` and `resourceslices` added to `--resources`. The flag
+  replaces the default list, so name the resources you already use as well, and let its ClusterRole list and
+  watch both in the `resource.k8s.io` API group.
+- The DCGM exporter 4.3.1-4.4.0 or later, started with `--kubernetes-enable-dra` (or `KUBERNETES_ENABLE_DRA=true`),
+  so that a GPU allocated through a claim carries its pod's name.
+
+```console
+$ gpucost doctor
+  ✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims
+  ✓ kube-state-metrics: ResourceSlices exported; 2 nodes offer GPUs through them alone
+```
+
+The report then counts those pods and nodes like any other, names the claim on each finding, and says under its
+totals how much of the fleet holds GPUs this way. Without the first, a pod that refers to a ResourceClaim is a
+blind spot (B006) and its GPUs are in no figure. [How claims are counted](methodology.md#dynamic-resource-allocation).
+
+## Node pools
+
+GPUs are bought and resized by the node pool, so that is where a report has to end up. gpucost reads each node's
+pool, and whether the pool is spot capacity, from the node labels GKE, EKS, AKS and Karpenter set. kube-state-metrics
+exports node labels only when told to, so name the ones your nodes carry:
+
+```text
+--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,karpenter.sh/nodepool,karpenter.sh/capacity-type]
+```
+
+| Where | Pool | Capacity |
+|---|---|---|
+| Karpenter | `karpenter.sh/nodepool` | `karpenter.sh/capacity-type` |
+| GKE | `cloud.google.com/gke-nodepool` | `cloud.google.com/gke-spot`, `cloud.google.com/gke-preemptible` |
+| EKS managed node groups | `eks.amazonaws.com/nodegroup` | `eks.amazonaws.com/capacityType` |
+| AKS | `kubernetes.azure.com/agentpool` | `kubernetes.azure.com/scalesetpriority` |
+
+`gpucost doctor` says how many nodes it found a pool for. With the labels in, the report gains a table of the
+pools and a finding for each pool whose pods would have fitted on fewer of its nodes (GPU014). On the synthetic
+fleet of pools the end-to-end test records, with the spot pool at its own price:
+
+```text
+$ gpucost scan --prometheus http://localhost:9090 --price l4=0.70 --price a100-80gb=3.00 --price pool:inference-spot=0.28
+  MEDIUM GPU014 Node pool could run on fewer nodes · pool/inference-spot
+         - 4 nodes of 4 GPUs each; at the fullest step (Dec 7 00:00 UTC) its pods requested 5 GPUs,
+           which fit on 2 nodes when each pod is placed whole, the largest first
+         - 2 nodes were spare at every step of the window; over the window the nodes its pods did
+           not need add up to 48.2 node-hours, 192.7 GPU-hours
+         - the pool's nodes are spot capacity
+         - these GPU-hours are already counted, node by node, under GPU004: this finding adds no
+           waste
+         → Lower the pool's size, or its autoscaler's minimum, by 2 nodes, and make room first:
+           cordon the emptiest node and let its pods move. For the pods to stay packed afterwards
+           the scheduler has to fill nodes before it spreads: KAI Scheduler bin-packs GPUs by
+           default; the default scheduler needs MostAllocated scoring for nvidia.com/gpu. Keep the
+           spare if it is headroom you want for a node failure or a burst, and accept this finding.
+
+Node pools
+  POOL            CAPACITY   GPU        NODES  GPUS  OFFERED  REQUESTED      ACTIVITY  COST       WASTE GPU-HOURS
+  inference-spot  spot       l4         4      16    385.3    120.4 (31.2%)  69.9%     $107.89    264.9
+  research        on-demand  l4         2      8     192.7    48.2 (25.0%)   70.0%     $134.87    144.5
+  train-a100      on-demand  a100-80gb  3      24    578.0    433.5 (75.0%)  90.0%     $1,734.00  144.5
+```
+
+Each node of `train-a100` has two GPUs free as well, and the pool gets no finding: its jobs take six GPUs each,
+and no two fit on a node of eight. On GKE a pool that is not spot shows no capacity: GKE labels only the nodes
+that are spot or preemptible.
 
 ## When the GPUs work
 
@@ -172,8 +296,8 @@ loop is reported as idle.
 
 A report is a document; to graph waste over months or be paged about it, put its figures back into Prometheus.
 `-o prometheus` writes them in the text format: totals, findings by severity, each finding's waste, and
-per-namespace and per-model figures, all gauges over the scanned window, in base units (GPU-seconds and joules:
-divide by 3,600 for GPU-hours and by 3.6 million for kWh). There are two ways in.
+per-namespace, per-model and per-node-pool figures, all gauges over the scanned window, in base units (GPU-seconds
+and joules: divide by 3,600 for GPU-hours and by 3.6 million for kWh). There are two ways in.
 
 On a machine with the node exporter, write the file into its textfile collector's directory. `--out` replaces the
 file whole, so the collector never reads half of one:

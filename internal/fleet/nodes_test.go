@@ -73,3 +73,55 @@ func TestOfferedGPUHours(t *testing.T) {
 		t.Errorf("offered = %v, want 11", got)
 	}
 }
+
+// The labels each cloud and Karpenter put on a node, as kube-state-metrics spells them, read into one pool name
+// and one spelling of how the node is bought.
+func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		labels         map[string]string
+		pool, capacity string
+	}{
+		{"Karpenter spot", map[string]string{"label_karpenter_sh_nodepool": "gpu-spot", "label_karpenter_sh_capacity_type": "spot"}, "gpu-spot", "spot"},
+		{"Karpenter on demand", map[string]string{"label_karpenter_sh_nodepool": "gpu", "label_karpenter_sh_capacity_type": "on-demand"}, "gpu", "on-demand"},
+		{"Karpenter reserved", map[string]string{"label_karpenter_sh_nodepool": "gpu", "label_karpenter_sh_capacity_type": "reserved"}, "gpu", "reserved"},
+		// eks.amazonaws.com/capacityType, snake-cased by kube-state-metrics, with EKS's upper-case values.
+		{"EKS managed node group", map[string]string{"label_eks_amazonaws_com_nodegroup": "a100-ng", "label_eks_amazonaws_com_capacity_type": "ON_DEMAND"}, "a100-ng", "on-demand"},
+		{"EKS spot", map[string]string{"label_eks_amazonaws_com_nodegroup": "l4-ng", "label_eks_amazonaws_com_capacity_type": "SPOT"}, "l4-ng", "spot"},
+		{"EKS capacity block", map[string]string{"label_eks_amazonaws_com_nodegroup": "h100-ng", "label_eks_amazonaws_com_capacity_type": "CAPACITY_BLOCK"}, "h100-ng", "capacity-block"},
+		{"GKE Spot", map[string]string{"label_cloud_google_com_gke_nodepool": "l4-pool", "label_cloud_google_com_gke_spot": "true", "label_cloud_google_com_gke_provisioning": "spot"}, "l4-pool", "spot"},
+		{"GKE preemptible", map[string]string{"label_cloud_google_com_gke_nodepool": "t4-pool", "label_cloud_google_com_gke_preemptible": "true"}, "t4-pool", "preemptible"},
+		{"GKE provisioning alone", map[string]string{"label_cloud_google_com_gke_nodepool": "p", "label_cloud_google_com_gke_provisioning": "spot"}, "p", "spot"},
+		// GKE marks only what is not on demand.
+		{"GKE on demand", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool"}, "a100-pool", ""},
+		{"AKS spot", map[string]string{"label_kubernetes_azure_com_agentpool": "gpuspot", "label_kubernetes_azure_com_priority": "spot"}, "gpuspot", "spot"},
+		{"AKS regular", map[string]string{"label_kubernetes_azure_com_agentpool": "gpunp", "label_kubernetes_azure_com_priority": "regular"}, "gpunp", "on-demand"},
+		{"AKS older labels", map[string]string{"label_agentpool": "gpuold", "label_kubernetes_azure_com_scalesetpriority": "spot"}, "gpuold", "spot"},
+		// A node Karpenter launched on EKS: its NodePool, and Karpenter's word for the capacity.
+		{"Karpenter on EKS", map[string]string{"label_karpenter_sh_nodepool": "inference", "label_karpenter_sh_capacity_type": "spot", "label_eks_amazonaws_com_capacity_type": "ON_DEMAND"}, "inference", "spot"},
+		{"no labels", map[string]string{"label_nvidia_com_gpu_product": "NVIDIA-L4"}, "", ""},
+	} {
+		if got := poolOf(c.labels); got != c.pool {
+			t.Errorf("%s: pool %q, want %q", c.name, got, c.pool)
+		}
+		if got := capacityOf(c.labels); got != c.capacity {
+			t.Errorf("%s: capacity %q, want %q", c.name, got, c.capacity)
+		}
+	}
+
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "b", "node": "n2", "resource": "nvidia_com_gpu"}, Points: points(ts, 1)},
+	}
+	s.Instant["node_labels"] = []prom.Sample{
+		{Labels: prom.Labels{"node": "n1", "label_eks_amazonaws_com_nodegroup": "l4-ng", "label_eks_amazonaws_com_capacity_type": "SPOT"}},
+	}
+	f := Build(s)
+	if n := f.Nodes["n1"]; n.Pool != "l4-ng" || n.Capacity != "spot" {
+		t.Errorf("n1 = %+v", n)
+	}
+	if n := f.Nodes["n2"]; n.Pool != "" || n.Capacity != "" {
+		t.Errorf("n2 = %+v", n)
+	}
+}

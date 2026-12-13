@@ -55,12 +55,20 @@ type Pod struct {
 	LastTerminated string  `json:"last_terminated,omitempty"`
 	// Usage is how busy the pod's GPUs were, from the DCGM exporter.
 	Usage Usage `json:"usage"`
+	// Claims names the ResourceClaims the pod held GPUs through, for a pod that got them by Dynamic Resource
+	// Allocation; empty for a pod that requested nvidia.com/gpu from the device plugin.
+	Claims []string `json:"resource_claims,omitempty"`
+	// Readiness is the pod's Ready condition over the time it held GPUs; nil when kube-state-metrics did not
+	// report it.
+	Readiness *Readiness `json:"readiness,omitempty"`
 	// Engine is what the pod's model server reported; nil for pods that run none of Engines.
 	Engine *Engine `json:"engine,omitempty"`
 	// held marks the steps (by Unix milliseconds) the pod held GPUs, to line other series up against.
 	held map[int64]float64
 	// whole is the whole GPUs (nvidia.com/gpu) the pod requested at each step.
 	whole map[int64]float64
+	// ready is the pod's Ready condition at each step it held GPUs and kube-state-metrics reported it.
+	ready map[int64]bool
 }
 
 // GPUs is the most whole GPUs the pod requested; MIG slices are not counted here.
@@ -88,11 +96,22 @@ type Node struct {
 	Product gpu.Product `json:"product"`
 	// InstanceType is the cloud instance type, when a node label or OpenCost named it.
 	InstanceType string `json:"instance_type,omitempty"`
+	// Pool is the node pool the node belongs to, when a node label of GKE, EKS, AKS or Karpenter named it, and
+	// Capacity how it is bought: "spot", "on-demand", "reserved" or "preemptible"; "" when no label said.
+	Pool     string `json:"pool,omitempty"`
+	Capacity string `json:"capacity,omitempty"`
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
 	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
 	SlotShare float64 `json:"slot_share"`
+	// DRA is true for a node that offered GPUs through ResourceSlices, by Dynamic Resource Allocation.
+	DRA bool `json:"dra,omitempty"`
+	// SlicesUnchecked is true for such a node when the DCGM exporter reported none of its GPUs, so the devices
+	// its ResourceSlices list could not be checked against the GPUs it has.
+	SlicesUnchecked bool `json:"slices_unchecked,omitempty"`
 	// whole is the whole GPUs (nvidia.com/gpu) the node offered at each step.
 	whole map[int64]float64
+	// draMIG marks a node whose claims hold MIG devices: its free whole GPUs are not known.
+	draMIG bool
 	// slots is everything the node offered at each step, whole GPUs and MIG slices alike.
 	slots map[int64]float64
 }
@@ -127,7 +146,11 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	f := &Fleet{Window: s.Window, Pods: map[PodKey]*Pod{}, Nodes: map[string]*Node{}}
 	stepHours := s.Window.StepHours()
 
-	for _, series := range s.Range["pod_gpu_requests"] {
+	// GPUs held through ResourceClaims count as the requests they stand for.
+	requests := s.Range["pod_gpu_requests"]
+	claimed, claimNames := draRequests(s)
+	requests = append(requests[:len(requests):len(requests)], withoutRequested(claimed, requests)...)
+	for _, series := range requests {
 		key := PodKey{series.Labels["namespace"], series.Labels["pod"]}
 		if key.Namespace == "" || key.Name == "" {
 			continue
@@ -178,8 +201,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 			continue
 		}
 		sort.Slice(p.Allocations, func(i, j int) bool { return p.Allocations[i].Resource < p.Allocations[j].Resource })
+		p.Claims = claimNames[key]
 	}
-	if len(s.Range["pod_gpu_requests"]) == 0 {
+	if len(requests) == 0 {
 		f.note("no GPU requests from kube-state-metrics: without them gpucost cannot tell which pods held GPUs")
 	}
 
@@ -242,7 +266,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 
 	f.resolveWorkloads(s)
 	f.attachRestarts(s)
+	f.attachReady(s)
 	f.attachDCGM(s)
+	f.offerDRADevices(s)
 	f.attachEngines(s)
 	f.describeNodes(s)
 	return f
@@ -284,11 +310,12 @@ func (f *Fleet) resolveWorkloads(s *snapshot.Snapshot) {
 const wholeGPU = "nvidia_com_gpu"
 
 // FreeGPUs returns, for each node that offered whole GPUs at time t (Unix milliseconds), how many of them no
-// running pod had requested. MIG slices are not counted.
+// running pod had requested. MIG slices are not counted, and a node that hands out MIG devices through Dynamic
+// Resource Allocation is left out: its ResourceSlices do not say how many whole GPUs are left.
 func (f *Fleet) FreeGPUs(t int64) map[string]float64 {
 	free := map[string]float64{}
 	for name, n := range f.Nodes {
-		if v, ok := n.whole[t]; ok {
+		if v, ok := n.whole[t]; ok && !n.draMIG {
 			free[name] = v
 		}
 	}

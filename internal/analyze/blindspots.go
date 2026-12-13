@@ -81,6 +81,16 @@ func (a *analysis) blindSpots() []BlindSpot {
 			GPUHours: assumedMIG, Share: share(assumedMIG),
 		})
 	}
+	// Pods that refer to ResourceClaims on a cluster whose claims are not exported: what they hold is not known.
+	if n := len(a.s.Instant["pod_resource_claims"]); n > 0 && a.s.Queries["dra_claim_devices"] == "" {
+		out = append(out, BlindSpot{
+			Code: "B006", Title: "ResourceClaims that could not be read",
+			Detail: fmt.Sprintf("%s to ResourceClaims and kube-state-metrics exports no ResourceClaim, so a GPU handed "+
+				"out through Dynamic Resource Allocation is not in this report: not as held, not as idle. Run "+
+				"kube-state-metrics 2.21.0 or later with resourceclaims and resourceslices added to its --resources.",
+				plural(n, "pod refers", "pods refer")),
+		})
+	}
 	// A model server's signals are a gap only for a server the fleet runs. With none found at all, that is one
 	// blind spot, not one for every signal of every server.
 	running := map[string]bool{}
@@ -117,10 +127,11 @@ func (a *analysis) blindSpots() []BlindSpot {
 }
 
 // optionalSignal reports whether a skipped-signal note is about a source many clusters do not run, which is not
-// worth a blind spot of its own: OpenCost, sleep mode or power; or about unschedulable pods and terminated
-// containers, whose metrics exist only while there is one.
+// worth a blind spot of its own: OpenCost, sleep mode or power, or ResourceClaims on a cluster that hands out no
+// GPU through Dynamic Resource Allocation; or about unschedulable pods and terminated containers, whose metrics
+// exist only while there is one.
 func optionalSignal(note string) bool {
-	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable", "pod_restarts", "pod_last_terminated"} {
+	for _, p := range []string{"opencost_", "vllm_awake", "gpu_power_watts", "node_labels", "pod_gpu_unschedulable", "pod_restarts", "pod_last_terminated", "dra_", "node_dra_", "pod_resource_claims"} {
 		if strings.HasPrefix(note, p) {
 			return true
 		}

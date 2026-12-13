@@ -96,9 +96,15 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			add("ok", "kube-state-metrics: workload found for "+podsOf(owned, len(f.Pods)), "")
 		}
 	}
-	if len(s.Range["node_gpu_allocatable"]) == 0 {
+	if len(s.Range["node_gpu_allocatable"]) == 0 && len(s.Range["node_dra_devices"]) == 0 {
 		add("warn", "kube-state-metrics: no allocatable GPUs per node, so GPUs no pod requested cannot be found",
 			"Scrape kube_node_status_allocatable; it is on by default.")
+	}
+	poolChecks := diagnosePools(f)
+	for _, c := range poolChecks {
+		if c.status == "ok" {
+			out = append(out, c)
+		}
 	}
 	if len(f.Pods) > 0 {
 		if _, ok := s.Queries["pod_restarts"]; ok {
@@ -118,6 +124,27 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 				"Scrape kube_pod_container_status_restarts_total; it is on by default in kube-state-metrics.")
 		}
 	}
+
+	if len(f.Pods) > 0 {
+		if _, ok := s.Queries["pod_ready"]; ok {
+			waiting := 0
+			for _, p := range f.Pods {
+				if r := p.Readiness; r != nil && r.NotReadyHours >= analyze.Defaults().MinHours && r.NotReadyHours > 0 {
+					waiting++
+				}
+			}
+			if waiting > 0 {
+				add("ok", fmt.Sprintf("kube-state-metrics: pod readiness reported; %s held GPUs while not Ready for %g hour or more", pods(waiting), analyze.Defaults().MinHours), "")
+			} else {
+				add("ok", "kube-state-metrics: pod readiness reported; no GPU pod stayed not Ready", "")
+			}
+		} else {
+			add("skip", "kube-state-metrics: no pod readiness, so pods that hold GPUs while not Ready (GPU013) are reported as idle instead",
+				"Scrape kube_pod_status_ready; it is on by default in kube-state-metrics.")
+		}
+	}
+
+	out = append(out, diagnoseDRA(s, f)...)
 
 	// DCGM exporter.
 	activity := s.Queries["gpu_activity"]
@@ -215,6 +242,12 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		add("warn", fmt.Sprintf("GPU model unknown on %d of %s", unknown, count(len(f.Nodes), "node")),
 			"The DCGM exporter's modelName names it; so does the nvidia.com/gpu.product node label if kube-state-metrics exports it (--metric-labels-allowlist=nodes=[nvidia.com/gpu.product]).")
 	}
+	// What is optional goes with the rest of what is optional.
+	for _, c := range poolChecks {
+		if c.status != "ok" {
+			out = append(out, c)
+		}
+	}
 	if s.Has("node_gpu_hourly_cost") {
 		add("ok", "OpenCost: GPU prices per node", "")
 	} else {
@@ -269,4 +302,118 @@ func podsOf(n, total int) string {
 		return fmt.Sprintf("%d of 1 GPU pod", n)
 	}
 	return fmt.Sprintf("%d of %d GPU pods", n, total)
+}
+
+// diagnoseDRA covers Dynamic Resource Allocation: whether the cluster's ResourceClaims and ResourceSlices reach
+// Prometheus, and whether the DCGM exporter names the pods that hold GPUs through claims. It says nothing on a
+// cluster with no sign of DRA.
+func diagnoseDRA(s *snapshot.Snapshot, f *fleet.Fleet) []check {
+	var out []check
+	add := func(status, text, fix string) { out = append(out, check{status, text, fix}) }
+	const ksm = "Run kube-state-metrics 2.21.0 or later with resourceclaims and resourceslices added to --resources. The flag replaces " +
+		"the default list, so name the defaults you use as well, and let its ClusterRole list and watch both in resource.k8s.io."
+
+	referring := len(s.Instant["pod_resource_claims"])
+	claims, holders, unmapped := map[[2]string]bool{}, 0, 0
+	for _, p := range f.Pods {
+		if len(p.Claims) == 0 {
+			continue
+		}
+		holders++
+		for _, c := range p.Claims {
+			claims[[2]string{p.Key.Namespace, c}] = true
+		}
+		if !p.Usage.Activity.Measured() {
+			unmapped++
+		}
+	}
+	_, read := s.Queries["dra_claim_devices"]
+	switch {
+	case holders > 0:
+		add("ok", fmt.Sprintf("kube-state-metrics: ResourceClaims exported; %s GPUs through %s", holdText(holders), count(len(claims), "claim")), "")
+	case read:
+		add("ok", "kube-state-metrics: ResourceClaims exported; no running pod holds a GPU through one", "")
+	case referring > 0:
+		add("warn", fmt.Sprintf("kube-state-metrics: %s to ResourceClaims, and no ResourceClaim is exported: a GPU handed out through Dynamic Resource Allocation is not counted",
+			referText(referring)), ksm)
+		return out
+	default:
+		return out
+	}
+	if len(s.Range["node_dra_devices"]) == 0 {
+		add("warn", "kube-state-metrics: no ResourceSlices, so GPUs that nodes offer through Dynamic Resource Allocation and no pod claimed cannot be found", ksm)
+	} else {
+		nodes := 0
+		for _, n := range f.Nodes {
+			if n.DRA {
+				nodes++
+			}
+		}
+		add("ok", fmt.Sprintf("kube-state-metrics: ResourceSlices exported; %s GPUs through them alone", offerText(nodes)), "")
+	}
+	if unmapped > 0 && len(s.Range["gpu_activity"]) > 0 {
+		add("warn", fmt.Sprintf("DCGM exporter: no GPU tied to %s that hold GPUs through ResourceClaims", podsOf(unmapped, holders)),
+			"Start dcgm-exporter 4.3.1-4.4.0 or later with --kubernetes-enable-dra (KUBERNETES_ENABLE_DRA=true), and let it read ResourceSlices: "+
+				"its support for Dynamic Resource Allocation is off by default.")
+	}
+	return out
+}
+
+func holdText(n int) string {
+	if n == 1 {
+		return "1 GPU pod holds"
+	}
+	return fmt.Sprintf("%d GPU pods hold", n)
+}
+
+func referText(n int) string {
+	if n == 1 {
+		return "1 pod refers"
+	}
+	return fmt.Sprintf("%d pods refer", n)
+}
+
+func offerText(n int) string {
+	switch n {
+	case 0:
+		return "no node offers"
+	case 1:
+		return "1 node offers"
+	}
+	return fmt.Sprintf("%d nodes offer", n)
+}
+
+// diagnosePools says whether node labels name the nodes' pools: what the node pools table and GPU014 read. A fleet
+// of one node has no pools to compare, and gets no line.
+func diagnosePools(f *fleet.Fleet) []check {
+	if len(f.Nodes) < 2 {
+		return nil
+	}
+	pools, pooled, bought := map[string]bool{}, 0, 0
+	for _, n := range f.Nodes {
+		if n.Pool != "" {
+			pools[n.Pool] = true
+			pooled++
+			if n.Capacity != "" {
+				bought++
+			}
+		}
+	}
+	if pooled == 0 {
+		return []check{{"skip", "Node pools: no node label names a pool, so the report has no node pools table and no pool is judged for spare nodes (GPU014)",
+			"To have them, let kube-state-metrics export the labels your nodes carry, with --metric-labels-allowlist=nodes=[...]: " +
+				"karpenter.sh/nodepool and karpenter.sh/capacity-type for Karpenter; cloud.google.com/gke-nodepool and cloud.google.com/gke-spot on GKE; " +
+				"eks.amazonaws.com/nodegroup and eks.amazonaws.com/capacityType on EKS; kubernetes.azure.com/agentpool and " +
+				"kubernetes.azure.com/scalesetpriority on AKS."}}
+	}
+	text := fmt.Sprintf("kube-state-metrics: node labels name the pool of %d of %s, in %s", pooled, count(len(f.Nodes), "GPU node"), count(len(pools), "pool"))
+	switch {
+	case bought == pooled:
+		text += "; spot or on-demand known for each"
+	case bought > 0:
+		text += fmt.Sprintf("; spot or on-demand known for %d", bought)
+	default:
+		text += "; none says whether it is spot or on-demand"
+	}
+	return []check{{"ok", text, ""}}
 }

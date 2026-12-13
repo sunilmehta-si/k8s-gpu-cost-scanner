@@ -28,11 +28,33 @@ Needs `kube_pod_container_resource_requests`, `kube_pod_status_unschedulable`:
 sum by (namespace, pod, resource) (max by (namespace, pod, container, resource) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})) * on (namespace, pod) group_left () (max by (namespace, pod) (kube_pod_status_unschedulable) == 1)
 ```
 
+### `pod_ready` (range, 0 or 1)
+
+Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes its readiness checks. A pod that is Running and not Ready keeps its GPUs and is sent no request by a Service.
+
+Variant 1 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}) or (max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})))
+```
+
+Variant 2 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`:
+
+```promql
+max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}))
+```
+
 ### `pod_restarts` (instant, restarts)
 
 How many times the containers of each pod that requested GPUs restarted in the window. Only pods with a restart are returned.
 
-Needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`:
+Variant 1 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+```
+
+Variant 2 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`:
 
 ```promql
 (sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW])))
@@ -42,7 +64,13 @@ Needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_r
 
 Why a container of each pod that requested GPUs last terminated, such as OOMKilled or Error. kube-state-metrics marks the metric experimental and exports it only for containers that have terminated, so the signal is skipped on a cluster where none has.
 
-Needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`:
+Variant 1 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+```
+
+Variant 2 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`:
 
 ```promql
 max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) (max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW])))
@@ -56,6 +84,52 @@ Needs `kube_node_status_allocatable`:
 
 ```promql
 max by (node, resource) (kube_node_status_allocatable{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"})
+```
+
+### `dra_claim_devices` (range, 1 per device)
+
+The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with its pool, which that driver names after the node, and its device name. kube-state-metrics exports ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.
+
+Needs `kube_resourceclaim_status_allocation_device_info`:
+
+```promql
+max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})
+```
+
+### `dra_claim_pods` (range, 1 per pod)
+
+The running pods each ResourceClaim that holds GPUs is reserved for, with the pod's node. A claim reserved for several pods is shared by them. The claim's status names its pods whether the pod refers to the claim or asked for nvidia.com/gpu and had it met through DRA.
+
+Variant 1 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`, `kube_pod_info`:
+
+```promql
+(max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)
+```
+
+Variant 2 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`:
+
+```promql
+max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
+```
+
+### `pod_resource_claims` (instant, claims)
+
+The pods that referred to a ResourceClaim in the window, and to how many. kube-state-metrics exports this with its pod metrics, so it is there on a cluster whose ResourceClaims themselves are not exported: the scan then says that it cannot see what those pods hold.
+
+Needs `kube_pod_resourceclaim_info`:
+
+```promql
+count by (namespace, pod) (last_over_time(kube_pod_resourceclaim_info[$WINDOW]))
+```
+
+### `node_dra_devices` (range, devices)
+
+The devices NVIDIA's DRA driver publishes for each node in its ResourceSlices. With dynamic MIG or passthrough on, the driver publishes more devices than the node has GPUs, so the count is capped at the GPUs the DCGM exporter reports on the node. Needs resourceslices in kube-state-metrics' --resources.
+
+Needs `kube_resourceslice_devices`:
+
+```promql
+sum by (node, pool) (max by (resourceslice, node, pool) (kube_resourceslice_devices{driver="gpu.nvidia.com"}))
 ```
 
 ### `pod_owner` (instant)
@@ -80,12 +154,12 @@ max by (namespace, replicaset, owner_kind, owner_name) (last_over_time(kube_repl
 
 ### `node_labels` (instant)
 
-Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the DCGM exporter does not name them, and GPU Feature Discovery's sharing labels, so a time-sliced GPU's replicas count as shares of one GPU.
+Node labels kube-state-metrics is allowed to export: the GPU product and instance type when the DCGM exporter does not name them; GPU Feature Discovery's sharing labels, so a time-sliced GPU's replicas count as shares of one GPU; and the labels GKE, EKS, AKS and Karpenter put on a node for its node pool and for whether it is spot capacity.
 
 Needs `kube_node_labels`:
 
 ```promql
-max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy) (last_over_time(kube_node_labels[$WINDOW]))
+max by (node, label_nvidia_com_gpu_product, label_cloud_google_com_gke_accelerator, label_node_kubernetes_io_instance_type, label_karpenter_k8s_aws_instance_gpu_name, label_nvidia_com_gpu_count, label_nvidia_com_gpu_replicas, label_nvidia_com_gpu_sharing_strategy, label_karpenter_sh_nodepool, label_karpenter_sh_capacity_type, label_cloud_google_com_gke_nodepool, label_cloud_google_com_gke_spot, label_cloud_google_com_gke_preemptible, label_cloud_google_com_gke_provisioning, label_eks_amazonaws_com_nodegroup, label_eks_amazonaws_com_capacity_type, label_kubernetes_azure_com_agentpool, label_agentpool, label_kubernetes_azure_com_priority, label_kubernetes_azure_com_scalesetpriority) (last_over_time(kube_node_labels[$WINDOW]))
 ```
 
 ## dcgm-exporter

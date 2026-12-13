@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -15,6 +17,7 @@ func TestDoctor(t *testing.T) {
 		"✓ kube-state-metrics: GPU requests for 1 pod on 1 node",
 		"! kube-state-metrics: no pod owners",
 		"- kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",
+		"- kube-state-metrics: no pod readiness, so pods that hold GPUs while not Ready (GPU013) are reported as idle instead",
 		"✓ DCGM exporter before 4.9: graphics-engine activity",
 		"✓ DCGM exporter: activity for 1 of 1 GPU pod, 100.0% of GPU-hours",
 		"- DCGM exporter: no power draw (DCGM_FI_DEV_POWER_USAGE), so the report leaves energy out",
@@ -34,6 +37,7 @@ func TestDoctorListsModelServers(t *testing.T) {
 		"demo.snapshot.json.gz": {
 			"✓ DCGM exporter: power draw for 11 of 11 GPU pods, so the report gives energy in kWh",
 			"✓ kube-state-metrics: container restarts counted; no GPU pod is in a restart loop",
+			"✓ kube-state-metrics: pod readiness reported; no GPU pod stayed not Ready",
 			"✓ vLLM: serving metrics for 7 GPU pods",
 			"✓ TEI: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: SGLang, TGI, llama.cpp, Triton\n",
@@ -45,8 +49,15 @@ func TestDoctorListsModelServers(t *testing.T) {
 			"✓ Triton: serving metrics for 1 GPU pod\n",
 			"- Not found, and fine if you do not run them: vLLM, TEI\n",
 		},
+		"dra.snapshot.json.gz": {
+			"✓ kube-state-metrics: GPU requests for 6 pods on 3 nodes",
+			"✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims",
+			"✓ kube-state-metrics: ResourceSlices exported; 2 nodes offer GPUs through them alone",
+			"✓ DCGM exporter: activity for 6 of 6 GPU pods, 100.0% of GPU-hours",
+		},
 		"faults.snapshot.json.gz": {
 			"✓ kube-state-metrics: container restarts counted; 2 GPU pods restarted 5 times or more in the window",
+			"✓ kube-state-metrics: pod readiness reported; 3 GPU pods held GPUs while not Ready for 1 hour or more",
 		},
 	} {
 		code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", file))
@@ -82,5 +93,147 @@ func TestExplain(t *testing.T) {
 	}
 	if code, _, _ := run("explain", "GPU999"); code != exitUsage {
 		t.Errorf("unknown rule: exit %d", code)
+	}
+}
+
+// draWithout is the recording of the fleet that hands out GPUs through Dynamic Resource Allocation, changed.
+func draWithout(t *testing.T, change func(*snapshot.Snapshot)) string {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", "dra.snapshot.json.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	change(s)
+	path := filepath.Join(t.TempDir(), "dra.json")
+	if err := snapshot.Write(path, s); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestDoctorOnDynamicResourceAllocation(t *testing.T) {
+	drop := func(signals ...string) func(*snapshot.Snapshot) {
+		return func(s *snapshot.Snapshot) {
+			for _, sig := range signals {
+				delete(s.Range, sig)
+				delete(s.Instant, sig)
+				delete(s.Queries, sig)
+			}
+		}
+	}
+	for name, c := range map[string]struct {
+		change func(*snapshot.Snapshot)
+		want   []string
+		not    []string
+	}{
+		// kube-state-metrics older than 2.21, or without resourceclaims in --resources: pods refer to claims
+		// nothing describes.
+		"claims not exported": {
+			drop("dra_claim_devices", "dra_claim_pods", "node_dra_devices"),
+			[]string{
+				"! kube-state-metrics: 5 pods refer to ResourceClaims, and no ResourceClaim is exported",
+				"Run kube-state-metrics 2.21.0 or later with resourceclaims and resourceslices added to --resources.",
+			},
+			[]string{"ResourceSlices"},
+		},
+		"claims without slices": {
+			drop("node_dra_devices"),
+			[]string{
+				"✓ kube-state-metrics: ResourceClaims exported; 6 GPU pods hold GPUs through 5 claims",
+				"! kube-state-metrics: no ResourceSlices, so GPUs that nodes offer through Dynamic Resource Allocation and no pod claimed cannot be found",
+			},
+			[]string{"no allocatable GPUs per node"},
+		},
+		// The exporter runs without its DRA support: it reports every GPU and names no pod on them.
+		"exporter names no pod": {
+			func(s *snapshot.Snapshot) {
+				for _, sig := range []string{"gpu_activity", "gpu_memory_used_bytes"} {
+					for _, series := range s.Range[sig] {
+						for _, l := range []string{"exported_namespace", "exported_pod", "exported_container"} {
+							delete(series.Labels, l)
+						}
+					}
+				}
+			},
+			[]string{
+				"! DCGM exporter: no GPU tied to 6 of 6 GPU pods that hold GPUs through ResourceClaims",
+				"--kubernetes-enable-dra (KUBERNETES_ENABLE_DRA=true)",
+			},
+			nil,
+		},
+	} {
+		_, out, _ := run("doctor", "--snapshot", draWithout(t, c.change))
+		for _, w := range c.want {
+			if !strings.Contains(strings.Join(strings.Fields(out), " "), w) {
+				t.Errorf("%s: doctor output lacks %q:\n%s", name, w, out)
+			}
+		}
+		for _, n := range c.not {
+			if strings.Contains(out, n) {
+				t.Errorf("%s: doctor output has %q:\n%s", name, n, out)
+			}
+		}
+	}
+	// A cluster with no sign of DRA hears nothing about it.
+	_, out, _ := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+	if strings.Contains(out, "ResourceClaim") || strings.Contains(out, "ResourceSlice") {
+		t.Errorf("the demo fleet has no ResourceClaims, yet:\n%s", out)
+	}
+}
+
+// Doctor says whether node labels name the pools, and which labels to export when none does.
+func TestDoctorOnNodePools(t *testing.T) {
+	code, out, errOut := run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "pools.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	if want := "✓ kube-state-metrics: node labels name the pool of 9 of 9 GPU nodes, in 3 pools; spot or on-demand known for each\n"; !strings.Contains(out, want) {
+		t.Errorf("doctor lacks %q:\n%s", want, out)
+	}
+	if strings.Contains(out, "--metric-labels-allowlist") {
+		t.Errorf("a fleet with pool labels told to export them:\n%s", out)
+	}
+	// The demo fleet's nodes carry no pool label: optional, said once, with the flag that exports them.
+	code, out, errOut = run("doctor", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+	if code != 0 {
+		t.Fatalf("a fleet without pool labels fails doctor: exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		"  - Node pools: no node label names a pool",
+		"--metric-labels-allowlist=nodes=[...]",
+		"karpenter.sh/nodepool", "cloud.google.com/gke-nodepool", "eks.amazonaws.com/nodegroup", "kubernetes.azure.com/agentpool",
+		"Ready: gpucost scan has what it needs.",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("doctor lacks %q:\n%s", want, out)
+		}
+	}
+	// The optional lines come after the checks that passed.
+	if strings.Index(out, "- Node pools") < strings.LastIndex(out, "✓ DCGM") {
+		t.Errorf("an optional line among the checks:\n%s", out)
+	}
+}
+
+func TestDiagnosePools(t *testing.T) {
+	node := func(pool, capacity string) *fleet.Node { return &fleet.Node{Pool: pool, Capacity: capacity} }
+	for _, c := range []struct {
+		nodes        map[string]*fleet.Node
+		status, text string
+	}{
+		{map[string]*fleet.Node{"a": node("p", "spot")}, "", ""},
+		{map[string]*fleet.Node{"a": node("p", "spot"), "b": node("p", ""), "c": node("", "")}, "ok", "the pool of 2 of 3 GPU nodes, in 1 pool; spot or on-demand known for 1"},
+		{map[string]*fleet.Node{"a": node("p", ""), "b": node("q", "")}, "ok", "the pool of 2 of 2 GPU nodes, in 2 pools; none says whether it is spot or on-demand"},
+		{map[string]*fleet.Node{"a": node("", ""), "b": node("", "")}, "skip", "no node label names a pool"},
+	} {
+		got := diagnosePools(&fleet.Fleet{Nodes: c.nodes})
+		if c.status == "" {
+			if len(got) != 0 {
+				t.Errorf("one node: %+v", got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].status != c.status || !strings.Contains(got[0].text, c.text) {
+			t.Errorf("got %+v, want %s %q", got, c.status, c.text)
+		}
 	}
 }

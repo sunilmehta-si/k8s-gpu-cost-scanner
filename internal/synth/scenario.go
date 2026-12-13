@@ -40,6 +40,23 @@ type Workload struct {
 	// the reason kube-state-metrics gives for its last termination, such as OOMKilled.
 	Restarts   int
 	Terminated string
+	// NeverReady marks pods that pass no readiness check: Running, holding their GPUs, sent no request.
+	// NotReadyFor is how long each replica takes to become ready after it starts, for a slow loader.
+	NeverReady  bool
+	NotReadyFor time.Duration
+	// Claim says how the pods get their GPUs when it is not by requesting nvidia.com/gpu from the device plugin:
+	// "own" gives each replica a ResourceClaim made from a template; "shared" gives all replicas one claim, so
+	// they share its GPUs; "extended" has the pods request nvidia.com/gpu and the scheduler make each a claim.
+	Claim string
+}
+
+// Slices is how a node publishes its GPUs for Dynamic Resource Allocation.
+type Slices struct {
+	// Devices is how many devices the node's ResourceSlice lists: the node's GPUs, or more with dynamic MIG on.
+	Devices int
+	// Allocatable is true when the node advertises nvidia.com/gpu as well, as one that meets requests for the
+	// extended resource through DRA does.
+	Allocatable bool
 }
 
 // Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
@@ -77,6 +94,11 @@ type Scenario struct {
 	Unschedulable []Waiting
 	// OffBooks is work on GPUs no pod requested.
 	OffBooks []Unrequested
+	// DRA names the nodes that hand out their GPUs through Dynamic Resource Allocation.
+	DRA map[string]Slices
+	// NodeLabels are the node labels kube-state-metrics is allowed to export, by node and as it spells them: a
+	// node's pool, and whether it is spot capacity.
+	NodeLabels map[string]map[string]string
 	// Prices are the illustrative per-GPU-hour prices the scenario is scanned with.
 	Prices map[string]float64
 	// Expect lists the findings the scenario was built to produce, with their GPU-hours.
@@ -259,9 +281,10 @@ func Servers() Scenario {
 }
 
 // Faults is a fleet of one node whose pods each waste GPUs in a way the demo's do not: a server that is OOM-killed
-// while it loads its model, a server that crashes now and then and serves in between, and a training job that
-// drives half its GPUs. Two more GPUs run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by the
-// end-to-end test.
+// while it loads its model, a server that crashes now and then and serves in between, a server that is never
+// ready, one that takes three hours to become ready, and a training job that drives half its GPUs. Two more GPUs
+// run work no pod requested. It exists so the queries behind those findings are run against a real Prometheus by
+// the end-to-end test.
 func Faults() Scenario {
 	end := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	h := time.Hour
@@ -274,7 +297,27 @@ func Faults() Scenario {
 				// metrics, a GPU that does nothing.
 				Namespace: "speech", Kind: "Deployment", Name: "whisper-large",
 				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
-				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled",
+				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled", NeverReady: true,
+			},
+			{
+				// Its readiness probe asks a port the server does not listen on: Running all day, never Ready,
+				// and no engine metrics, since nothing scrapes a pod that is not ready through its Service.
+				Namespace: "search", Kind: "Deployment", Name: "bge-reranker",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: flat(0), NeverReady: true,
+			},
+			{
+				// A server gpucost reads no metrics of, which downloads its weights at every start: three hours
+				// before it is ready, its GPU idle in them, and at work from then on.
+				Namespace: "vision", Kind: "Deployment", Name: "detector",
+				Replicas: []Replica{{"gpu-l4-d", 1, 0, 0}},
+				Activity: func(t time.Time, rng *rand.Rand) float64 {
+					if t.Before(end.Add(-21 * h)) {
+						return 0
+					}
+					return flat(0.8)(t, rng)
+				},
+				NotReadyFor: 3 * time.Hour,
 			},
 			{
 				// Crashes seven times in the day and serves between crashes.
@@ -298,18 +341,94 @@ func Faults() Scenario {
 				Activity: flat(0.85), Restarts: 1, Terminated: "Error",
 			},
 		},
-		// Two of the four GPUs no pod requested are busy from 09:00 to 21:00.
+		// The two GPUs no pod requested are busy from 09:00 to 21:00.
 		OffBooks: []Unrequested{{Node: "gpu-l4-d", GPUs: 2, From: 9 * h, To: 21 * h, Activity: 0.75}},
 		Prices:   map[string]float64{"l4": 0.70},
 		Expect: []Expectation{
 			// In use, not waste: the expectation's GPU-hours are those in use.
 			{"GPU012", "node/gpu-l4-d", 2 * 12, 0.5},
-			// 4 GPUs × 24 h unrequested, less the 24 in use.
-			{"GPU004", "node/gpu-l4-d", 4*24 - 2*12, 0.5},
+			// 2 GPUs × 24 h unrequested, less the 24 in use.
+			{"GPU004", "node/gpu-l4-d", 2*24 - 2*12, 0.5},
+			// Never ready and in a restart loop: the restart rule has it, and the not-ready rule leaves it.
 			{"GPU011", "speech/Deployment/whisper-large", 24, 0.2},
+			{"GPU013", "search/Deployment/bge-reranker", 24, 0.2},
+			// Three hours before it was ready, its GPU idle in them.
+			{"GPU013", "vision/Deployment/detector", 3, 0.2},
 			// Worked between restarts: reported, nothing counted.
 			{"GPU011", "serve/Deployment/vllm-flaky", 0, 0.01},
 			{"GPU010", "training/Job/ddp-resnet", 2 * 24, 0.5},
+		},
+	}
+}
+
+// DRA is a fleet whose GPUs are handed out through Dynamic Resource Allocation: pods hold them through
+// ResourceClaims and request no nvidia.com/gpu, and nodes publish them in ResourceSlices and advertise none. One
+// node has dynamic MIG on and publishes fifteen devices for each of its two GPUs; one meets nvidia.com/gpu
+// requests through DRA, so its pods show as requests and as claims. It exists so the queries that read claims and
+// slices are run against a real Prometheus by the end-to-end test, on metrics shaped like kube-state-metrics
+// 2.21's and the DCGM exporter's. No part of it has run on a cluster with GPUs.
+func DRA() Scenario {
+	end := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
+	}
+	return Scenario{
+		Name: "dra", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{
+			{"gpu-h100-dra", "NVIDIA H100 80GB HBM3", 4, 80e9},
+			{"gpu-a100-dra", "NVIDIA A100-SXM4-80GB", 2, 80e9},
+			{"gpu-l4-ext", "NVIDIA L4", 4, 24e9},
+		},
+		DRA: map[string]Slices{
+			"gpu-h100-dra": {Devices: 4},
+			// Dynamic MIG: each GPU is published whole and as each of its fourteen possible MIG devices.
+			"gpu-a100-dra": {Devices: 30},
+			"gpu-l4-ext":   {Devices: 4, Allocatable: true},
+		},
+		Workloads: []Workload{
+			{
+				// Healthy: a model on two GPUs it holds through a claim of its own.
+				Namespace: "ml", Kind: "Deployment", Name: "llama-dra", Model: "meta-llama/Llama-3.3-70B-Instruct",
+				Replicas:         []Replica{{"gpu-h100-dra", 2, 0, 0}},
+				Activity:         busy(0.55, 0.9),
+				Running:          busy(8, 24),
+				KV:               busy(0.4, 0.8),
+				TokensPerRequest: 300, Claim: "own",
+			},
+			{
+				// A notebook that holds a GPU through a claim and does nothing with it.
+				Namespace: "research", Kind: "Deployment", Name: "notebook-dra",
+				Replicas: []Replica{{"gpu-h100-dra", 1, 0, 0}},
+				Activity: flat(0), Claim: "own",
+			},
+			{
+				// Killed for memory while it loads, all day, on a GPU it holds through a claim.
+				Namespace: "ml", Kind: "Deployment", Name: "crash-dra",
+				Replicas: []Replica{{"gpu-h100-dra", 1, 0, 0}},
+				Activity: flat(0), Restarts: 96, Terminated: "OOMKilled", NeverReady: true, Claim: "own",
+			},
+			{
+				// Two pods share one GPU through one claim, and keep it busy.
+				Namespace: "search", Kind: "Deployment", Name: "embed-shared",
+				Replicas: []Replica{{"gpu-a100-dra", 1, 0, 0}, {"gpu-a100-dra", 1, 0, 0}},
+				Activity: flat(0.8), Claim: "shared",
+			},
+			{
+				// Requests nvidia.com/gpu on a node that meets the request through DRA.
+				Namespace: "vision", Kind: "Deployment", Name: "detector-ext",
+				Replicas: []Replica{{"gpu-l4-ext", 2, 0, 0}},
+				Activity: flat(0.85), Claim: "extended",
+			},
+		},
+		Prices: map[string]float64{"h100": 5.00, "a100": 3.00, "l4": 0.70},
+		Expect: []Expectation{
+			{"GPU001", "research/Deployment/notebook-dra", 24, 0.2},
+			{"GPU011", "ml/Deployment/crash-dra", 24, 0.2},
+			// gpu-a100-dra: two GPUs, whatever its slice lists, and one of them claimed.
+			{"GPU004", "node/gpu-a100-dra", 24, 0.2},
+			// gpu-l4-ext: four GPUs, and the two requested are the two claimed.
+			{"GPU004", "node/gpu-l4-ext", 48, 0.4},
 		},
 	}
 }
@@ -352,9 +471,87 @@ func DemoLater() Scenario {
 	return sc
 }
 
+// Pools is a fleet on EKS whose nodes come in pools: two that Karpenter runs, one of spot capacity and one on
+// demand, and a managed node group. Every pod on it does its job but one notebook; what it wastes is nodes.
+func Pools() Scenario {
+	end := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
+	h := time.Hour
+	busy := func(lo, hi float64) func(time.Time, *rand.Rand) float64 {
+		return func(t time.Time, rng *rand.Rand) float64 { return diurnal(t, lo, hi, rng) }
+	}
+	karpenter := func(pool, capacity string) map[string]string {
+		return map[string]string{"label_karpenter_sh_nodepool": pool, "label_karpenter_sh_capacity_type": capacity}
+	}
+	// A managed node group: eks.amazonaws.com/capacityType, snake-cased by kube-state-metrics.
+	group := func(name, capacity string) map[string]string {
+		return map[string]string{"label_eks_amazonaws_com_nodegroup": name, "label_eks_amazonaws_com_capacity_type": capacity}
+	}
+	return Scenario{
+		Name: "pools", End: end, Window: 24 * h, Scrape: time.Minute,
+		Nodes: []Node{
+			{"ip-10-0-1-11", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-12", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-13", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-1-14", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-2-21", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-2-22", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-2-23", "NVIDIA A100-SXM4-80GB", 8, 80e9},
+			{"ip-10-0-3-31", "NVIDIA L4", 4, 24e9},
+			{"ip-10-0-3-32", "NVIDIA L4", 4, 24e9},
+		},
+		NodeLabels: map[string]map[string]string{
+			"ip-10-0-1-11": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-12": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-13": karpenter("inference-spot", "spot"),
+			"ip-10-0-1-14": karpenter("inference-spot", "spot"),
+			"ip-10-0-2-21": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-2-22": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-2-23": group("train-a100", "ON_DEMAND"),
+			"ip-10-0-3-31": karpenter("research", "on-demand"),
+			"ip-10-0-3-32": karpenter("research", "on-demand"),
+		},
+		Workloads: []Workload{
+			{
+				// Five replicas of a Text Embeddings Inference server, one GPU each, spread by the scheduler over
+				// four nodes that two would hold.
+				Namespace: "search", Kind: "Deployment", Name: "embedder", Server: "tei",
+				Replicas: []Replica{{"ip-10-0-1-11", 1, 0, 0}, {"ip-10-0-1-11", 1, 0, 0}, {"ip-10-0-1-12", 1, 0, 0}, {"ip-10-0-1-13", 1, 0, 0}, {"ip-10-0-1-14", 1, 0, 0}},
+				Activity: busy(0.5, 0.9), Running: busy(4, 12), TokensPerRequest: 180,
+			},
+			{
+				// Three jobs of six GPUs on nodes of eight: two GPUs free on each node, and no node to spare.
+				Namespace: "ml", Kind: "Job", Name: "finetune",
+				Replicas: []Replica{{"ip-10-0-2-21", 6, 0, 0}, {"ip-10-0-2-22", 6, 0, 0}, {"ip-10-0-2-23", 6, 0, 0}},
+				Activity: flat(0.9),
+			},
+			{
+				// One busy pod on one of two nodes; the other node ran nothing all day.
+				Namespace: "research", Kind: "Deployment", Name: "eval",
+				Replicas: []Replica{{"ip-10-0-3-31", 2, 0, 0}},
+				Activity: flat(0.7),
+			},
+		},
+		Prices: map[string]float64{"a100": 3.00, "l4": 0.70},
+		Expect: []Expectation{
+			{"GPU004", "node/ip-10-0-1-11", 48, 0.4},
+			{"GPU004", "node/ip-10-0-1-12", 72, 0.6},
+			{"GPU004", "node/ip-10-0-1-13", 72, 0.6},
+			{"GPU004", "node/ip-10-0-1-14", 72, 0.6},
+			{"GPU004", "node/ip-10-0-2-21", 48, 0.4},
+			{"GPU004", "node/ip-10-0-2-22", 48, 0.4},
+			{"GPU004", "node/ip-10-0-2-23", 48, 0.4},
+			{"GPU004", "node/ip-10-0-3-31", 48, 0.4},
+			{"GPU004", "node/ip-10-0-3-32", 96, 0.8},
+			// Advice, with no GPU-hours of its own: five GPUs fit on two of four nodes, two on one of two.
+			{"GPU014", "pool/inference-spot", 0, 0},
+			{"GPU014", "pool/research", 0, 0},
+		},
+	}
+}
+
 // Scenarios are the fleets the end-to-end test runs, by name.
 func Scenarios() map[string]Scenario {
-	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults()}
+	return map[string]Scenario{"demo": Demo(), "demo-later": DemoLater(), "servers": Servers(), "faults": Faults(), "dra": DRA(), "pools": Pools()}
 }
 
 // flat is activity near v at all times, within a twentieth of it either way.
@@ -395,15 +592,32 @@ func (sc Scenario) Generate() *Fleet {
 
 	taken := slots{}
 	for _, n := range sc.Nodes {
-		f.add("kube_node_status_allocatable", map[string]string{"node": n.Name, "resource": "nvidia_com_gpu", "unit": "integer"}).
-			Samples = constant(f, start, stop, float64(n.GPUs))
+		sl, dra := sc.DRA[n.Name]
+		if !dra || sl.Allocatable {
+			f.add("kube_node_status_allocatable", map[string]string{"node": n.Name, "resource": "nvidia_com_gpu", "unit": "integer"}).
+				Samples = constant(f, start, stop, float64(n.GPUs))
+		}
 		f.add("kube_node_labels", map[string]string{"node": n.Name}).Samples = constant(f, start, stop, 1)
+		if dra {
+			// One ResourceSlice of GPUs for the node, in a pool named after it, as NVIDIA's driver publishes; and
+			// the slice of its second driver, whose devices are no GPUs.
+			f.add("kube_resourceslice_devices", map[string]string{"resourceslice": n.Name + "-gpu.nvidia.com-x4k9q", "driver": draDriver, "pool": n.Name, "node": n.Name}).
+				Samples = constant(f, start, stop, float64(sl.Devices))
+			f.add("kube_resourceslice_devices", map[string]string{"resourceslice": n.Name + "-compute-domain.nvidia.com-7hj2m", "driver": "compute-domain.nvidia.com", "pool": n.Name, "node": n.Name}).
+				Samples = constant(f, start, stop, 2048)
+		}
 	}
 	nodeOf := map[string]Node{}
 	for _, n := range sc.Nodes {
 		nodeOf[n.Name] = n
 	}
 
+	// The GPUs of the replica whose claim the next replicas share, and their series.
+	type sharedGPU struct {
+		index  int
+		series []*Series
+	}
+	var sharedGPUs []sharedGPU
 	for _, wl := range sc.Workloads {
 		rs := wl.Name + "-7c9d8f"
 		if wl.Kind == "Deployment" {
@@ -417,9 +631,48 @@ func (sc Scenario) Generate() *Fleet {
 				to = start.Add(r.To)
 			}
 			pl := map[string]string{"namespace": wl.Namespace, "pod": pod}
-			f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "node", r.Node, "resource", "nvidia_com_gpu", "unit", "integer")).
-				Samples = constant(f, from, to, float64(r.GPUs))
+			if wl.Claim == "" || wl.Claim == "extended" {
+				f.add("kube_pod_container_resource_requests", copyLabels(pl, "container", "main", "node", r.Node, "resource", "nvidia_com_gpu", "unit", "integer")).
+					Samples = constant(f, from, to, float64(r.GPUs))
+			}
+			f.add("kube_pod_info", copyLabels(pl, "node", r.Node, "uid", "uid-"+pod)).Samples = constant(f, from, to, 1)
+			// The pod's ResourceClaim, and whether this replica is the one whose GPUs the others share.
+			claim, first := "", true
+			switch wl.Claim {
+			case "own":
+				claim = pod + "-gpu-" + suffix(pod)
+			case "extended":
+				claim = pod + "-extended-resources-" + suffix(pod)
+			case "shared":
+				claim, first = wl.Name+"-gpu", i == 0
+			}
+			switch wl.Claim {
+			case "own":
+				// The pod's reference to its claim, which kube-state-metrics exports with its pod metrics. A pod
+				// given a claim for its nvidia.com/gpu request refers to none.
+				f.add("kube_pod_resourceclaim_info", copyLabels(pl, "uid", "uid-"+pod, "claim_name", "gpu", "resourceclaim", claim, "resourceclaimtemplate", wl.Name+"-gpu")).
+					Samples = constant(f, from, to, 1)
+			case "shared":
+				f.add("kube_pod_resourceclaim_info", copyLabels(pl, "uid", "uid-"+pod, "claim_name", "gpu", "resourceclaim", claim)).
+					Samples = constant(f, from, to, 1)
+			}
+			if claim != "" {
+				f.add("kube_resourceclaim_status_reserved_for", map[string]string{
+					"namespace": wl.Namespace, "resourceclaim": claim, "consumer_resource": "pods", "consumer_name": pod, "consumer_uid": "uid-" + pod,
+				}).Samples = constant(f, from, to, 1)
+			}
 			f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, from, to, 1)
+			// The Ready condition, as kube-state-metrics writes it: one series for each of true and false.
+			readyTrue := f.add("kube_pod_status_ready", copyLabels(pl, "condition", "true"))
+			readyFalse := f.add("kube_pod_status_ready", copyLabels(pl, "condition", "false"))
+			f.each(from, to, func(t time.Time, _ int) {
+				v := 1.0
+				if wl.NeverReady || t.Before(from.Add(wl.NotReadyFor)) {
+					v = 0
+				}
+				readyTrue.Samples = append(readyTrue.Samples, Sample{t, v})
+				readyFalse.Samples = append(readyFalse.Samples, Sample{t, 1 - v})
+			})
 			// kube-state-metrics counts every container's restarts, 0 for most; a pod in CrashLoopBackOff stays
 			// Running. The last termination's reason exists once a container has terminated.
 			restarts := f.add("kube_pod_container_status_restarts_total", copyLabels(pl, "container", "main"))
@@ -442,17 +695,45 @@ func (sc Scenario) Generate() *Fleet {
 			// One DCGM series per GPU, mapped to the pod. Prometheus scraped the exporter without honor_labels, so
 			// the pod's labels arrive as exported_*, and namespace and pod name the exporter itself.
 			n := nodeOf[r.Node]
+			if first {
+				sharedGPUs = sharedGPUs[:0]
+			}
 			for g := 0; g < r.GPUs; g++ {
-				idx := taken.take(r.Node, from, to)
+				var idx int
+				if first {
+					idx = taken.take(r.Node, from, to)
+				} else {
+					idx = sharedGPUs[g].index
+				}
 				gl := map[string]string{
 					"gpu": fmt.Sprint(idx), "UUID": fmt.Sprintf("GPU-%s-%d", r.Node, idx), "modelName": n.Model,
 					"Hostname": r.Node, "namespace": "gpu-operator", "pod": "nvidia-dcgm-exporter-" + r.Node,
 					"exported_namespace": wl.Namespace, "exported_pod": pod, "exported_container": "main",
 				}
+				if claim != "" {
+					// The exporter started with --kubernetes-enable-dra names the claim and the device.
+					gl["dra_claim_name"], gl["dra_claim_namespace"] = claim, wl.Namespace
+					gl["dra_driver_name"], gl["dra_pool_name"], gl["dra_device_name"] = draDriver, r.Node, fmt.Sprintf("gpu-%d", idx)
+				}
+				if claim != "" && first {
+					f.add("kube_resourceclaim_status_allocation_device_info", map[string]string{
+						"namespace": wl.Namespace, "resourceclaim": claim, "request": "gpu", "driver": draDriver, "pool": r.Node,
+						"device": fmt.Sprintf("gpu-%d", idx), "admin_access": "false",
+					}).Samples = constant(f, from, to, 1)
+				}
+				if !first {
+					// A GPU several pods share: the exporter repeats its series for each of them.
+					for _, of := range sharedGPUs[g].series {
+						f.add(of.Name, gl).Samples = of.Samples
+					}
+					continue
+				}
 				act := f.add("DCGM_FI_PROF_GR_ENGINE_UTIL_RATIO", gl)
 				mem := f.add("DCGM_FI_DEV_FB_USED_BYTES", gl)
 				pw := f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl)
-				f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = constant(f, from, to, n.MemoryBytes)
+				capacity := f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl)
+				capacity.Samples = constant(f, from, to, n.MemoryBytes)
+				sharedGPUs = append(sharedGPUs, sharedGPU{idx, []*Series{act, mem, pw, capacity}})
 				untouched := g >= r.GPUs-wl.IdleGPUs
 				f.each(from, to, func(t time.Time, _ int) {
 					a := wl.Activity(t, rng)
@@ -599,6 +880,9 @@ func (sc Scenario) Generate() *Fleet {
 	for _, s := range f.Series {
 		if s.Name == "kube_node_labels" {
 			s.Labels["label_nvidia_com_gpu_product"] = replaceSpaces(nodeOf[s.Labels["node"]].Model)
+			for k, v := range sc.NodeLabels[s.Labels["node"]] {
+				s.Labels[k] = v
+			}
 		}
 	}
 	return f
@@ -718,6 +1002,24 @@ func (sc Scenario) serve(f *Fleet, wl Workload, pl map[string]string, from, to t
 	default:
 		panic("synth: unknown model server " + wl.Server)
 	}
+}
+
+// draDriver is the driver name of NVIDIA's DRA driver for GPUs.
+const draDriver = "gpu.nvidia.com"
+
+// suffix is five characters that depend on the name, like the ones the API server appends to a generated name.
+func suffix(name string) string {
+	const letters = "bcdfghjklmnpqrstvwxz2456789"
+	h := uint32(2166136261)
+	for i := 0; i < len(name); i++ {
+		h = (h ^ uint32(name[i])) * 16777619
+	}
+	out := make([]byte, 5)
+	for i := range out {
+		out[i] = letters[h%uint32(len(letters))]
+		h /= uint32(len(letters))
+	}
+	return string(out)
 }
 
 func podName(wl Workload, rs string, i int) string {

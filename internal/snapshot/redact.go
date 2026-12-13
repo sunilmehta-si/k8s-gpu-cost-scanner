@@ -20,6 +20,14 @@ var identifying = map[string]string{
 	// model is Triton's label for a model's name; the DCGM exporter's modelName, the GPU product, is kept.
 	"model_name": "model", "model": "model", "UUID": "gpu", "uuid": "gpu", "gpu_uuid": "gpu", "pci_bus_id": "pci",
 	"instance": "inst", "job": "job", "provider_id": "pid", "uid": "uid",
+	// Node pools are named by their owners.
+	"label_karpenter_sh_nodepool": "pool", "label_cloud_google_com_gke_nodepool": "pool", "label_eks_amazonaws_com_nodegroup": "pool",
+	"label_kubernetes_azure_com_agentpool": "pool", "label_agentpool": "pool",
+	// A ResourceClaim made from a template is named after its pod, and NVIDIA's DRA driver names a pool after its
+	// node: the pool gets the node's pseudonym, so the two still meet. Device names (gpu-0) name nothing.
+	"resourceclaim": "claim", "pool": "node",
+	// The DCGM exporter's labels for a GPU held through a claim, when it runs with --kubernetes-enable-dra.
+	"dra_claim_name": "claim", "dra_claim_namespace": "ns", "dra_pool_name": "node", "dra_mig_device_uuid": "gpu",
 }
 
 // Redact replaces every name in the snapshot with a pseudonym, the same one wherever the name appears, so the

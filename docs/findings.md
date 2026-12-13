@@ -7,6 +7,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | Rule | Finding | Counted as waste |
 |---|---|---|
 | [GPU011](#gpu011-restart-loop) | Pod kept restarting while holding GPUs | yes |
+| [GPU013](#gpu013-not-ready) | Pod held GPUs while not ready | yes |
 | [GPU003](#gpu003-engine-asleep) | Engine asleep while holding GPUs | yes |
 | [GPU002](#gpu002-no-traffic) | Model served no traffic | yes |
 | [GPU008](#gpu008-idle-stretch) | Model idle for hours at a stretch | yes |
@@ -15,6 +16,7 @@ Rules run in this order, from the most specific cause to the most general. A GPU
 | [GPU005](#gpu005-excess-replicas) | More replicas than the peak load needed | yes |
 | [GPU012](#gpu012-unrequested-use) | GPUs busy that no pod requested | no, advice |
 | [GPU004](#gpu004-stranded-gpus) | GPUs no pod requested | yes |
+| [GPU014](#gpu014-pool-spare-nodes) | Node pool could run on fewer nodes | no, advice |
 | [GPU009](#gpu009-unschedulable-while-free) | GPU pods unschedulable while GPUs sat free | no, advice |
 | [GPU006](#gpu006-low-duty) | Serving pod busy for a small share of its time | no, advice |
 | [GPU007](#gpu007-oversized-gpu) | Work much smaller than the GPU | no, advice |
@@ -26,6 +28,14 @@ A pod's containers restarted --restart-loop (5) times or more in the window whil
 **How it is found.** Reads increase() of kube-state-metrics' kube_pod_container_status_restarts_total over the window, for pods that requested GPUs, and the last termination reason when kube-state-metrics exports it. A pod in CrashLoopBackOff stays Running, so its GPUs stay requested. Waste is all the pod's GPU-hours when it did no work between restarts: a model server that answered nothing, or any other pod whose GPU activity stayed under --idle-activity. A pod that worked between restarts, or whose activity was not measured, gets the finding with no waste.
 
 **Fix.** Read the crashed container's logs (kubectl logs --previous) and fix the crash; for OOMKilled raise the container's memory limit or load less into host memory. Until it is fixed, scale the workload to zero.
+
+## GPU013 not-ready
+
+A pod was Running and not Ready for at least --min-hours while it held GPUs: a model server still loading, or one whose readiness check never passes.
+
+**How it is found.** Reads kube-state-metrics' kube_pod_status_ready{condition="true"} at each step the pod held GPUs. A Service sends a pod that is not ready no request. Waste is the pod's GPU-hours at the steps it was not ready, when the DCGM exporter measured at least half of them and the GPUs' activity stayed under --idle-activity at the 95th percentile. A pod whose GPUs worked while it was not ready, or were not measured, gets the finding with no waste. Pods in a restart loop are left to GPU011.
+
+**Fix.** For a pod that was never ready, read why the readiness check fails (kubectl describe pod, then the container's logs) and fix it or delete the pod. For a pod that took long to become ready, keep the weights on a volume or in the node's cache instead of downloading them at each start, and give a slow loader a startup probe.
 
 ## GPU003 engine-asleep
 
@@ -90,6 +100,14 @@ A node offered GPUs that no pod requested.
 **How it is found.** The node's allocatable GPU-hours (kube_node_status_allocatable) minus those its running pods requested, with MIG slices counted as their share of a GPU. These hours belong to no pod, so they never overlap the pod rules.
 
 **Fix.** Let the cluster autoscaler remove the node or shrink its pool, or pack GPU pods onto fewer nodes: KAI Scheduler bin-packs GPUs by default; Volcano needs its binpack plugin weighted for nvidia.com/gpu; the default scheduler needs MostAllocated scoring for it. Pending pods at the same time mean the free GPUs are fragmented.
+
+## GPU014 pool-spare-nodes
+
+A node pool of two nodes or more whose pods would have fitted on fewer of its nodes at every step of the window.
+
+**How it is found.** Nodes are grouped by the pool their labels name (GKE, EKS, AKS, Karpenter). At each step the pool's running pods are placed whole onto as few nodes as hold them, the largest pod first, each onto the first node with room: nine GPUs in pods of three need three nodes of four GPUs, not two and a quarter. The spare nodes are those that offered GPUs at the step less those needed; the finding gives the fewest spare at any step and the node-hours they add up to. Not counted as waste: GPU004 counts the same GPU-hours node by node. Pools whose nodes differ in size, offer MIG slices or shared slots, or hold a pod with part of a GPU are not judged.
+
+**Fix.** Lower the pool's size or its autoscaler's minimum by the spare nodes, after cordoning the emptiest node so its pods move; bin-pack GPU pods so they stay on fewer nodes. Accept the finding if the spare is headroom you want.
 
 ## GPU009 unschedulable-while-free
 

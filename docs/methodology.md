@@ -27,6 +27,36 @@ spot B004). These **GPU-equivalent hours** are the unit prices and waste are cou
 
 A node's **offered GPU-hours** are its allocatable GPUs (`kube_node_status_allocatable`) summed the same way.
 
+## Dynamic Resource Allocation
+
+A cluster can hand out GPUs through Dynamic Resource Allocation (DRA) instead of the device plugin. A pod then
+holds its GPUs through a ResourceClaim and requests no `nvidia.com/gpu`, and a node publishes its GPUs in
+ResourceSlices and advertises none, so neither shows in the two signals above. gpucost reads both from
+kube-state-metrics, for the devices of NVIDIA's DRA driver (`driver="gpu.nvidia.com"`):
+
+- **Pods.** `kube_resourceclaim_status_allocation_device_info` has one series for each device a claim holds, and
+  `kube_resourceclaim_status_reserved_for` one for each pod a claim is reserved for. A running pod's GPUs are the
+  devices of the claims reserved for it, read from the device's name: `gpu-0` is a whole GPU and
+  `gpu-0-mig-1g24gb-19-0` a MIG device of profile `1g.24gb`, counted as its share of the GPU like any MIG slice.
+  A claim reserved for several pods is shared: each pod counts an equal part of its devices, so the GPU is
+  counted once. A claim that stays allocated with no running pod counts for nobody.
+- **Requests met through DRA.** On a cluster that meets `nvidia.com/gpu` requests through DRA, a pod shows both as
+  a request and as the claim the scheduler made for it. They are the same GPUs: only what a pod's claims hold
+  beyond its request is added.
+- **Nodes.** `kube_resourceslice_devices` gives the number of devices in each of a node's slices, and not what
+  they are. NVIDIA's driver lists more devices than the node has GPUs when it publishes MIG devices, with dynamic
+  MIG on (every GPU and every way to partition it) and with passthrough on (every GPU twice). So the count is
+  capped at the physical GPUs the DCGM exporter reports on the node. On a node the exporter reports no GPU of,
+  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004), and the report says
+  so.
+- **Activity.** The DCGM exporter names the pod on a GPU allocated through a claim when it runs with
+  `--kubernetes-enable-dra`. It repeats a shared GPU's series for each pod that shares it, and the pods split the
+  GPU's power between them.
+
+kube-state-metrics exports ResourceClaims and ResourceSlices from 2.21.0, and only when `resourceclaims` and
+`resourceslices` are added to its `--resources`. When pods refer to ResourceClaims and none is exported, the
+report has a blind spot (B006), and `gpucost doctor` says what to turn on.
+
 ## Activity
 
 GPU activity comes from NVIDIA's DCGM exporter. gpucost prefers the graphics-engine activity profiling field
@@ -78,24 +108,26 @@ from a PodMonitor or ServiceMonitor, or the older `kubernetes_namespace` and `ku
 
 ## Waste, counted once
 
-Findings come from twelve rules, run from the most specific cause to the most general. When a rule counts a pod's
+Findings come from 14 rules, run from the most specific cause to the most general. When a rule counts a pod's
 GPU-hours as waste, no later rule counts them again, so the findings add up to the total without double counting.
 The [findings reference](findings.md) has each rule's exact test.
 
 | Order | Rule | Waste |
 |---|---|---|
 | 1 | GPU011 restart loop | all the pod's GPU-hours, when it did no work between restarts |
-| 2 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
-| 3 | GPU002 no traffic | all the pod's GPU-hours |
-| 4 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
-| 5 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 6 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
-| 7 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
-| 8 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
-| 9 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
-| 10 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 11 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
-| 12 | GPU007 oversized | none: advice |
+| 2 | GPU013 not ready | the pod's GPU-hours at the steps it was Running and not Ready, when its GPUs were idle in them |
+| 3 | GPU003 engine asleep | the pod's GPU-hours × the share of time asleep, when its GPU was idle while asleep |
+| 4 | GPU002 no traffic | all the pod's GPU-hours |
+| 5 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
+| 6 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
+| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
+| 8 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
+| 9 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
+| 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
+| 11 | GPU014 pool spare nodes | none: GPU004 counts the same GPU-hours node by node |
+| 12 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
+| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 14 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
 
@@ -130,6 +162,20 @@ each step a node is credited no more busy GPUs than it had unrequested, which ke
 exporter from looking like this. The GPU-hours found are reported as in use, with the pods the exporter names on
 the GPUs, and GPU004 counts only the unrequested GPU-hours that were left idle.
 
+**Node pools with nodes to spare (GPU014).** GPU004 reports unrequested GPU-hours node by node, and a pool of ten
+nodes each a quarter empty reads as ten small findings that no one can act on: a quarter of a node cannot be
+removed. Where node labels name the pools, gpucost asks the question an owner asks: how many of the pool's nodes
+did its pods need? At each step it places the pool's running pods whole onto as few nodes as hold them, the
+largest pod first and each onto the first node with room. The sum of the requests is not enough: nine GPUs in
+pods of three need three nodes of four GPUs. The nodes that offered GPUs at the step, less those needed, were
+spare, and the finding gives the fewest spare at any step, which is what the pool could have run without for the
+whole window, and the node-hours spare in all. It is advice, with no waste of its own, because GPU004 has counted
+the same GPU-hours. Largest-first packing can use a node more than the best packing would, so the count of spare
+nodes is never too high. It moves pods freely between the pool's nodes, which a real scheduler does only if their
+selectors, affinities and local disks allow, and it leaves no headroom for a node failure: the finding says what
+the GPU requests allow, and the owner decides what to keep. Pools whose nodes differ in size, offer MIG slices or
+time-sliced GPUs, or hold a pod with part of a GPU are not judged.
+
 **Pods that could not be scheduled (GPU009).** kube-state-metrics marks a pod the scheduler could place on no node
 (`kube_pod_status_unschedulable`). For each such pod asking for whole GPUs, and each step it waited, gpucost
 compares what it asks for with the GPUs each node had unrequested. If a node had enough, the GPU count was not the
@@ -156,9 +202,10 @@ from 24 GPU-hours, medium from 4, low below that.
 
 A GPU-hour's price comes from you or from OpenCost; gpucost ships no price list, because list prices differ by
 cloud, region, commitment and contract, and a made-up price would make every dollar in the report wrong. A node
-takes the most specific price that applies: your price for its instance type, for its exact GPU model, for the
-model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_cost` for the node, then your `*`
-default. A node with no price is reported in GPU-hours and named as a blind spot. See [pricing](pricing.md).
+takes the most specific price that applies: your price for its node pool, for its instance type, for its exact
+GPU model, for the model's family (`a100` covers both memory sizes), OpenCost's `node_gpu_hourly_cost` for the
+node, then your `*` default. A node with no price is reported in GPU-hours and named as a blind spot. See
+[pricing](pricing.md).
 
 **Cost per million tokens** is a model's cost over the window divided by the output tokens it generated, times a
 million: what a million tokens cost at the utilization actually seen, idle time included. A model that read tokens
@@ -187,6 +234,14 @@ with the total.
   as "at least".
 - **GPU models** adds the nodes up by GPU product: the L4s may be all requested and a tenth active while the H100s
   sit a quarter unrequested, and those call for different fixes.
+- **Node pools** adds the nodes up by the pool their labels name, with how the pool is bought. A node's pool is
+  the value of `karpenter.sh/nodepool`, `cloud.google.com/gke-nodepool`, `eks.amazonaws.com/nodegroup` or
+  `kubernetes.azure.com/agentpool`, the first of them the node carries, so a node Karpenter launched on EKS is in
+  Karpenter's pool. Its capacity is `karpenter.sh/capacity-type`, `eks.amazonaws.com/capacityType`, GKE's
+  `gke-spot` and `gke-preemptible`, or AKS's `scalesetpriority`, spelled one way: `spot`, `on-demand`, `reserved`,
+  `preemptible`. A pool whose nodes differ says `mixed`. Nodes with no pool label are one row, and a fleet where no
+  node has one gets no table. kube-state-metrics exports node labels only when its
+  `--metric-labels-allowlist` names them.
 - **Nodes** has, for each node, what it offered and what pods requested of it, the node with the most unrequested
   GPU-hours first. A node's waste is its pods' and its unrequested GPUs' together. A node's GPUs are shared by
   every namespace, so its pods and requested GPU-hours count all of them even in a scan limited with
@@ -208,8 +263,9 @@ pods against every node.
 ## Blind spots
 
 A report lists what it could not see and how many GPU-hours that covers: GPU time without activity data (B001),
-without a price (B002), nodes of unknown GPU model (B003), MIG slices of assumed size (B004), and gaps in
-collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-hour as waste on a guess.
+without a price (B002), nodes of unknown GPU model (B003), MIG slices of assumed size (B004), gaps in
+collection (B005), and pods that refer to ResourceClaims on a cluster whose kube-state-metrics exports none
+(B006). A blind spot can only hide waste. gpucost never counts a GPU-hour as waste on a guess.
 
 ## Limits
 
@@ -224,18 +280,27 @@ collection (B005). A blind spot can only hide waste. gpucost never counts a GPU-
   `nvidia.com/gpu.count` and `nvidia.com/gpu.replicas` node labels, a replica counts as its share of a GPU (the
   physical count over the allocatable replicas). Without those labels each replica counts as a whole GPU, which
   overstates GPU-hours and cost on shared nodes.
-- **Dynamic Resource Allocation.** GPUs handed out through DRA ResourceClaims instead of `nvidia.com/gpu` requests
-  are not counted yet: such pods request no `nvidia.com/gpu` and such nodes advertise none, so both are invisible
-  to the request and allocatable signals, and a report on a DRA cluster understates its GPUs.
+- **Dynamic Resource Allocation is tested on synthetic metrics only.** The queries run against a real Prometheus
+  in the end-to-end test, on series shaped like those in the source of kube-state-metrics 2.21.0, NVIDIA's DRA
+  driver 0.5.1 and the DCGM exporter 4.10.0. No part of it has run on a cluster with GPUs. Only the devices of
+  NVIDIA's driver are read; a device that several claims consume by shares counts as shared equally, whatever
+  the shares.
+
+- **Node pools are read from labels, and tested on synthetic metrics.** The label names and values are those in
+  the source and documentation of kube-state-metrics 2.21.0, Karpenter 1.15, GKE, EKS and AKS; the fleet they are
+  tested on is synthetic. GPU014 moves pods between a pool's nodes by their GPU requests alone: it does not know
+  their CPU and memory, their affinities, or a PodDisruptionBudget that would keep a node from draining.
 
 ## How it is tested
 
 - Each rule and each step above has unit tests on hand-built snapshots.
 - A synthetic fleet (four nodes and ten workloads, nine of them with one problem each) is backfilled into a real
   Prometheus 3.15.1 with promtool and scanned by gpucost. Each finding is checked against the answer the scenario
-  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Three more fleets go the same
-  way: the same fleet a week on, for `gpucost diff`; one of every other model server; and one of faults, a crash
-  loop and GPUs used without a request.
+  was built to have, and nothing else may count as waste (`hack/e2e.sh`, run in CI). Five more fleets go the same
+  way: the same fleet a week on, for `gpucost diff`; one of every other model server; one of faults, a crash
+  loop and GPUs used without a request; one whose GPUs are handed out through Dynamic Resource Allocation,
+  with metrics shaped like those kube-state-metrics 2.21 and the DCGM exporter write for ResourceClaims and
+  ResourceSlices; and one of node pools on EKS, two of Karpenter's and a managed node group.
 - The same script checks the metrics gpucost writes, and the example alerting rules over them, with promtool.
 - The recording of that fleet is committed, so the same checks and the golden reports in every format run in
   `go test` without Prometheus.

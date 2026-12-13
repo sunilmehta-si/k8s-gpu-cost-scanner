@@ -61,6 +61,7 @@ func (a *analysis) restartLoop() {
 		if !worked {
 			fix += " Until then scale the workload to zero: a pod in CrashLoopBackOff keeps its GPUs through every back-off."
 		}
+		a.looping[p.Key] = true
 		a.claimPod(p, Finding{
 			Rule: "GPU011", Slug: "restart-loop", Title: "Pod kept restarting while holding GPUs",
 			Evidence: ev, Recommendation: fix,

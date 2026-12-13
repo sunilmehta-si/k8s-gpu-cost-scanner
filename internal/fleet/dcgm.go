@@ -277,8 +277,8 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if held := len(pod.held); held > 0 {
 			u.Coverage = float64(len(steps)) / float64(held)
 		}
-		for _, w := range pairPower[key] {
-			u.PowerWatts += w
+		for _, id := range sortedKeys(pairPower[key]) {
+			u.PowerWatts += pairPower[key][id] / float64(f.sharers(pod, id, pairPower))
 		}
 		for id, vs := range perGPU[key] {
 			g := gpus[id]
@@ -360,4 +360,31 @@ func (f *Fleet) attachLoose(gpus map[string]*GPU, loose map[string][]prom.Series
 		}
 		sort.Slice(g.LoosePods, func(i, j int) bool { return g.LoosePods[i].String() < g.LoosePods[j].String() })
 	}
+}
+
+// sharers is how many pods share a GPU with the pod through a ResourceClaim, the pod among them: the pods that
+// hold one of its claims and that the exporter maps to the same GPU. The exporter reports the whole GPU's power
+// on each such pod's series, so each is given its part. A pod that holds no claim shares with nobody.
+func (f *Fleet) sharers(pod *Pod, gpuID string, pairPower map[PodKey]map[string]float64) int {
+	n := 1
+	if len(pod.Claims) == 0 {
+		return n
+	}
+	mine := map[string]bool{}
+	for _, c := range pod.Claims {
+		mine[c] = true
+	}
+	for key, gpus := range pairPower {
+		other := f.Pods[key]
+		if _, on := gpus[gpuID]; !on || other == nil || other == pod || key.Namespace != pod.Key.Namespace {
+			continue
+		}
+		for _, c := range other.Claims {
+			if mine[c] {
+				n++
+				break
+			}
+		}
+	}
+	return n
 }

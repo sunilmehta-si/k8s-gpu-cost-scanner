@@ -56,6 +56,7 @@ it into a real Prometheus and scans it on every push; the full output in every f
 | Rule | Finding | Counted as waste |
 |---|---|---|
 | GPU011 | **Pod kept restarting while holding GPUs**: five restarts or more; a pod in CrashLoopBackOff keeps its GPUs | all its GPU-hours, when it did no work between restarts |
+| GPU013 | **Pod held GPUs while not ready**: Running and not Ready for an hour or more, a server still loading or one whose readiness check never passes | the hours not ready, when its GPUs were idle in them |
 | GPU008 | **Model idle for hours at a stretch**: had traffic, then no request on any replica for 2 hours or more | the stretches, less 30 minutes each |
 | GPU001 | **GPUs held but never used**: activity under 5% at the 95th percentile for the pod's whole time | all its GPU-hours |
 | GPU010 | **Pod used only some of its GPUs**: asked for four, drove two, the rest under 5% | the idle GPUs, for the hours the pod ran |
@@ -64,6 +65,7 @@ it into a real Prometheus and scans it on every push; the full output in every f
 | GPU004 | **GPUs no pod requested**: allocatable on a node, requested by nothing | the unrequested GPU-hours |
 | GPU005 | **More replicas than the peak load needed**: sized on KV cache use, never when requests queued | replicas beyond the peak need |
 | GPU012 | **GPUs busy that no pod requested**: work the scheduler cannot see, on GPUs it believes free | no: in use, and left out of GPU004 |
+| GPU014 | **Node pool could run on fewer nodes**: its pods, placed whole, fit on fewer of its nodes at every step | no: GPU004 counts the same GPU-hours node by node |
 | GPU009 | **GPU pods unschedulable while GPUs sat free**: a node had room, the free GPUs were in pieces, or too few were free | no: GPU004 counts the free GPU-hours |
 | GPU006 | **Serving pod busy for a small share of its time** | no: idle GPU-hours, reported apart |
 | GPU007 | **Work much smaller than the GPU**: a MIG slice or smaller GPU may do | no: advice |
@@ -92,6 +94,7 @@ gpucost scan   --prometheus http://localhost:9090 --price h100-80gb=4.10 --price
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o markdown --out report.md
 gpucost scan   --prometheus http://localhost:9090 --prices prices.csv -o html --out report.html
 gpucost diff   last-week.json this-week.json             # two JSON reports: what is new, fixed, changed
+gpucost trend  reports/*.json                            # many JSON reports: how waste moved, what has stood longest
 gpucost render this-week.json -o markdown                # a saved JSON report in any other format
 ```
 
@@ -115,6 +118,16 @@ the old units, so reports read the same across the upgrade. It also handles the 
 `exported_pod`, MIG slices, vLLM's data-parallel engines and SGLang's tensor-parallel ranks. The
 [metrics reference](docs/metrics.md) lists every query.
 
+On a cluster that hands out GPUs through Dynamic Resource Allocation, pods hold GPUs through ResourceClaims and
+request no `nvidia.com/gpu`. gpucost counts those GPUs from the ResourceClaims and ResourceSlices that
+kube-state-metrics 2.21 exports once `resourceclaims` and `resourceslices` are added to its `--resources`, and
+`gpucost doctor` says when they are missing. This part is tested on synthetic metrics only: see the
+[methodology](docs/methodology.md#dynamic-resource-allocation).
+
+Where kube-state-metrics exports the node labels that name a node's pool (Karpenter, GKE, EKS and AKS each set
+one), the report adds the fleet by node pool, spot or on-demand, and says which pools would have run on fewer
+nodes. `gpucost doctor` lists the labels to export: see [node pools](docs/running.md#node-pools).
+
 ## Prices
 
 gpucost ships no price list: list prices differ by cloud, region, commitment and contract, and a made-up number would
@@ -129,7 +142,7 @@ flowchart LR
   C --> S[snapshot]
   S -->|optional: record, redact, share| S
   S --> F[fleet: pods, GPUs, engines, nodes]
-  F --> A[analyse: 12 rules, waste counted once]
+  F --> A[analyse: 14 rules, waste counted once]
   PR[prices: file, flags, OpenCost] --> A
   A --> R[report: table, Markdown, HTML, JSON, CSV, Prometheus metrics]
 ```

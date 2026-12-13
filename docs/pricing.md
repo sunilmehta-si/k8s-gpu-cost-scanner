@@ -29,6 +29,7 @@ on where a rate came from, are ignored, and lines starting with `#` are comments
 | A GPU model, any spelling | that model, with that memory size | `NVIDIA H100 80GB HBM3`, `h100-80gb`, `nvidia-h100-80gb` |
 | A family | every memory size with no price of its own | `a100` |
 | `instance:` and a type | nodes of that instance type | `instance:a2-ultragpu-1g` |
+| `pool:` and a node pool | the nodes of that pool | `pool:inference-spot` |
 | `*` | everything nothing else matched | `*` |
 
 GPU names are normalized the same way whichever source reported them: the DCGM exporter's `NVIDIA A100-SXM4-80GB`,
@@ -39,16 +40,32 @@ GPU Feature Discovery's `NVIDIA-A100-SXM4-80GB` and GKE's `nvidia-a100-80gb` are
 
 The most specific that applies:
 
-1. your price for the node's instance type,
-2. your price for its exact GPU model,
-3. your price for the model's family,
-4. OpenCost's `node_gpu_hourly_cost` for the node, when OpenCost runs in the cluster,
-5. your `*` default.
+1. your price for the node's pool,
+2. your price for its instance type,
+3. your price for its exact GPU model,
+4. your price for the model's family,
+5. OpenCost's `node_gpu_hourly_cost` for the node, when OpenCost runs in the cluster,
+6. your `*` default.
 
 The node's GPU model comes from the DCGM exporter's `modelName`, or from the `nvidia.com/gpu.product`,
 `cloud.google.com/gke-accelerator` or `karpenter.k8s.aws/instance-gpu-name` node label when kube-state-metrics is
 allowed to export it (`--metric-labels-allowlist=nodes=[nvidia.com/gpu.product,...]`). Its instance type comes from
 `node.kubernetes.io/instance-type`, or from OpenCost.
+
+## Spot and reserved pools
+
+The same GPU costs a fraction of its on-demand rate on spot capacity, and a model's one price would overstate what
+a spot pool wastes. Where node labels name the pools (the report's node pools table shows which are spot), give
+such a pool its own rate:
+
+```bash
+gpucost scan --prometheus http://prometheus:9090 --prices prices.csv --price pool:inference-spot=0.28
+```
+
+The pool's name is the value of `karpenter.sh/nodepool`, `cloud.google.com/gke-nodepool`,
+`eks.amazonaws.com/nodegroup` or `kubernetes.azure.com/agentpool`. A spot price moves by the hour: use what the
+pool averaged on your bill. A recording made with `--redact` carries pool names as pseudonyms, so price it by
+model.
 
 ## MIG slices
 

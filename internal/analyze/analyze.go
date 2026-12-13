@@ -92,6 +92,9 @@ type Finding struct {
 	Pods      []string `json:"pods,omitempty"`
 	Node      string   `json:"node,omitempty"`
 	Evidence  []string `json:"evidence"`
+	// Claims names the ResourceClaims the finding's pods hold their GPUs through, on a cluster that hands GPUs out
+	// by Dynamic Resource Allocation; the claims are in the pods' namespace.
+	Claims []string `json:"resource_claims,omitempty"`
 	// WasteGPUHours are recoverable GPU-hours, counted once across all findings. Zero for findings that are
 	// advice, such as a GPU that may be bigger than needed.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
@@ -129,6 +132,8 @@ type Report struct {
 	Nodes []NodeUse `json:"nodes"`
 	// GPUModels is the fleet by GPU product.
 	GPUModels []GPUModelUse `json:"gpu_models"`
+	// Pools is the fleet by node pool, when node labels name the pools.
+	Pools []PoolUse `json:"pools,omitempty"`
 	// Hours is the fleet by hour of the day: when its GPUs are requested, and when they work.
 	Hours      []HourUse         `json:"hours"`
 	Findings   []Finding         `json:"findings"`
@@ -168,6 +173,12 @@ type Summary struct {
 	CarbonIntensity float64 `json:"carbon_intensity_g_per_kwh,omitempty"`
 	EnergyCost      float64 `json:"energy_cost,omitempty"`
 	EnergyPrice     float64 `json:"energy_price_per_kwh,omitempty"`
+	// ClaimPods are the pods that held GPUs through ResourceClaims and ClaimGPUHours their GPU-hours; DRANodes
+	// are the nodes that offered GPUs through ResourceSlices and advertised none. All zero on a cluster that
+	// hands out no GPU through Dynamic Resource Allocation.
+	ClaimPods     int     `json:"claim_pods,omitempty"`
+	ClaimGPUHours float64 `json:"claim_gpu_hours,omitempty"`
+	DRANodes      int     `json:"dra_nodes,omitempty"`
 	// WasteGPUHours and WasteCost add up every finding's recoverable waste.
 	WasteGPUHours float64 `json:"waste_gpu_hours"`
 	WasteCost     float64 `json:"waste_cost"`
@@ -220,7 +231,9 @@ type analysis struct {
 	// offBooksHours holds, per node, the GPU-hours of work on GPUs no pod requested, which the stranded rule
 	// must not count as waste.
 	offBooksHours map[string]float64
-	findings      []Finding
+	// looping marks the pods the restart-loop rule reported, which the not-ready rule leaves to it.
+	looping  map[fleet.PodKey]bool
+	findings []Finding
 }
 
 // Run analyses the fleet built from the snapshot.
@@ -234,7 +247,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}}
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}, looping: map[fleet.PodKey]bool{}}
 	var skipped []string
 	for i, rule := range rules {
 		if id := Rules[i].Rule; opts.SkipRules[id] {
@@ -295,6 +308,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	r.Namespaces = a.namespaces()
 	r.Nodes = a.nodes()
 	r.GPUModels = gpuModels(r.Nodes)
+	r.Pools = pools(r.Nodes)
 	r.Hours = a.hours()
 	r.BlindSpots = a.blindSpots()
 	return r
@@ -304,6 +318,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 // order, which is how a rule is found by its ID.
 var rules = []func(*analysis){
 	(*analysis).restartLoop,
+	(*analysis).notReady,
 	(*analysis).asleep,
 	(*analysis).noTraffic,
 	(*analysis).idleStretch,
@@ -312,6 +327,7 @@ var rules = []func(*analysis){
 	(*analysis).overprovisioned,
 	(*analysis).offBooks,
 	(*analysis).stranded,
+	(*analysis).poolSpare,
 	(*analysis).unschedulable,
 	(*analysis).lowDuty,
 	(*analysis).oversized,
@@ -385,7 +401,32 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 	if fd.Severity == "" {
 		fd.Severity = a.severity(hours)
 	}
+	fd.throughClaims(p)
 	a.findings = append(a.findings, fd)
+}
+
+// throughClaims says, on a finding about pods that hold their GPUs through ResourceClaims, which claims: the GPUs
+// are released by what releases the claim, and no nvidia.com/gpu request on the pod names them.
+func (fd *Finding) throughClaims(pods ...*fleet.Pod) {
+	seen := map[string]bool{}
+	for _, p := range pods {
+		for _, c := range p.Claims {
+			if !seen[c] {
+				seen[c] = true
+				fd.Claims = append(fd.Claims, c)
+			}
+		}
+	}
+	switch {
+	case len(fd.Claims) == 0:
+	case len(fd.Claims) == 1 && len(pods) == 1:
+		fd.Evidence = append(fd.Evidence, "it holds its GPUs through ResourceClaim "+fd.Claims[0]+" (Dynamic Resource Allocation)")
+	case len(fd.Claims) == 1:
+		fd.Evidence = append(fd.Evidence, "its pods share the GPUs of ResourceClaim "+fd.Claims[0]+" (Dynamic Resource Allocation)")
+	default:
+		sort.Strings(fd.Claims)
+		fd.Evidence = append(fd.Evidence, fmt.Sprintf("its pods hold their GPUs through %d ResourceClaims (Dynamic Resource Allocation): %s", len(fd.Claims), list(fd.Claims, 3)))
+	}
 }
 
 // claimWorkload records a finding about a workload that wastes the given GPU-hours, spread over its pods' hours
@@ -415,6 +456,7 @@ func (a *analysis) claimWorkload(w string, ns string, pods []*fleet.Pod, fd Find
 	if fd.Severity == "" {
 		fd.Severity = a.severity(fd.WasteGPUHours)
 	}
+	fd.throughClaims(pods...)
 	a.findings = append(a.findings, fd)
 }
 

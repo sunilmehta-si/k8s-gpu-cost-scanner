@@ -9,6 +9,9 @@ type NodeUse struct {
 	// GPU is the node's GPU product, as prices are keyed; InstanceType the cloud instance type, when known.
 	GPU          string `json:"gpu"`
 	InstanceType string `json:"instance_type,omitempty"`
+	// Pool is the node's pool and Capacity how it is bought (spot, on-demand, reserved), when node labels said.
+	Pool     string `json:"pool,omitempty"`
+	Capacity string `json:"capacity,omitempty"`
 	// GPUs is the most whole-GPU equivalents the node offered at once.
 	GPUs float64 `json:"gpus"`
 	// Pods is how many pods held GPUs on the node at some time, whatever namespaces the scan is limited to.
@@ -31,7 +34,7 @@ type NodeUse struct {
 func (a *analysis) nodes() []NodeUse {
 	by := map[string]*NodeUse{}
 	for _, n := range a.f.SortedNodes() {
-		u := &NodeUse{Node: n.Name, GPU: string(n.Product), InstanceType: n.InstanceType, GPUs: a.f.OfferedGPUs(n), OfferedGPUHours: a.f.OfferedGPUHours(n)}
+		u := &NodeUse{Node: n.Name, GPU: string(n.Product), InstanceType: n.InstanceType, Pool: n.Pool, Capacity: n.Capacity, GPUs: a.f.OfferedGPUs(n), OfferedGPUHours: a.f.OfferedGPUHours(n)}
 		u.Cost, u.Priced = a.cost(n.Name, u.OfferedGPUHours)
 		by[n.Name] = u
 	}
@@ -124,6 +127,77 @@ func gpuModels(nodes []NodeUse) []GPUModelUse {
 			return out[i].OfferedGPUHours > out[j].OfferedGPUHours
 		}
 		return out[i].GPU < out[j].GPU
+	})
+	return out
+}
+
+// PoolUse is the GPUs of one node pool: the view for deciding which pool to shrink, and for seeing what spot and
+// on-demand capacity each waste.
+type PoolUse struct {
+	// Pool is the pool's name; "" gathers the nodes no label named a pool for.
+	Pool string `json:"pool"`
+	// Capacity is how the pool's nodes are bought: "spot", "on-demand", "reserved" and the like, "mixed" when its
+	// nodes differ, and "" when no label said.
+	Capacity string `json:"capacity,omitempty"`
+	// GPU is the pool's GPU product, or "mixed".
+	GPU   string  `json:"gpu"`
+	Nodes int     `json:"nodes"`
+	GPUs  float64 `json:"gpus"`
+	// OfferedGPUHours, RequestedGPUHours and WasteGPUHours are the sums over the pool's nodes.
+	OfferedGPUHours   float64 `json:"offered_gpu_hours"`
+	RequestedGPUHours float64 `json:"requested_gpu_hours"`
+	Activity          float64 `json:"activity"`
+	Measured          bool    `json:"measured"`
+	Cost              float64 `json:"cost"`
+	Priced            bool    `json:"priced"`
+	WasteGPUHours     float64 `json:"waste_gpu_hours"`
+}
+
+// pools adds the nodes up by node pool, the pool with the most unrequested GPU-hours first. It returns nothing
+// when no node's pool is known: a fleet whose node labels are not exported has no such table.
+func pools(nodes []NodeUse) []PoolUse {
+	by := map[string]*PoolUse{}
+	measured, active := map[string]float64{}, map[string]float64{}
+	named := false
+	for _, n := range nodes {
+		named = named || n.Pool != ""
+		p := by[n.Pool]
+		if p == nil {
+			p = &PoolUse{Pool: n.Pool, Capacity: n.Capacity, GPU: n.GPU, Priced: true}
+			by[n.Pool] = p
+		}
+		if p.Capacity != n.Capacity {
+			p.Capacity = "mixed"
+		}
+		if p.GPU != n.GPU {
+			p.GPU = "mixed"
+		}
+		p.Nodes++
+		p.GPUs += n.GPUs
+		p.OfferedGPUHours += n.OfferedGPUHours
+		p.RequestedGPUHours += n.RequestedGPUHours
+		p.WasteGPUHours += n.WasteGPUHours
+		p.Cost += n.Cost
+		p.Priced = p.Priced && n.Priced
+		measured[n.Pool] += n.MeasuredGPUHours
+		active[n.Pool] += n.MeasuredGPUHours * n.Activity
+	}
+	if !named {
+		return nil
+	}
+	out := make([]PoolUse, 0, len(by))
+	for name, p := range by {
+		if measured[name] > 0 {
+			p.Activity, p.Measured = active[name]/measured[name], true
+		}
+		out = append(out, *p)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		fi, fj := out[i].OfferedGPUHours-out[i].RequestedGPUHours, out[j].OfferedGPUHours-out[j].RequestedGPUHours
+		if fi != fj {
+			return fi > fj
+		}
+		return out[i].Pool < out[j].Pool
 	})
 	return out
 }
