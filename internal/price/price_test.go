@@ -30,6 +30,17 @@ instance:g2-standard-8,0.71,L4 VM
 	}
 }
 
+func TestLoadCSVFromASpreadsheet(t *testing.T) {
+	// Excel's "CSV UTF-8" starts the file with a byte order mark, and ends lines with CRLF.
+	tb := NewTable()
+	if err := tb.readCSV(strings.NewReader("\ufeffgpu,price_per_gpu_hour\r\nl4,0.70\r\n"), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.products["l4"] != 0.70 {
+		t.Errorf("table = %+v", tb.products)
+	}
+}
+
 func TestLoadCSVErrors(t *testing.T) {
 	for name, body := range map[string]string{
 		"no header columns": "product,cost\nl4,1\n",
