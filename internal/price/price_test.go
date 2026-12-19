@@ -30,6 +30,28 @@ instance:g2-standard-8,0.71,L4 VM
 	}
 }
 
+func TestLoadCSVFromASpreadsheet(t *testing.T) {
+	// Excel's "CSV UTF-8" starts the file with a byte order mark, and ends lines with CRLF.
+	tb := NewTable()
+	if err := tb.readCSV(strings.NewReader("\ufeffgpu,price_per_gpu_hour\r\nl4,0.70\r\n"), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.products["l4"] != 0.70 {
+		t.Errorf("table = %+v", tb.products)
+	}
+}
+
+func TestLoadCSVSameRowTwice(t *testing.T) {
+	// The same price twice is no contradiction; the error names both lines when there is one.
+	if err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\nnvidia-l4,0.7\n"), "p.csv"); err != nil {
+		t.Errorf("the same price twice: %v", err)
+	}
+	err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\na100,2\nNVIDIA L4,0.8\n"), "p.csv")
+	if err == nil || !strings.Contains(err.Error(), "p.csv line 4: l4 is priced 0.8 here and 0.7 on line 2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestLoadCSVErrors(t *testing.T) {
 	for name, body := range map[string]string{
 		"no header columns": "product,cost\nl4,1\n",
@@ -37,6 +59,11 @@ func TestLoadCSVErrors(t *testing.T) {
 		"negative":          "gpu,price_per_gpu_hour\nl4,-1\n",
 		"empty key":         "gpu,price_per_gpu_hour\n,1\n",
 		"empty instance":    "gpu,price_per_gpu_hour\ninstance:,1\n",
+		"infinite":          "gpu,price_per_gpu_hour\nl4,inf\n",
+		"infinity":          "gpu,price_per_gpu_hour\nl4,+Infinity\n",
+		"not a number":      "gpu,price_per_gpu_hour\nl4,NaN\n",
+		"same GPU twice":    "gpu,price_per_gpu_hour\nh100-80gb,4.10\nNVIDIA H100 80GB HBM3,3.90\n",
+		"same pool twice":   "gpu,price_per_gpu_hour\npool:spot,1\npool: spot ,2\n",
 	} {
 		err := NewTable().readCSV(strings.NewReader(body), name)
 		if err == nil {
@@ -50,7 +77,7 @@ func TestParseFlag(t *testing.T) {
 	if err := tb.ParseFlag("h100-80gb=4.5"); err != nil || tb.products["h100-80gb"] != 4.5 {
 		t.Errorf("err %v, table %+v", err, tb.products)
 	}
-	for _, bad := range []string{"h100", "h100=x", "=3"} {
+	for _, bad := range []string{"h100", "h100=x", "=3", "h100=inf", "h100=-Inf", "h100=NaN"} {
 		if err := NewTable().ParseFlag(bad); err == nil {
 			t.Errorf("--price %q accepted", bad)
 		}

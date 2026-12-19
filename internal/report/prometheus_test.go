@@ -69,7 +69,7 @@ func TestPrometheus(t *testing.T) {
 func checkExposition(t *testing.T, out string) {
 	t.Helper()
 	sample := regexp.MustCompile(`^([a-z_]+)(\{([a-z_]+="(\\.|[^"\\])*",?)+\})? -?[0-9.e+-]+$`)
-	declared, current := map[string]bool{}, ""
+	declared, current, seen := map[string]bool{}, "", map[string]bool{}
 	for _, line := range strings.Split(strings.TrimSuffix(out, "\n"), "\n") {
 		switch {
 		case strings.HasPrefix(line, "# HELP "):
@@ -86,6 +86,12 @@ func checkExposition(t *testing.T, out string) {
 			m := sample.FindStringSubmatch(line)
 			if m == nil || m[1] != current {
 				t.Errorf("bad sample under %s: %s", current, line)
+			}
+			// One sample per series: a second is refused by the Pushgateway and by promtool.
+			if id := line[:strings.LastIndex(line, " ")]; seen[id] {
+				t.Errorf("series written twice: %s", id)
+			} else {
+				seen[id] = true
 			}
 		}
 	}
@@ -118,4 +124,29 @@ func TestPrometheusLeavesOutWhatWasNotKnown(t *testing.T) {
 		t.Errorf("metrics:\n%s", out)
 	}
 	checkExposition(t, out)
+}
+
+// Two idle pods of one Deployment are two findings with one target: one series, their sum.
+func TestPrometheusAddsUpFindingsOfOneSeries(t *testing.T) {
+	r := sampleReport()
+	idle := analyze.Finding{Rule: "GPU001", Slug: "idle-gpu", Severity: analyze.Medium, Namespace: "ml", Target: "ml/Deployment/batch",
+		Pods: []string{"batch-0"}, WasteGPUHours: 2, WasteCost: 8, Priced: true}
+	other := idle
+	other.Pods, other.WasteGPUHours, other.WasteCost = []string{"batch-1"}, 3, 12
+	r.Findings = append(r.Findings, idle, other)
+	out := renderProm(t, r)
+	checkExposition(t, out)
+	for _, want := range []string{
+		`gpucost_finding_waste_gpu_seconds{rule="GPU001",slug="idle-gpu",severity="medium",namespace="ml",target="ml/Deployment/batch"} 18000` + "\n",
+		`gpucost_finding_waste_cost{rule="GPU001",slug="idle-gpu",severity="medium",namespace="ml",target="ml/Deployment/batch",currency="USD"} 20` + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+	// A cost known for one of the pods only is no cost of the series.
+	r.Findings[len(r.Findings)-1].Priced, r.Findings[len(r.Findings)-1].WasteCost = false, 0
+	if out := renderProm(t, r); strings.Contains(out, `gpucost_finding_waste_cost{rule="GPU001",slug="idle-gpu",severity="medium"`) {
+		t.Errorf("a partly priced series has a cost:\n%s", out)
+	}
 }

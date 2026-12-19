@@ -59,6 +59,15 @@ type Slices struct {
 	Allocatable bool
 }
 
+// AdminClaim is a pod whose ResourceClaim has administrative access to a device, as a monitoring agent's does:
+// kube-state-metrics shows the device allocated to the claim with admin_access="true", beside the claim that
+// holds it.
+type AdminClaim struct {
+	Namespace, Pod, Node string
+	// Device is the GPU's minor number, the N of NVIDIA's device name gpu-N.
+	Device int
+}
+
 // Waiting is a Job's pod the scheduler can place nowhere from From to To, offsets from the window's start.
 type Waiting struct {
 	Namespace, Job string
@@ -96,6 +105,8 @@ type Scenario struct {
 	OffBooks []Unrequested
 	// DRA names the nodes that hand out their GPUs through Dynamic Resource Allocation.
 	DRA map[string]Slices
+	// AdminClaims are pods with administrative access to a GPU another pod holds through its claim.
+	AdminClaims []AdminClaim
 	// NodeLabels are the node labels kube-state-metrics is allowed to export, by node and as it spells them: a
 	// node's pool, and whether it is spot capacity.
 	NodeLabels map[string]map[string]string
@@ -364,7 +375,8 @@ func Faults() Scenario {
 // DRA is a fleet whose GPUs are handed out through Dynamic Resource Allocation: pods hold them through
 // ResourceClaims and request no nvidia.com/gpu, and nodes publish them in ResourceSlices and advertise none. One
 // node has dynamic MIG on and publishes fifteen devices for each of its two GPUs; one meets nvidia.com/gpu
-// requests through DRA, so its pods show as requests and as claims. It exists so the queries that read claims and
+// requests through DRA, so its pods show as requests and as claims; and a monitoring pod has administrative access
+// to one of the GPUs another pod holds. It exists so the queries that read claims and
 // slices are run against a real Prometheus by the end-to-end test, on metrics shaped like kube-state-metrics
 // 2.21's and the DCGM exporter's. No part of it has run on a cluster with GPUs.
 func DRA() Scenario {
@@ -421,7 +433,10 @@ func DRA() Scenario {
 				Activity: flat(0.85), Claim: "extended",
 			},
 		},
-		Prices: map[string]float64{"h100": 5.00, "a100": 3.00, "l4": 0.70},
+		// A health agent with administrative access to one of the model's GPUs: it holds no GPU, and the model's
+		// two are the model's alone.
+		AdminClaims: []AdminClaim{{Namespace: "monitoring", Pod: "gpu-health-h100", Node: "gpu-h100-dra", Device: 0}},
+		Prices:      map[string]float64{"h100": 5.00, "a100": 3.00, "l4": 0.70},
 		Expect: []Expectation{
 			{"GPU001", "research/Deployment/notebook-dra", 24, 0.2},
 			{"GPU011", "ml/Deployment/crash-dra", 24, 0.2},
@@ -864,6 +879,24 @@ func (sc Scenario) Generate() *Fleet {
 			f.add("DCGM_FI_DEV_BOARD_POWER_WATTS", gl).Samples = pw
 			f.add("DCGM_FI_DEV_FB_CAPACITY_BYTES", gl).Samples = capacity
 		}
+	}
+	// Pods with administrative access to a GPU, all window long: they run, refer to their claim, and the claim is
+	// allocated the device with admin access.
+	for _, ac := range sc.AdminClaims {
+		pl := map[string]string{"namespace": ac.Namespace, "pod": ac.Pod}
+		claim := ac.Pod + "-gpu-admin-" + suffix(ac.Pod)
+		f.add("kube_pod_info", copyLabels(pl, "node", ac.Node, "uid", "uid-"+ac.Pod)).Samples = constant(f, start, stop, 1)
+		f.add("kube_pod_status_phase", copyLabels(pl, "phase", "Running")).Samples = constant(f, start, stop, 1)
+		f.add("kube_pod_status_ready", copyLabels(pl, "condition", "true")).Samples = constant(f, start, stop, 1)
+		f.add("kube_pod_resourceclaim_info", copyLabels(pl, "uid", "uid-"+ac.Pod, "claim_name", "gpu-admin", "resourceclaim", claim)).
+			Samples = constant(f, start, stop, 1)
+		f.add("kube_resourceclaim_status_reserved_for", map[string]string{
+			"namespace": ac.Namespace, "resourceclaim": claim, "consumer_resource": "pods", "consumer_name": ac.Pod, "consumer_uid": "uid-" + ac.Pod,
+		}).Samples = constant(f, start, stop, 1)
+		f.add("kube_resourceclaim_status_allocation_device_info", map[string]string{
+			"namespace": ac.Namespace, "resourceclaim": claim, "request": "gpu-admin", "driver": draDriver, "pool": ac.Node,
+			"device": fmt.Sprintf("gpu-%d", ac.Device), "admin_access": "true",
+		}).Samples = constant(f, start, stop, 1)
 	}
 	// Pods that wait for a node: Pending, marked unschedulable, their request on no node.
 	for _, u := range sc.Unschedulable {

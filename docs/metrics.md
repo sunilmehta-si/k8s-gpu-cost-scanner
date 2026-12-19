@@ -35,7 +35,7 @@ Whether each pod that requested GPUs is Ready (1) or not (0): whether it passes 
 Variant 1 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
 
 ```promql
-max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}) or (max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})))
+max by (namespace, pod) (kube_pod_status_ready{condition="true"}) and on (namespace, pod) (max by (namespace, pod) (kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}) or (max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"})))
 ```
 
 Variant 2 needs `kube_pod_status_ready`, `kube_pod_container_resource_requests`:
@@ -51,7 +51,7 @@ How many times the containers of each pod that requested GPUs restarted in the w
 Variant 1 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
 
 ```promql
-(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+(sum by (namespace, pod) (max by (namespace, pod, container) (increase(kube_pod_container_status_restarts_total[$WINDOW]))) > 0.5) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"}[$WINDOW]))))
 ```
 
 Variant 2 needs `kube_pod_container_status_restarts_total`, `kube_pod_container_resource_requests`:
@@ -67,7 +67,7 @@ Why a container of each pod that requested GPUs last terminated, such as OOMKill
 Variant 1 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`, `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`:
 
 ```promql
-max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"}[$WINDOW]))))
+max by (namespace, pod, reason) (last_over_time(kube_pod_container_status_last_terminated_reason[$WINDOW]) == 1) and on (namespace, pod) ((max by (namespace, pod) (max_over_time(kube_pod_container_resource_requests{resource=~"nvidia_com_gpu|nvidia_com_mig_.+"}[$WINDOW]))) or (max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"}[$WINDOW]))))
 ```
 
 Variant 2 needs `kube_pod_container_status_last_terminated_reason`, `kube_pod_container_resource_requests`:
@@ -88,12 +88,12 @@ max by (node, resource) (kube_node_status_allocatable{resource=~"nvidia_com_gpu|
 
 ### `dra_claim_devices` (range, 1 per device)
 
-The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with its pool, which that driver names after the node, and its device name. kube-state-metrics exports ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.
+The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with its pool, which that driver names after the node, and its device name; not the devices a claim has administrative access to, which it does not hold. kube-state-metrics exports ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.
 
 Needs `kube_resourceclaim_status_allocation_device_info`:
 
 ```promql
-max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"})
+max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"})
 ```
 
 ### `dra_claim_pods` (range, 1 per pod)
@@ -103,13 +103,13 @@ The running pods each ResourceClaim that holds GPUs is reserved for, with the po
 Variant 1 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`, `kube_pod_info`:
 
 ```promql
-(max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)
+(max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)) * on (namespace, pod) group_left (node) max by (namespace, pod, node) (kube_pod_info)
 ```
 
 Variant 2 needs `kube_resourceclaim_status_reserved_for`, `kube_resourceclaim_status_allocation_device_info`, `kube_pod_status_phase`:
 
 ```promql
-max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
+max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{driver="gpu.nvidia.com", admin_access!="true"} and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)
 ```
 
 ### `pod_resource_claims` (instant, claims)

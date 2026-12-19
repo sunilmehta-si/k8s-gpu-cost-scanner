@@ -74,6 +74,16 @@ func TestOfferedGPUHours(t *testing.T) {
 	}
 }
 
+// A MIG profile with media extensions is a slice like the profile without them: 1g.10gb+me is the device
+// plugin's nvidia.com/mig-1g.10gb.me, and seven of its slice-hours on an A100 are one GPU-hour, not seven.
+func TestMediaExtensionSlicesAreSlices(t *testing.T) {
+	f := &Fleet{}
+	n := &Node{Product: "a100-80gb", OfferedHours: map[string]float64{"nvidia_com_mig_1g_10gb_me": 7}}
+	if got := f.OfferedGPUHours(n); !close(got, 1) {
+		t.Errorf("offered = %v GPU-hours, want 1", got)
+	}
+}
+
 // The labels each cloud and Karpenter put on a node, as kube-state-metrics spells them, read into one pool name
 // and one spelling of how the node is bought.
 func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
@@ -92,8 +102,9 @@ func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
 		{"GKE Spot", map[string]string{"label_cloud_google_com_gke_nodepool": "l4-pool", "label_cloud_google_com_gke_spot": "true", "label_cloud_google_com_gke_provisioning": "spot"}, "l4-pool", "spot"},
 		{"GKE preemptible", map[string]string{"label_cloud_google_com_gke_nodepool": "t4-pool", "label_cloud_google_com_gke_preemptible": "true"}, "t4-pool", "preemptible"},
 		{"GKE provisioning alone", map[string]string{"label_cloud_google_com_gke_nodepool": "p", "label_cloud_google_com_gke_provisioning": "spot"}, "p", "spot"},
-		// GKE marks only what is not on demand.
-		{"GKE on demand", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool"}, "a100-pool", ""},
+		// GKE's provisioning label says standard for on demand; a node without it says nothing.
+		{"GKE on demand", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool", "label_cloud_google_com_gke_provisioning": "standard"}, "a100-pool", "on-demand"},
+		{"GKE without the provisioning label", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool"}, "a100-pool", ""},
 		{"AKS spot", map[string]string{"label_kubernetes_azure_com_agentpool": "gpuspot", "label_kubernetes_azure_com_priority": "spot"}, "gpuspot", "spot"},
 		{"AKS regular", map[string]string{"label_kubernetes_azure_com_agentpool": "gpunp", "label_kubernetes_azure_com_priority": "regular"}, "gpunp", "on-demand"},
 		{"AKS older labels", map[string]string{"label_agentpool": "gpuold", "label_kubernetes_azure_com_scalesetpriority": "spot"}, "gpuold", "spot"},

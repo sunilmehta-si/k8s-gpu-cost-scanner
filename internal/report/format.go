@@ -53,12 +53,13 @@ func hours(v float64) string { return grouped(v, 1) }
 // pct formats a 0-1 share as a percentage.
 func pct(v float64) string { return fmt.Sprintf("%.1f%%", v*100) }
 
-// count formats a large count compactly: 950, 12.3K, 4.5M, 1.2B.
+// count formats a large count compactly: 950, 12.3K, 4.5M, 1.2B. A count that rounds up to the next unit is
+// written in it: 999,960 is 1.0M, not 1000.0K.
 func count(v float64) string {
 	switch a := math.Abs(v); {
-	case a >= 1e9:
+	case a >= 999.95e6:
 		return fmt.Sprintf("%.1fB", v/1e9)
-	case a >= 1e6:
+	case a >= 999.95e3:
 		return fmt.Sprintf("%.1fM", v/1e6)
 	case a >= 1e4:
 		return fmt.Sprintf("%.1fK", v/1e3)

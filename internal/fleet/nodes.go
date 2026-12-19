@@ -185,8 +185,14 @@ func capacityOf(l map[string]string) string {
 	case l["label_cloud_google_com_gke_preemptible"] == "true":
 		return "preemptible"
 	}
-	if v := l["label_cloud_google_com_gke_provisioning"]; v != "" {
-		return strings.ToLower(v)
+	// GKE labels a node it provisions on demand gke-provisioning=standard, beside spot and the queued and
+	// flex-start modes: standard is what EKS, AKS and Karpenter call on-demand, and one pool must read as one.
+	switch v := strings.ToLower(l["label_cloud_google_com_gke_provisioning"]); v {
+	case "":
+	case "standard":
+		return "on-demand"
+	default:
+		return v
 	}
 	for _, k := range []string{"label_kubernetes_azure_com_priority", "label_kubernetes_azure_com_scalesetpriority"} {
 		switch v := strings.ToLower(l[k]); v {

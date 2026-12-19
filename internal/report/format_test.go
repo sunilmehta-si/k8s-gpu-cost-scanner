@@ -31,6 +31,19 @@ func TestGroupedAndCount(t *testing.T) {
 	}
 }
 
+func TestCountAtTheEdgeOfAUnit(t *testing.T) {
+	for _, c := range []struct {
+		v    float64
+		want string
+	}{
+		{999_949, "999.9K"}, {999_960, "1.0M"}, {-999_960, "-1.0M"}, {999_949_999, "999.9M"}, {999_960_000, "1.0B"},
+	} {
+		if got := count(c.v); got != c.want {
+			t.Errorf("count(%g) = %q, want %q", c.v, got, c.want)
+		}
+	}
+}
+
 func TestWrap(t *testing.T) {
 	lines := wrap("the quick brown fox jumps over the lazy dog", 10)
 	for _, l := range lines {

@@ -220,3 +220,23 @@ func TestCompareKeepsAcceptedApartFromResolved(t *testing.T) {
 		t.Errorf("after the acceptance ran out: %+v", back)
 	}
 }
+
+// Two idle pods of one Deployment are two findings naming one workload; a week on one of them is gone. That is
+// one finding that shrank, not one unchanged and one forgotten.
+func TestCompareAddsUpTheFindingsOfOneTarget(t *testing.T) {
+	pod := func(name string, hours float64) analyze.Finding {
+		f := finding("GPU001", "ml/Deployment/batch", analyze.Medium, hours)
+		f.Pods = []string{name}
+		return f
+	}
+	r, err := Compare(week(1, pod("batch-0", 6), pod("batch-1", 6)), week(8, pod("batch-1", 6)), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(r.New) != 0 || len(r.Resolved) != 0 || r.Unchanged != 0 || len(r.Changed) != 1 {
+		t.Fatalf("new %d, resolved %d, unchanged %d, changed %+v", len(r.New), len(r.Resolved), r.Unchanged, r.Changed)
+	}
+	if c := r.Changed[0]; c.WasteGPUHours.Before != 12 || c.WasteGPUHours.After != 6 {
+		t.Errorf("change = %+v", c.WasteGPUHours)
+	}
+}

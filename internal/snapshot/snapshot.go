@@ -45,14 +45,22 @@ func (w Window) StepHours() float64 { return time.Duration(w.Step).Hours() }
 // Points is the number of points a range series sampled over the whole window has.
 func (w Window) Points() int { return int(w.Length()/time.Duration(w.Step)) + 1 }
 
-// PlanWindow returns the window of the given length ending at end, with the step widened if needed so a range
-// query stays under MaxPoints. The end is rounded down to the step, so two scans of the same span line up.
+// PlanWindow returns the window of the given length ending at end, with the step rounded up to whole seconds and
+// widened if needed so a range query stays under MaxPoints. The end is rounded down to the step, so two scans of the same span line up.
 func PlanWindow(length, step time.Duration, end time.Time) (Window, error) {
 	if length <= 0 {
 		return Window{}, errors.New("window must be positive")
 	}
 	if step <= 0 {
 		return Window{}, errors.New("step must be positive")
+	}
+	// The queries write the step into PromQL ranges in whole seconds: under a second it would be [0s], which
+	// Prometheus refuses, and a fraction would be dropped from the ranges and kept in the sampling.
+	if step < time.Second {
+		return Window{}, fmt.Errorf("step %s is under a second", step)
+	}
+	if rem := step % time.Second; rem != 0 {
+		step += time.Second - rem
 	}
 	if step > length {
 		return Window{}, fmt.Errorf("step %s is longer than the window %s", step, length)

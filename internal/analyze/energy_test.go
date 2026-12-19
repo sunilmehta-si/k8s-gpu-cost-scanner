@@ -47,6 +47,31 @@ func TestEnergyIsPowerTimesTheHoursHeld(t *testing.T) {
 	}
 }
 
+// A replica the exporter reported no power for adds tokens and no energy: the energy per token is of the
+// replicas that have both.
+func TestEnergyPerTokenCountsThePoweredReplicasTokens(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	w.pod("ml", "chat-0", "n1", "chat", 2, always)
+	w.activity("ml", "chat-0", "GPU-a", constant(0.6))
+	w.activity("ml", "chat-0", "GPU-b", constant(0.6))
+	w.power("ml", "chat-0", "GPU-a", 300)
+	w.power("ml", "chat-0", "GPU-b", 200)
+	w.vllm("ml", "chat-0", "m", constant(2), nil, 2e6, 500)
+	w.pod("ml", "chat-1", "n1", "chat", 2, always)
+	w.activity("ml", "chat-1", "GPU-c", constant(0.6))
+	w.activity("ml", "chat-1", "GPU-d", constant(0.6))
+	w.vllm("ml", "chat-1", "m", constant(2), nil, 2e6, 500)
+	r := w.run()
+	if len(r.Models) != 1 {
+		t.Fatalf("models = %+v", r.Models)
+	}
+	m := r.Models[0]
+	if want := m.EnergyKWh / 2; m.GenerationTokens != 4e6 || !near(m.KWhPerMillionTokens, want) {
+		t.Errorf("%v kWh per million tokens, want %v (model %+v)", m.KWhPerMillionTokens, want, m)
+	}
+}
+
 func TestNoPowerMeansNoEnergy(t *testing.T) {
 	w := newWorld(t)
 	w.node("n1", "", 1)
