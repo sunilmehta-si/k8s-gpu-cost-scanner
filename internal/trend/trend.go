@@ -154,15 +154,17 @@ func Build(reports []*analyze.Report) (*Result, error) {
 	}
 
 	// How long each finding of the latest report has stood.
+	// A rule that judges pods one by one names a workload once for each of its pods: by rule and target, they are
+	// one finding, their sum.
 	key := func(f analyze.Finding) string { return f.Rule + "\x00" + f.Target }
 	has := make([]map[string]analyze.Finding, len(rs))
 	for i, r := range rs {
 		has[i] = map[string]analyze.Finding{}
-		for _, f := range r.Findings {
+		for _, f := range analyze.ByTarget(r.Findings) {
 			has[i][key(f)] = f
 		}
 	}
-	for _, f := range latest.Findings {
+	for _, f := range analyze.ByTarget(latest.Findings) {
 		if f.WasteGPUHours <= 0 {
 			continue
 		}

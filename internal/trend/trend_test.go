@@ -161,3 +161,21 @@ func TestBuildRefusesWhatIsNoTrend(t *testing.T) {
 		t.Errorf("empty fleet: %+v, %v", got, err)
 	}
 }
+
+// Two idle pods of one Deployment are two findings naming one workload: it stands once, with both pods' hours.
+func TestBuildStandsAWorkloadOnceForAllItsPods(t *testing.T) {
+	pod := func(hours float64) analyze.Finding { return finding("GPU001", "ml/Deployment/batch", hours) }
+	got, err := Build([]*analyze.Report{rep(1, 24, pod(6), pod(6)), rep(2, 24, pod(6), pod(4))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Standing) != 1 {
+		t.Fatalf("standing = %+v", got.Standing)
+	}
+	if st := got.Standing[0]; st.Reports != 2 || st.WasteGPUHours != 10 || st.TotalGPUHours != 22 || st.TotalCost != 44 {
+		t.Errorf("standing = %+v", st)
+	}
+	if got.StandingAllAlong != 1 {
+		t.Errorf("standing all along = %d", got.StandingAllAlong)
+	}
+}
