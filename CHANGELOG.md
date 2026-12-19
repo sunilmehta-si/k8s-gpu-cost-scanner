@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+- A MIG slice of a profile with a suffix (`1g.10gb+me`, `-me`, `+me.all`, `+gfx`) was counted as a whole GPU. The
+  device plugin names its resource `nvidia.com/mig-1g.10gb.me`, which kube-state-metrics writes
+  `nvidia_com_mig_1g_10gb_me`; on an A100, seven of its slice-hours were seven GPU-hours, in cost and in waste,
+  instead of one.
+- A ResourceClaim with administrative access to a GPU (a monitoring agent's) was counted as holding it: its pod
+  became a GPU pod and the GPU's real holder was given half of it. Claims with `admin_access="true"` are left out,
+  and the `dra` scenario of the end-to-end test now has one.
+- `-o prometheus` wrote the same series twice when a rule found two pods of one workload, two idle pods of a
+  Deployment for instance; the Pushgateway refuses such a push and the textfile collector drops the file. They are
+  one series now, their sum.
+- `gpucost diff` and `gpucost trend` matched such findings one against another: a workload whose idle pods went
+  from two to one was reported unchanged, and stood twice in the trend. They are merged by rule and target first.
+- A model's kWh per million tokens divided the energy of the replicas that reported power by the tokens of every
+  replica, and came out too low when some reported none.
+- A GKE node labelled `gke-provisioning=standard` is on-demand capacity, as EKS, AKS and Karpenter nodes are, not
+  "standard".
+- `--step` under a second gave PromQL ranges of `[0s]`, which Prometheus refuses; a step is now at least a second
+  and rounded up to whole seconds.
+- Prices: `inf` and `Infinity` were accepted as a price; a prices CSV saved by Excel or Numbers, which starts with
+  a byte order mark, was refused; and one GPU priced twice in a file took the later price silently. It is now an
+  error that names both lines.
+- Token counts that round up to the next unit read 1.0M, not 1000.0K.
+
 ## [0.4.0] - 2026-12-13
 
 ### Added
