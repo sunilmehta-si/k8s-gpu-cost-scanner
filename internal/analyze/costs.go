@@ -36,8 +36,8 @@ type ModelCost struct {
 	CostPerMillionInputTokens     float64 `json:"cost_per_million_input_tokens"`
 	GPUHoursPerMillionInputTokens float64 `json:"gpu_hours_per_million_input_tokens"`
 	// EnergyKWh is the energy the model's GPUs drew, over the GPU-hours the DCGM exporter reported power for;
-	// zero when it reported none. KWhPerMillionTokens is that energy per million output tokens, or per million
-	// input tokens for a model that generates none.
+	// zero when it reported none. KWhPerMillionTokens is that energy per million output tokens of the replicas it
+	// reported power for, or per million input tokens for a model that generates none.
 	EnergyKWh           float64 `json:"energy_kwh"`
 	KWhPerMillionTokens float64 `json:"kwh_per_million_tokens"`
 	// WasteGPUHours are this model's GPU-hours the findings counted as waste.
@@ -133,6 +133,9 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 		}
 		steps := map[int64]int{}
 		running := 0.0
+		// The tokens of the replicas the exporter reported power for: the energy is theirs alone, so a replica
+		// without power must not lend it its tokens.
+		var poweredGeneration, poweredPrompt float64
 		for _, p := range m.pods {
 			running += p.RunningHours
 			for _, t := range p.Engine.Timeline() {
@@ -141,6 +144,10 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 			mc.GenerationTokens += p.Engine.GenerationTokens
 			mc.PromptTokens += p.Engine.PromptTokens
 			mc.Requests += p.Engine.Requests
+			if _, ok := energy(p); ok {
+				poweredGeneration += p.Engine.GenerationTokens
+				poweredPrompt += p.Engine.PromptTokens
+			}
 		}
 		for _, n := range steps {
 			if n > mc.MaxReplicas {
@@ -159,13 +166,17 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 		}
 		switch {
 		case mc.GenerationTokens > 0:
-			mc.KWhPerMillionTokens = m.energy / mc.GenerationTokens * 1e6
+			if poweredGeneration > 0 {
+				mc.KWhPerMillionTokens = m.energy / poweredGeneration * 1e6
+			}
 			mc.GPUHoursPerMillionTokens = m.gpuHours / mc.GenerationTokens * 1e6
 			if m.priced {
 				mc.CostPerMillionTokens = m.cost / mc.GenerationTokens * 1e6
 			}
 		case mc.PromptTokens > 0:
-			mc.KWhPerMillionTokens = m.energy / mc.PromptTokens * 1e6
+			if poweredPrompt > 0 {
+				mc.KWhPerMillionTokens = m.energy / poweredPrompt * 1e6
+			}
 			mc.GPUHoursPerMillionInputTokens = m.gpuHours / mc.PromptTokens * 1e6
 			if m.priced {
 				mc.CostPerMillionInputTokens = m.cost / mc.PromptTokens * 1e6
