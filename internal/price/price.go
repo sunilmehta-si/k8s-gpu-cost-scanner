@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -53,8 +54,10 @@ func (t *Table) Len() int {
 // and a node pool's name ("pool:inference-spot"), or "*" for every GPU nothing else prices. origin says where the price came from, for the report.
 func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 	key = strings.TrimSpace(key)
-	if perGPUHour < 0 || perGPUHour != perGPUHour {
-		return fmt.Errorf("price for %q must be a number zero or above", key)
+	// strconv reads "inf" and "Infinity" as a number: a price of infinity would make every cost in the report
+	// infinite, and the formats print it as n/a or +Inf.
+	if perGPUHour < 0 || math.IsNaN(perGPUHour) || math.IsInf(perGPUHour, 0) {
+		return fmt.Errorf("price for %q must be a finite number zero or above", key)
 	}
 	switch {
 	case key == "":

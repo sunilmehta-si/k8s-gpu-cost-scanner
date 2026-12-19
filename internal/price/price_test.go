@@ -37,6 +37,9 @@ func TestLoadCSVErrors(t *testing.T) {
 		"negative":          "gpu,price_per_gpu_hour\nl4,-1\n",
 		"empty key":         "gpu,price_per_gpu_hour\n,1\n",
 		"empty instance":    "gpu,price_per_gpu_hour\ninstance:,1\n",
+		"infinite":          "gpu,price_per_gpu_hour\nl4,inf\n",
+		"infinity":          "gpu,price_per_gpu_hour\nl4,+Infinity\n",
+		"not a number":      "gpu,price_per_gpu_hour\nl4,NaN\n",
 	} {
 		err := NewTable().readCSV(strings.NewReader(body), name)
 		if err == nil {
@@ -50,7 +53,7 @@ func TestParseFlag(t *testing.T) {
 	if err := tb.ParseFlag("h100-80gb=4.5"); err != nil || tb.products["h100-80gb"] != 4.5 {
 		t.Errorf("err %v, table %+v", err, tb.products)
 	}
-	for _, bad := range []string{"h100", "h100=x", "=3"} {
+	for _, bad := range []string{"h100", "h100=x", "=3", "h100=inf", "h100=-Inf", "h100=NaN"} {
 		if err := NewTable().ParseFlag(bad); err == nil {
 			t.Errorf("--price %q accepted", bad)
 		}
