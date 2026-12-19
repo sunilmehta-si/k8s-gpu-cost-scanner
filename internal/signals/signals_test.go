@@ -112,3 +112,22 @@ func TestClaimPodsJoinOnlyWithClaimMetrics(t *testing.T) {
 		t.Errorf("pod_ready with half the claim metrics: %s", v.Query)
 	}
 }
+
+// A claim with administrative access to a device, a monitoring agent's, holds nothing: every query that reads what
+// claims hold leaves it out.
+func TestClaimsWithAdminAccessHoldNothing(t *testing.T) {
+	reads := 0
+	for _, sig := range Catalog {
+		for _, v := range sig.Variants {
+			for _, part := range strings.Split(v.Query, "kube_resourceclaim_status_allocation_device_info")[1:] {
+				reads++
+				if !strings.HasPrefix(part, `{driver="gpu.nvidia.com", admin_access!="true"}`) {
+					t.Errorf("%s reads claims without leaving out admin access: ...%s", sig.Name, part[:min(60, len(part))])
+				}
+			}
+		}
+	}
+	if reads < 4 {
+		t.Errorf("%d queries read the claims' devices", reads)
+	}
+}

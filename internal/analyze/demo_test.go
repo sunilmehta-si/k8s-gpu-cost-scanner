@@ -113,6 +113,10 @@ func TestDRAScenario(t *testing.T) {
 	}
 	r := meetsExpectations(t, synth.DRA(), s)
 	f := fleet.Build(s)
+	// The health agent's claim has administrative access to one of the model's GPUs: it holds none.
+	if _, ok := f.Pods[fleet.PodKey{Namespace: "monitoring", Name: "gpu-health-h100"}]; ok {
+		t.Error("a pod with administrative access to a GPU is counted as holding it")
+	}
 	if len(f.Pods) != 6 {
 		t.Fatalf("%d GPU pods", len(f.Pods))
 	}

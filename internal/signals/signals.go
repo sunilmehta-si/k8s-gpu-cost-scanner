@@ -68,9 +68,9 @@ const gpuResources = `resource=~"nvidia_com_gpu|nvidia_com_mig_.+"`
 // so are not among gpuPods.
 const (
 	claimPods = `(max by (namespace, pod) (label_replace(max_over_time(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}[$WINDOW]), "pod", "$1", "consumer_name", "(.+)") ` +
-		`and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}[$WINDOW])))`
+		`and on (namespace, resourceclaim) max_over_time(kube_resourceclaim_status_allocation_device_info{` + draHeld + `}[$WINDOW])))`
 	claimPodsNow = `(max by (namespace, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)") ` +
-		`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `}))`
+		`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draHeld + `}))`
 )
 
 // claimMetrics are the metrics claimPods needs.
@@ -87,10 +87,15 @@ const poolLabels = `label_karpenter_sh_nodepool, label_karpenter_sh_capacity_typ
 // draGPUs selects the devices of NVIDIA's DRA driver for GPUs.
 const draGPUs = `driver="gpu.nvidia.com"`
 
+// draHeld selects the GPUs a ResourceClaim holds: not those it has administrative access to. A claim with
+// adminAccess, a monitoring agent's, reaches a device another claim already holds and, in the API's words,
+// ignores "any resource allocations": it holds nothing, and counting it would split the GPU with its real holder.
+const draHeld = draGPUs + `, admin_access!="true"`
+
 // draClaimPods is, at each step, one series for each pair of a ResourceClaim holding GPUs and a running pod it is
 // reserved for. kube-state-metrics names the pod in the claim's consumer_name label.
 const draClaimPods = `max by (namespace, resourceclaim, pod) (label_replace(kube_resourceclaim_status_reserved_for{consumer_resource="pods"}, "pod", "$1", "consumer_name", "(.+)")) ` +
-	`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draGPUs + `} ` +
+	`and on (namespace, resourceclaim) kube_resourceclaim_status_allocation_device_info{` + draHeld + `} ` +
 	`and on (namespace, pod) (max by (namespace, pod) (kube_pod_status_phase{phase="Running"}) == 1)`
 
 // gpuPods selects the pods that requested GPUs at any time in the window, to keep to them a query over every pod
@@ -177,11 +182,12 @@ var Catalog = []Signal{
 		Name: "dra_claim_devices", Kind: Range, Source: KubeStateMetrics, Unit: "1 per device",
 		Doc: "The GPUs and MIG devices each ResourceClaim holds, for clusters that hand out GPUs through Dynamic " +
 			"Resource Allocation: one series for each device NVIDIA's DRA driver (gpu.nvidia.com) allocated, with " +
-			"its pool, which that driver names after the node, and its device name. kube-state-metrics exports " +
+			"its pool, which that driver names after the node, and its device name; not the devices a claim has " +
+			"administrative access to, which it does not hold. kube-state-metrics exports " +
 			"ResourceClaims from 2.21.0, and only when resourceclaims is added to its --resources.",
 		Variants: []Variant{{
 			Needs: []string{"kube_resourceclaim_status_allocation_device_info"},
-			Query: `max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{` + draGPUs + `})`,
+			Query: `max by (namespace, resourceclaim, pool, device, share_id) (kube_resourceclaim_status_allocation_device_info{` + draHeld + `})`,
 		}},
 	},
 	{
