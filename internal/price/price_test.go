@@ -41,6 +41,17 @@ func TestLoadCSVFromASpreadsheet(t *testing.T) {
 	}
 }
 
+func TestLoadCSVSameRowTwice(t *testing.T) {
+	// The same price twice is no contradiction; the error names both lines when there is one.
+	if err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\nnvidia-l4,0.7\n"), "p.csv"); err != nil {
+		t.Errorf("the same price twice: %v", err)
+	}
+	err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\na100,2\nNVIDIA L4,0.8\n"), "p.csv")
+	if err == nil || !strings.Contains(err.Error(), "p.csv line 4: l4 is priced 0.8 here and 0.7 on line 2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestLoadCSVErrors(t *testing.T) {
 	for name, body := range map[string]string{
 		"no header columns": "product,cost\nl4,1\n",
@@ -51,6 +62,8 @@ func TestLoadCSVErrors(t *testing.T) {
 		"infinite":          "gpu,price_per_gpu_hour\nl4,inf\n",
 		"infinity":          "gpu,price_per_gpu_hour\nl4,+Infinity\n",
 		"not a number":      "gpu,price_per_gpu_hour\nl4,NaN\n",
+		"same GPU twice":    "gpu,price_per_gpu_hour\nh100-80gb,4.10\nNVIDIA H100 80GB HBM3,3.90\n",
+		"same pool twice":   "gpu,price_per_gpu_hour\npool:spot,1\npool: spot ,2\n",
 	} {
 		err := NewTable().readCSV(strings.NewReader(body), name)
 		if err == nil {

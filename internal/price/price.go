@@ -106,7 +106,7 @@ func (t *Table) ParseFlag(v string) error {
 
 // LoadCSV reads prices from a CSV file with a header row naming a "gpu" column (the key, as for Set) and a
 // "price_per_gpu_hour" column. Other columns, such as a note on where the price came from, are ignored. Lines
-// starting with # are comments.
+// starting with # are comments. One GPU given two different prices in the file is an error.
 func (t *Table) LoadCSV(path string) error {
 	f, err := os.Open(path)
 	if err != nil {
@@ -142,6 +142,13 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 		return fmt.Errorf(`%s: the header must name a "gpu" and a "price_per_gpu_hour" column`, name)
 	}
 	line := 1
+	// The line that set each key, and its price: the same GPU twice in one file at two prices is a mistake to
+	// point at, not one to settle by taking the later line.
+	type row struct {
+		line  int
+		price float64
+	}
+	set := map[string]row{}
 	for {
 		rec, err := cr.Read()
 		if err == io.EOF {
@@ -161,7 +168,27 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 		if err := t.Set(rec[keyCol], v, name); err != nil {
 			return fmt.Errorf("%s line %d: %w", name, line, err)
 		}
+		k := canonical(rec[keyCol])
+		if prev, ok := set[k]; ok && prev.price != v {
+			return fmt.Errorf("%s line %d: %s is priced %g here and %g on line %d", name, line, k, v, prev.price, prev.line)
+		}
+		set[k] = row{line, v}
 	}
+}
+
+// canonical is the key a price is stored under: "h100 80GB" and "nvidia-h100-80gb" are both h100-80gb. The key
+// must be one Set accepted.
+func canonical(key string) string {
+	key = strings.TrimSpace(key)
+	switch {
+	case key == "*":
+		return key
+	case strings.HasPrefix(key, "pool:"):
+		return "pool:" + strings.TrimSpace(strings.TrimPrefix(key, "pool:"))
+	case strings.HasPrefix(key, "instance:"):
+		return "instance:" + strings.TrimSpace(strings.TrimPrefix(key, "instance:"))
+	}
+	return string(gpu.Normalize(key))
 }
 
 // Book prices every node of a fleet.
