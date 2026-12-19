@@ -15,7 +15,10 @@ type MIG struct {
 	Compute int
 }
 
-var migRE = regexp.MustCompile(`(?i)(?:^|[^0-9a-z])(\d+)g\.(\d+)gb(?:\+me)?$`)
+// A profile may carry a suffix: +me (media extensions), -me, +me.all, +gfx. The device plugin names its resource
+// after the profile with "+" turned into ".", so 1g.10gb+me is nvidia.com/mig-1g.10gb.me, and kube-state-metrics
+// writes that nvidia_com_mig_1g_10gb_me. The suffix changes no compute slice.
+var migRE = regexp.MustCompile(`(?i)(?:^|[^0-9a-z])(\d+)g\.(\d+)gb(?:[+._-](?:me|gfx)(?:[._]all)?)?$`)
 
 // ParseMIG reads a MIG profile from a profile name ("1g.10gb"), a Kubernetes resource name
 // ("nvidia.com/mig-1g.10gb"), the sanitized form kube-state-metrics uses ("nvidia_com_mig_1g_10gb") or a GPU

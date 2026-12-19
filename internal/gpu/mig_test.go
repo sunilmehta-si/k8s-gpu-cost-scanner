@@ -10,6 +10,14 @@ func TestParseMIG(t *testing.T) {
 		"nvidia_com_mig_7g_80gb":           "7g.80gb",
 		"NVIDIA-A100-SXM4-40GB-MIG-1g.5gb": "1g.5gb",
 		"1g.10gb+me":                       "1g.10gb",
+		// The device plugin's resources for profiles with a suffix, as kube-state-metrics spells them:
+		// nvidia.com/mig-1g.10gb.me, mig-1g.24gb-me, mig-1g.24gb.me.all and mig-1g.24gb.gfx.
+		"nvidia_com_mig_1g_10gb_me":     "1g.10gb",
+		"nvidia_com_mig_1g_24gb_me":     "1g.24gb",
+		"nvidia_com_mig_1g_24gb_me_all": "1g.24gb",
+		"nvidia_com_mig_2g_48gb_gfx":    "2g.48gb",
+		"nvidia.com/mig-1g.10gb.me":     "1g.10gb",
+		"1g.24gb+me.all":                "1g.24gb",
 	}
 	for in, want := range cases {
 		m, ok := ParseMIG(in)
@@ -17,7 +25,7 @@ func TestParseMIG(t *testing.T) {
 			t.Errorf("ParseMIG(%q) = %+v, %v; want %s", in, m, ok, want)
 		}
 	}
-	for _, in := range []string{"nvidia_com_gpu", "nvidia.com/gpu", "", "0g.5gb", "NVIDIA A100-SXM4-80GB"} {
+	for _, in := range []string{"nvidia_com_gpu", "nvidia.com/gpu", "", "0g.5gb", "NVIDIA A100-SXM4-80GB", "nvidia_com_mig_1g_10gb_xyz"} {
 		if m, ok := ParseMIG(in); ok {
 			t.Errorf("ParseMIG(%q) = %+v, want no MIG", in, m)
 		}

@@ -74,6 +74,16 @@ func TestOfferedGPUHours(t *testing.T) {
 	}
 }
 
+// A MIG profile with media extensions is a slice like the profile without them: 1g.10gb+me is the device
+// plugin's nvidia.com/mig-1g.10gb.me, and seven of its slice-hours on an A100 are one GPU-hour, not seven.
+func TestMediaExtensionSlicesAreSlices(t *testing.T) {
+	f := &Fleet{}
+	n := &Node{Product: "a100-80gb", OfferedHours: map[string]float64{"nvidia_com_mig_1g_10gb_me": 7}}
+	if got := f.OfferedGPUHours(n); !close(got, 1) {
+		t.Errorf("offered = %v GPU-hours, want 1", got)
+	}
+}
+
 // The labels each cloud and Karpenter put on a node, as kube-state-metrics spells them, read into one pool name
 // and one spelling of how the node is bought.
 func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
