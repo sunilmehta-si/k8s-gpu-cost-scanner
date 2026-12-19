@@ -139,12 +139,15 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	}
 
 	key := func(f analyze.Finding) string { return f.Rule + "\x00" + f.Target }
+	// A rule that judges pods one by one names a workload once for each of its pods: compared by rule and target,
+	// they are one finding.
+	beforeFindings, afterFindings := analyze.ByTarget(before.Findings), analyze.ByTarget(after.Findings)
 	old := map[string]analyze.Finding{}
-	for _, f := range before.Findings {
+	for _, f := range beforeFindings {
 		old[key(f)] = f
 	}
 	seen := map[string]bool{}
-	for _, f := range after.Findings {
+	for _, f := range afterFindings {
 		b, ok := old[key(f)]
 		if !ok {
 			r.New = append(r.New, f)
@@ -170,7 +173,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	for _, af := range after.Accepted {
 		accepted[key(af.Finding)] = af
 	}
-	for _, f := range before.Findings {
+	for _, f := range beforeFindings {
 		if seen[key(f)] {
 			continue
 		}
