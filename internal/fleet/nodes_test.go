@@ -102,8 +102,9 @@ func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
 		{"GKE Spot", map[string]string{"label_cloud_google_com_gke_nodepool": "l4-pool", "label_cloud_google_com_gke_spot": "true", "label_cloud_google_com_gke_provisioning": "spot"}, "l4-pool", "spot"},
 		{"GKE preemptible", map[string]string{"label_cloud_google_com_gke_nodepool": "t4-pool", "label_cloud_google_com_gke_preemptible": "true"}, "t4-pool", "preemptible"},
 		{"GKE provisioning alone", map[string]string{"label_cloud_google_com_gke_nodepool": "p", "label_cloud_google_com_gke_provisioning": "spot"}, "p", "spot"},
-		// GKE marks only what is not on demand.
-		{"GKE on demand", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool"}, "a100-pool", ""},
+		// GKE's provisioning label says standard for on demand; a node without it says nothing.
+		{"GKE on demand", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool", "label_cloud_google_com_gke_provisioning": "standard"}, "a100-pool", "on-demand"},
+		{"GKE without the provisioning label", map[string]string{"label_cloud_google_com_gke_nodepool": "a100-pool"}, "a100-pool", ""},
 		{"AKS spot", map[string]string{"label_kubernetes_azure_com_agentpool": "gpuspot", "label_kubernetes_azure_com_priority": "spot"}, "gpuspot", "spot"},
 		{"AKS regular", map[string]string{"label_kubernetes_azure_com_agentpool": "gpunp", "label_kubernetes_azure_com_priority": "regular"}, "gpunp", "on-demand"},
 		{"AKS older labels", map[string]string{"label_agentpool": "gpuold", "label_kubernetes_azure_com_scalesetpriority": "spot"}, "gpuold", "spot"},
