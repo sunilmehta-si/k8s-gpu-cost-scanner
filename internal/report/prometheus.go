@@ -82,19 +82,42 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 	labels := func(f analyze.Finding) []string {
 		return []string{"rule", f.Rule, "slug", f.Slug, "severity", fmt.Sprint(f.Severity), "namespace", f.Namespace, "target", f.Target}
 	}
-	if len(findings) > 0 {
+	// A rule that judges pods one by one finds each idle pod of a Deployment apart, and the findings name the same
+	// workload: they are one series, their sum. Two samples of one series make the Pushgateway refuse the push
+	// and the textfile collector drop the file.
+	type findingSeries struct {
+		labels      []string
+		hours, cost float64
+		priced      bool
+	}
+	var series []*findingSeries
+	byLabels := map[string]*findingSeries{}
+	for _, f := range findings {
+		l := labels(f)
+		k := strings.Join(l, "\x00")
+		fs := byLabels[k]
+		if fs == nil {
+			fs = &findingSeries{labels: l, priced: true}
+			byLabels[k] = fs
+			series = append(series, fs)
+		}
+		fs.hours += f.WasteGPUHours
+		fs.cost += f.WasteCost
+		fs.priced = fs.priced && f.Priced
+	}
+	if len(series) > 0 {
 		p.family("gpucost_finding_waste_gpu_seconds", "GPU time one finding counted as waste; zero for advice.")
-		for _, f := range findings {
-			p.sample(f.WasteGPUHours*3600, labels(f)...)
+		for _, fs := range series {
+			p.sample(fs.hours*3600, fs.labels...)
 		}
 		priced := false
-		for _, f := range findings {
-			if f.Priced && f.WasteCost > 0 {
+		for _, fs := range series {
+			if fs.priced && fs.cost > 0 {
 				if !priced {
 					p.family("gpucost_finding_waste_cost", "Price of one finding's waste.")
 					priced = true
 				}
-				p.sample(f.WasteCost, append(labels(f), cur...)...)
+				p.sample(fs.cost, append(fs.labels, cur...)...)
 			}
 		}
 	}
