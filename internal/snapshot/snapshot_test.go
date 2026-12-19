@@ -37,9 +37,21 @@ func TestPlanWindowWidensStep(t *testing.T) {
 	}
 }
 
+// The step goes into PromQL ranges in whole seconds; a fraction of one is rounded up, not dropped from the
+// ranges alone.
+func TestPlanWindowStepIsWholeSeconds(t *testing.T) {
+	w, err := PlanWindow(time.Hour, 90*time.Second+500*time.Millisecond, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if time.Duration(w.Step) != 91*time.Second {
+		t.Errorf("step = %s, want 1m31s", time.Duration(w.Step))
+	}
+}
+
 func TestPlanWindowRejects(t *testing.T) {
 	now := time.Now()
-	for _, c := range []struct{ length, step time.Duration }{{0, time.Minute}, {time.Hour, 0}, {time.Minute, time.Hour}} {
+	for _, c := range []struct{ length, step time.Duration }{{0, time.Minute}, {time.Hour, 0}, {time.Minute, time.Hour}, {time.Hour, 500 * time.Millisecond}} {
 		if _, err := PlanWindow(c.length, c.step, now); err == nil {
 			t.Errorf("PlanWindow(%s, %s) accepted", c.length, c.step)
 		}
