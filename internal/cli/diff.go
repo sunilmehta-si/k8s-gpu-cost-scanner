@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"strings"
 
@@ -65,7 +66,13 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	d, err := diff.Compare(before, after, diff.Options{MinDelta: *minDelta})
+	// diff.Options takes a zero MinDelta as unset, and 0.1; --min-change 0 asks for every change, which is any
+	// move above the smallest float.
+	md := *minDelta
+	if md == 0 {
+		md = math.SmallestNonzeroFloat64
+	}
+	d, err := diff.Compare(before, after, diff.Options{MinDelta: md})
 	if err != nil {
 		return err
 	}
