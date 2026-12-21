@@ -117,15 +117,18 @@ gpucost_namespace_gpu_activity_ratio{namespace="support"} 0.22837370242214483
 gpucost_namespace_gpu_activity_ratio{namespace="training"} 0.9204575342465753
 # HELP gpucost_model_gpu_seconds GPU time the pods serving a model requested.
 # TYPE gpucost_model_gpu_seconds gauge
-gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/legacy-mistral",model="mistralai/Mistral-7B-Instruct-v0.3"} 86699.99999999974
-gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct"} 1.040399999999997e+06
-gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct"} 86699.99999999974
-gpucost_model_gpu_seconds{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b"} 86699.99999999974
-gpucost_model_gpu_seconds{namespace="search",workload="Deployment/embedder",model="(unnamed)"} 86699.99999999974
-gpucost_model_gpu_seconds{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/legacy-mistral",model="mistralai/Mistral-7B-Instruct-v0.3",engine="vllm"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct",engine="vllm"} 1.040399999999997e+06
+gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct",engine="vllm"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b",engine="vllm"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="search",workload="Deployment/embedder",model="(unnamed)",engine="tei"} 86699.99999999974
+gpucost_model_gpu_seconds{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4",engine="vllm"} 86699.99999999974
 # HELP gpucost_model_cost_per_million_tokens What a million of a model's tokens cost in GPU time.
 # TYPE gpucost_model_cost_per_million_tokens gauge
-gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct",currency="USD"} 31.86825875735114
-gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct",currency="USD"} 71.29941661337124
-gpucost_model_cost_per_million_tokens{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b",currency="USD"} 8.67198216735251
-gpucost_model_cost_per_million_tokens{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4",currency="USD"} 7.804783950617259
+gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama-70b",model="meta-llama/Llama-3.3-70B-Instruct",engine="vllm",currency="USD"} 31.86825875735114
+gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/qwen-7b",model="Qwen/Qwen2.5-7B-Instruct",engine="vllm",currency="USD"} 71.29941661337124
+gpucost_model_cost_per_million_tokens{namespace="rl",workload="Deployment/policy-server",model="rl/policy-8b",engine="vllm",currency="USD"} 8.67198216735251
+gpucost_model_cost_per_million_tokens{namespace="support",workload="Deployment/helpdesk-phi4",model="microsoft/phi-4",engine="vllm",currency="USD"} 7.804783950617259
+# HELP gpucost_model_cost_per_million_input_tokens What a million of the tokens a model read cost in GPU time, for a model that generates none.
+# TYPE gpucost_model_cost_per_million_input_tokens gauge
+gpucost_model_cost_per_million_input_tokens{namespace="search",workload="Deployment/embedder",model="(unnamed)",engine="tei",currency="USD"} 1.083997770919064

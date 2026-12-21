@@ -23,6 +23,10 @@ type gate struct {
 func (g gate) set() bool { return g.overCost > 0 || g.overGPUHours > 0 || g.onSeverity != "" }
 
 func (g gate) validate() error {
+	// NaN is not above zero, so a NaN limit switched the gate off without a word; an infinite one could never trip.
+	if err := checkFinite(numFlag{"--fail-over-cost", g.overCost}, numFlag{"--fail-over-gpu-hours", g.overGPUHours}); err != nil {
+		return err
+	}
 	if g.overCost < 0 || g.overGPUHours < 0 {
 		return usagef("--fail-over-cost and --fail-over-gpu-hours must not be negative")
 	}

@@ -195,8 +195,9 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		return a.Rule+a.Target < b.Rule+b.Target
 	})
 	first := rs[0]
-	for k, f := range has[0] {
-		if _, still := has[len(rs)-1][k]; !still && f.WasteGPUHours > 0 {
+	// In the first report's order, not the map's: a sum of floats differs in its last digits with the order.
+	for _, f := range analyze.ByTarget(first.Findings) {
+		if _, still := has[len(rs)-1][key(f)]; !still && f.WasteGPUHours > 0 {
 			out.Resolved++
 			out.ResolvedPerDay += perDay(f.WasteGPUHours, first.Window.Hours())
 		}

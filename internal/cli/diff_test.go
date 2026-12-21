@@ -95,6 +95,11 @@ func TestDiffGate(t *testing.T) {
 		{[]string{"--fail-over-increase", "5"}, 0, ""},
 		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},
 		{[]string{"--min-change", "-1"}, exitUsage, "must not be negative"},
+		// NaN compared false with every move, so every finding was "changed"; a NaN limit is not above zero, so the
+		// gate was off; an infinite one could never trip.
+		{[]string{"--min-change", "NaN"}, exitUsage, "--min-change NaN: want a number"},
+		{[]string{"--fail-over-increase", "NaN"}, exitUsage, "--fail-over-increase NaN: want a number"},
+		{[]string{"--fail-over-increase", "Inf"}, exitUsage, "--fail-over-increase +Inf: want a number"},
 		{[]string{"-o", "csv"}, exitUsage, "want table, markdown or json"},
 	} {
 		code, out, errOut := run(append(append([]string{"diff"}, c.args...), before, after)...)
@@ -128,5 +133,50 @@ func TestDiffRefusesWhatIsNotAReport(t *testing.T) {
 		if code != c.code || !strings.Contains(errOut, c.why) {
 			t.Errorf("%v: exit %d, want %d; stderr %q", c.args, code, c.code, errOut)
 		}
+	}
+}
+
+// moved writes a copy of a JSON report whose first finding's waste moved by delta GPU-hours.
+func moved(t *testing.T, path string, delta float64) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r map[string]any
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	f := r["findings"].([]any)[0].(map[string]any)
+	f["waste_gpu_hours"] = f["waste_gpu_hours"].(float64) + delta
+	out, err := json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), "moved.json")
+	if err := os.WriteFile(p, out, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// --min-change 0 asks for every change to be listed. The comparison took a zero as "not set" and used 0.1, so a
+// finding that moved by 0.05 GPU-hours was counted unchanged.
+func TestDiffMinChangeZeroListsEveryChange(t *testing.T) {
+	_, after := reports(t)
+	later := moved(t, after, 0.05)
+	_, out, errOut := run("diff", "--min-change", "0", after, later)
+	if !strings.Contains(out, "Changed (1)") {
+		t.Errorf("--min-change 0 left a 0.05 GPU-hour move out:\n%s%s", out, errOut)
+	}
+	// By default it is under the threshold.
+	_, out, _ = run("diff", after, later)
+	if strings.Contains(out, "Changed (1)") {
+		t.Errorf("default --min-change listed a 0.05 GPU-hour move:\n%s", out)
+	}
+	// And with no move at all, nothing changed at 0 either.
+	_, out, _ = run("diff", "--min-change", "0", after, after)
+	if !strings.Contains(out, "none changed") {
+		t.Errorf("self diff at --min-change 0:\n%s", out)
 	}
 }

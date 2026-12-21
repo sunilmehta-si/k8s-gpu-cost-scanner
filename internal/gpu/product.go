@@ -38,7 +38,7 @@ func Normalize(name string) Product {
 	}
 	var family []string
 	var mem string
-	nvl := false
+	nvl, ada := false, false
 	// Split on any Unicode space as well as - _ /: a regexp's \s misses some, such as the vertical tab.
 	tokens := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == '-' || r == '_' || r == '/' })
 	// A MIG suffix ("...-MIG-1g.5gb") names a slice, not the product: drop it and what follows.
@@ -50,6 +50,7 @@ func Normalize(name string) Product {
 	}
 	for i := 0; i < len(tokens); i++ {
 		tok := tokens[i]
+		ada = ada || tok == "ada"
 		switch {
 		case tok == "" || noise[tok]:
 		case memoryRE.MatchString(tok):
@@ -88,6 +89,11 @@ func Normalize(name string) Product {
 		return Product(strings.Join(rest, "-"))
 	}
 	key := strings.Join(family, "-")
+	// "Ada" is noise beside an L40S, but the RTX 6000 Ada Generation is not the Quadro RTX 6000 of 2018: keep it
+	// on an RTX card, or a price for one prices the other.
+	if ada && family[0] == "rtx" {
+		key += "-ada"
+	}
 	if nvl {
 		key += "-nvl"
 	}

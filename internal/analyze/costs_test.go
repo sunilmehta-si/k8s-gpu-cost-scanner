@@ -121,3 +121,32 @@ func TestInputOnlyModelIsPricedPerInputToken(t *testing.T) {
 		t.Errorf("chat model = %+v", m)
 	}
 }
+
+// Two namespaces running the same Deployment of the same model, for the same GPU-hours, tie on everything but the
+// namespace. The order of the models must not change from run to run: it used to follow Go's map order, so the same
+// snapshot gave reports, and a golden file, in either order.
+func TestModelsTieBrokenByNamespace(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	for _, ns := range []string{"team-b", "team-a", "team-c"} {
+		w.pod(ns, "llama-0", "n1", "llama", 1, always)
+		w.vllm(ns, "llama-0", "llama-8b", constant(1), constant(0.2), 1000, 10)
+	}
+	for i := 0; i < 40; i++ {
+		r := w.run()
+		var got []string
+		for _, m := range r.Models {
+			got = append(got, m.Namespace)
+		}
+		if strings.Join(got, ",") != "team-a,team-b,team-c" {
+			t.Fatalf("run %d: models in the order %v", i, got)
+		}
+		var wl []string
+		for _, x := range r.Workloads {
+			wl = append(wl, x.Namespace)
+		}
+		if strings.Join(wl, ",") != "team-a,team-b,team-c" {
+			t.Fatalf("run %d: workloads in the order %v", i, wl)
+		}
+	}
+}

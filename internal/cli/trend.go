@@ -47,6 +47,9 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 	default:
 		return usagef("-o %q: want table, markdown, json or csv", *output)
 	}
+	if err := checkFinite(numFlag{"--fail-over-share", *failOverShare}); err != nil {
+		return err
+	}
 	if *failOverShare < 0 || *failOverShare > 1 {
 		return usagef("--fail-over-share %g: want a share between 0 and 1", *failOverShare)
 	}

@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -255,6 +256,11 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err != nil {
 		return err
 	}
+	if err := checkFinite(numFlag{"--idle-activity", th.IdleActivity}, numFlag{"--min-hours", th.MinHours},
+		numFlag{"--kv-target", th.KVTarget}, numFlag{"--restart-loop", th.RestartLoop}, numFlag{"--idle-stretch", th.IdleStretch},
+		numFlag{"--low-duty", th.LowDuty}, numFlag{"--carbon-intensity", *carbon}, numFlag{"--energy-price", *energyPrice}); err != nil {
+		return err
+	}
 	if err := checkThresholds(th); err != nil {
 		return err
 	}
@@ -421,6 +427,23 @@ func renderer(format string, verbose bool) (func(io.Writer, *analyze.Report) err
 		return report.Prometheus, nil
 	}
 	return nil, usagef("-o %q: want table, json, markdown, csv, html or prometheus", format)
+}
+
+// numFlag is a number flag's name and the value it was given.
+type numFlag struct {
+	name string
+	v    float64
+}
+
+// checkFinite refuses NaN and infinity. Go's flag package reads both as numbers, and NaN passes every range check,
+// since it compares false with everything: a NaN threshold changed the findings without a word.
+func checkFinite(flags ...numFlag) error {
+	for _, f := range flags {
+		if math.IsNaN(f.v) || math.IsInf(f.v, 0) {
+			return usagef("%s %g: want a number", f.name, f.v)
+		}
+	}
+	return nil
 }
 
 func checkThresholds(t analyze.Thresholds) error {
