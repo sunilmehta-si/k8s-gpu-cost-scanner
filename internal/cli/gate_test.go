@@ -21,6 +21,12 @@ func TestBudgetGate(t *testing.T) {
 		{[]string{"--fail-on", "high"}, 0},
 		{[]string{"--fail-on", "medium"}, exitGate},
 		{[]string{"--fail-on", "critical"}, exitUsage},
+		// NaN is not above zero, so a NaN limit switched the gate off and the job passed; an infinite one could
+		// never trip.
+		{[]string{"--fail-over-cost", "NaN"}, exitUsage},
+		{[]string{"--fail-over-gpu-hours", "NaN"}, exitUsage},
+		{[]string{"--fail-over-cost", "Inf"}, exitUsage},
+		{[]string{"--fail-over-gpu-hours", "+Inf"}, exitUsage},
 	}
 	for _, c := range cases {
 		args := append([]string{"scan", "--snapshot", snap, "--price", "l4=0.70"}, c.args...)
