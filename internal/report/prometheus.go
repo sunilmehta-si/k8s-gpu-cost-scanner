@@ -192,11 +192,13 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 	models := append([]analyze.ModelCost(nil), r.Models...)
 	sort.SliceStable(models, func(i, j int) bool {
 		a, b := models[i], models[j]
-		return a.Namespace+"\x00"+a.Workload+"\x00"+a.Model < b.Namespace+"\x00"+b.Workload+"\x00"+b.Model
+		return a.Namespace+"\x00"+a.Workload+"\x00"+a.Model+"\x00"+a.Engine < b.Namespace+"\x00"+b.Workload+"\x00"+b.Model+"\x00"+b.Engine
 	})
 	if len(models) > 0 {
+		// The engine is part of a model cost's key: a Deployment rolled from one model server to another inside the
+		// window serves one model name from both, and without it they would be two samples of one series.
 		model := func(m analyze.ModelCost) []string {
-			return []string{"namespace", m.Namespace, "workload", m.Workload, "model", m.Model}
+			return []string{"namespace", m.Namespace, "workload", m.Workload, "model", m.Model, "engine", m.Engine}
 		}
 		p.family("gpucost_model_gpu_seconds", "GPU time the pods serving a model requested.")
 		for _, m := range models {

@@ -51,7 +51,7 @@ func TestPrometheus(t *testing.T) {
 		`gpucost_namespace_requested_gpu_seconds{namespace="ml"} 172800` + "\n",
 		`gpucost_namespace_waste_gpu_seconds{namespace="research"} 86400` + "\n",
 		`gpucost_namespace_gpu_activity_ratio{namespace="ml"} 0.41` + "\n",
-		`gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama",model="meta-llama/Llama-3.1-8B-Instruct",currency="USD"} 15.61` + "\n",
+		`gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama",model="meta-llama/Llama-3.1-8B-Instruct",engine="vllm",currency="USD"} 15.61` + "\n",
 	} {
 		if !strings.Contains(out, want) {
 			t.Errorf("metrics lack %q", want)
@@ -148,5 +148,25 @@ func TestPrometheusAddsUpFindingsOfOneSeries(t *testing.T) {
 	r.Findings[len(r.Findings)-1].Priced, r.Findings[len(r.Findings)-1].WasteCost = false, 0
 	if out := renderProm(t, r); strings.Contains(out, `gpucost_finding_waste_cost{rule="GPU001",slug="idle-gpu",severity="medium"`) {
 		t.Errorf("a partly priced series has a cost:\n%s", out)
+	}
+}
+
+// A Deployment rolled from vLLM to SGLang inside the window serves the same model name from two engines, and the
+// report has a model cost for each. Without the engine as a label they were two samples of one series, which makes
+// the Pushgateway refuse the push and the textfile collector drop the file.
+func TestPrometheusModelSeriesNameTheEngine(t *testing.T) {
+	r := sampleReport()
+	sg := r.Models[0]
+	sg.Engine, sg.GPUHours, sg.CostPerMillionTokens = "sglang", 6, 12.5
+	r.Models = append(r.Models, sg)
+	out := renderProm(t, r)
+	checkExposition(t, out)
+	for _, want := range []string{
+		`gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/llama",model="meta-llama/Llama-3.1-8B-Instruct",engine="sglang"} 21600` + "\n",
+		`gpucost_model_gpu_seconds{namespace="ml",workload="Deployment/llama",model="meta-llama/Llama-3.1-8B-Instruct",engine="vllm"} 172800` + "\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q\n%s", want, out)
+		}
 	}
 }
