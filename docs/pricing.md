@@ -34,7 +34,8 @@ on where a rate came from, are ignored, and lines starting with `#` are comments
 
 GPU names are normalized the same way whichever source reported them: the DCGM exporter's `NVIDIA A100-SXM4-80GB`,
 GPU Feature Discovery's `NVIDIA-A100-SXM4-80GB` and GKE's `nvidia-a100-80gb` are all `a100-80gb`. Form factors
-(SXM, PCIe) and memory types are ignored; memory size and NVL variants are kept.
+(SXM, PCIe) and memory types are ignored; memory size and NVL variants are kept, and so is "Ada" on an RTX card: the
+RTX 6000 Ada Generation is `rtx-6000-ada`, apart from the older Quadro RTX 6000, `rtx-6000`.
 
 ## Which price a node gets
 
