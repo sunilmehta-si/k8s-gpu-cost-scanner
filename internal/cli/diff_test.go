@@ -95,6 +95,11 @@ func TestDiffGate(t *testing.T) {
 		{[]string{"--fail-over-increase", "5"}, 0, ""},
 		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},
 		{[]string{"--min-change", "-1"}, exitUsage, "must not be negative"},
+		// NaN compared false with every move, so every finding was "changed"; a NaN limit is not above zero, so the
+		// gate was off; an infinite one could never trip.
+		{[]string{"--min-change", "NaN"}, exitUsage, "--min-change NaN: want a number"},
+		{[]string{"--fail-over-increase", "NaN"}, exitUsage, "--fail-over-increase NaN: want a number"},
+		{[]string{"--fail-over-increase", "Inf"}, exitUsage, "--fail-over-increase +Inf: want a number"},
 		{[]string{"-o", "csv"}, exitUsage, "want table, markdown or json"},
 	} {
 		code, out, errOut := run(append(append([]string{"diff"}, c.args...), before, after)...)

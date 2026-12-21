@@ -54,6 +54,9 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	default:
 		return usagef("--fail-on-new %q: want high, medium or low", *failOnNew)
 	}
+	if err := checkFinite(numFlag{"--min-change", *minDelta}, numFlag{"--fail-over-increase", *failOverIncrease}); err != nil {
+		return err
+	}
 	if *minDelta < 0 || *failOverIncrease < 0 {
 		return usagef("--min-change and --fail-over-increase must not be negative")
 	}
