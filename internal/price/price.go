@@ -207,7 +207,9 @@ func (b *Book) For(node string) (Price, bool) {
 func Resolve(t *Table, f *fleet.Fleet, s *snapshot.Snapshot) *Book {
 	opencost := map[string]float64{}
 	for _, smp := range s.Instant["opencost_gpu_hourly"] {
-		if n := smp.Labels["node"]; n != "" && smp.Value > 0 && smp.Value == smp.Value {
+		// NaN and +Inf are no price: one +Inf sample in the window makes the window's average +Inf, and an
+		// infinite price would make every total of the report infinite.
+		if n := smp.Labels["node"]; n != "" && smp.Value > 0 && !math.IsNaN(smp.Value) && !math.IsInf(smp.Value, 0) {
 			opencost[n] = smp.Value
 		}
 	}

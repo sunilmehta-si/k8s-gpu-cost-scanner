@@ -1,6 +1,7 @@
 package price
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -173,5 +174,29 @@ func TestExamplePricesLoad(t *testing.T) {
 	}
 	if tb.Len() < 5 {
 		t.Errorf("only %d prices", tb.Len())
+	}
+}
+
+// One +Inf sample of node_gpu_hourly_cost in the window makes its average over the window +Inf. That is no price:
+// an infinite one would make every cost of the node, and the fleet's totals, infinite. The node falls through to
+// the "*" default.
+func TestOpenCostInfinityIsNoPrice(t *testing.T) {
+	f := &fleet.Fleet{Nodes: map[string]*fleet.Node{
+		"inf": {Name: "inf", Product: "t4"},
+		"ok":  {Name: "ok", Product: "t4"},
+	}}
+	s := snapshot.New("t", "synthetic", snapshot.Window{})
+	s.Instant["opencost_gpu_hourly"] = []prom.Sample{
+		{Labels: prom.Labels{"node": "inf"}, Value: math.Inf(1)},
+		{Labels: prom.Labels{"node": "ok"}, Value: 0.35},
+	}
+	tb := NewTable()
+	tb.Set("*", 1, "prices.csv")
+	b := Resolve(tb, f, s)
+	if p, ok := b.For("inf"); !ok || p.PerGPUHour != 1 || !strings.Contains(p.Source, "default") {
+		t.Errorf("inf = %+v, %v; want the default price", p, ok)
+	}
+	if p, _ := b.For("ok"); p.PerGPUHour != 0.35 {
+		t.Errorf("ok = %+v", p)
 	}
 }
