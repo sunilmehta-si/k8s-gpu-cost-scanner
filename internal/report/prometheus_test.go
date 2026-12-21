@@ -170,3 +170,27 @@ func TestPrometheusModelSeriesNameTheEngine(t *testing.T) {
 		}
 	}
 }
+
+// An embedding model reads tokens and generates none: the table, Markdown and HTML reports give its cost per million
+// input tokens, and the metrics gave nothing.
+func TestPrometheusInputOnlyModelCost(t *testing.T) {
+	r := sampleReport()
+	r.Models = append(r.Models, analyze.ModelCost{
+		Namespace: "search", Workload: "Deployment/embedder", Model: "bge-large", Engine: "tei", GPUHours: 24, Cost: 16.86, Priced: true,
+		PromptTokens: 15_600_000, CostPerMillionInputTokens: 1.08, GPUHoursPerMillionInputTokens: 1.54,
+	})
+	out := renderProm(t, r)
+	checkExposition(t, out)
+	want := `gpucost_model_cost_per_million_input_tokens{namespace="search",workload="Deployment/embedder",model="bge-large",engine="tei",currency="USD"} 1.08` + "\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("metrics lack %q\n%s", want, out)
+	}
+	if strings.Contains(out, `gpucost_model_cost_per_million_tokens{namespace="search"`) {
+		t.Error("an input-only model has a cost per million output tokens")
+	}
+	// Without a price there is no cost.
+	r.Models[len(r.Models)-1].Priced = false
+	if out := renderProm(t, r); strings.Contains(out, "gpucost_model_cost_per_million_input_tokens") {
+		t.Error("an unpriced model has a cost per million input tokens")
+	}
+}

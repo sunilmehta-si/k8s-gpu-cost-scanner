@@ -214,6 +214,17 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 				p.sample(m.CostPerMillionTokens, append(model(m), cur...)...)
 			}
 		}
+		// An embedding model, reranker or classifier generates no tokens: its cost is per million it read.
+		header = false
+		for _, m := range models {
+			if m.Priced && m.CostPerMillionInputTokens > 0 {
+				if !header {
+					p.family("gpucost_model_cost_per_million_input_tokens", "What a million of the tokens a model read cost in GPU time, for a model that generates none.")
+					header = true
+				}
+				p.sample(m.CostPerMillionInputTokens, append(model(m), cur...)...)
+			}
+		}
 	}
 	_, err := io.WriteString(w, p.b.String())
 	return err

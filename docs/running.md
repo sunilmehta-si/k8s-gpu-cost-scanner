@@ -297,7 +297,9 @@ loop is reported as idle.
 A report is a document; to graph waste over months or be paged about it, put its figures back into Prometheus.
 `-o prometheus` writes them in the text format: totals, findings by severity, each finding's waste, and
 per-namespace, per-model and per-node-pool figures, all gauges over the scanned window, in base units (GPU-seconds
-and joules: divide by 3,600 for GPU-hours and by 3.6 million for kWh). There are two ways in.
+and joules: divide by 3,600 for GPU-hours and by 3.6 million for kWh). A model's figures are its GPU time and its
+cost per million output tokens, or per million input tokens for a model that generates none, such as an embedding
+model. There are two ways in.
 
 On a machine with the node exporter, write the file into its textfile collector's directory. `--out` replaces the
 file whole, so the collector never reads half of one:

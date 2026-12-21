@@ -467,6 +467,31 @@ func TestRunningDocMetricsPerPool(t *testing.T) {
 	}
 }
 
+// docs/running.md says a model's metrics give its cost per million output tokens, or input tokens for a model that
+// generates none; the demo fleet has both kinds.
+func TestRunningDocModelMetrics(t *testing.T) {
+	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "running.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(strings.Fields(string(doc)), " "), "A model's figures are its GPU time and its cost per million output tokens, or per million input tokens for a model that generates none") {
+		t.Fatal("docs/running.md no longer says which figures a model has in -o prometheus")
+	}
+	code, out, errOut := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"), "--price", "*=2", "-o", "prometheus")
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	for _, want := range []string{
+		`gpucost_model_gpu_seconds{namespace="search",workload="Deployment/embedder"`,
+		`gpucost_model_cost_per_million_tokens{namespace="ml",workload="Deployment/llama-70b"`,
+		`gpucost_model_cost_per_million_input_tokens{namespace="search",workload="Deployment/embedder"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("metrics lack %q", want)
+		}
+	}
+}
+
 // docs/pricing.md: a node pool can have a price of its own, and it comes before the model's.
 func TestPricingDocPoolPrice(t *testing.T) {
 	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "pricing.md"))
