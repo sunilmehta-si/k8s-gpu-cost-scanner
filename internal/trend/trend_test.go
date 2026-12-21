@@ -179,3 +179,28 @@ func TestBuildStandsAWorkloadOnceForAllItsPods(t *testing.T) {
 		t.Errorf("standing all along = %d", got.StandingAllAlong)
 	}
 }
+
+// The resolved findings' GPU-hours a day are a sum of floats, which depends on the order it is taken in down to the
+// last digits. Taken over a map, it came out different from one run to the next for the same reports.
+func TestResolvedIsTheSameEveryRun(t *testing.T) {
+	var first []analyze.Finding
+	for i := 0; i < 40; i++ {
+		first = append(first, finding("GPU001", "ns/Pod/p"+strings.Repeat("x", i), 0.1+float64(i)/7))
+	}
+	d1 := rep(1, 24, first...)
+	d2 := rep(2, 24, finding("GPU001", "ns/Pod/other", 1))
+	var want float64
+	for i := 0; i < 200; i++ {
+		got, err := Build([]*analyze.Report{d1, d2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			want = got.ResolvedPerDay
+			continue
+		}
+		if math.Float64bits(got.ResolvedPerDay) != math.Float64bits(want) {
+			t.Fatalf("run %d: resolved %.17g a day, run 1 %.17g", i+1, got.ResolvedPerDay, want)
+		}
+	}
+}
