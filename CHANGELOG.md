@@ -2,7 +2,28 @@
 
 ## [Unreleased]
 
+### Added
+- `-o prometheus` writes `gpucost_model_cost_per_million_input_tokens` for a model that generates no tokens (an
+  embedding model, reranker or classifier), the figure the other formats already gave.
+
+### Changed
+- The model metrics carry an `engine` label. A Deployment rolled from one model server to another inside the
+  window serves one model name from both, and without the label the two were one series written twice.
+- The RTX 6000 Ada Generation is `rtx-6000-ada`, apart from the Quadro RTX 6000 (`rtx-6000`); "Ada" is kept on
+  every RTX card. A price set for `rtx-6000` no longer prices the Ada card.
+
 ### Fixed
+- An OpenCost price of +Inf (one +Inf sample in the window makes its average +Inf) was taken as the node's price,
+  and made the node's cost and the fleet's totals infinite. The node falls through to the next price.
+- `NaN` and `Inf` were read as numbers by every number flag. NaN passes every range check, so a NaN threshold
+  changed the findings without a word and made `-o json` fail after the scan; a NaN budget limit
+  (`--fail-over-cost`, `--fail-over-gpu-hours`, `diff --fail-over-increase`, `trend --fail-over-share`) switched
+  the gate off; `diff --min-change NaN` listed every finding as changed. All are usage errors now.
+- `gpucost diff --min-change 0` used the default 0.1, so a finding that moved by less was counted unchanged. Zero
+  lists every change.
+- Models of equal GPU-hours, the same Deployment in two namespaces for one, were listed in Go's map order, which
+  changes from run to run. The trend's resolved GPU-hours a day were summed in that order too, and differed in
+  their last digits.
 - A MIG slice of a profile with a suffix (`1g.10gb+me`, `-me`, `+me.all`, `+gfx`) was counted as a whole GPU. The
   device plugin names its resource `nvidia.com/mig-1g.10gb.me`, which kube-state-metrics writes
   `nvidia_com_mig_1g_10gb_me`; on an A100, seven of its slice-hours were seven GPU-hours, in cost and in waste,
