@@ -149,6 +149,8 @@ func TestTrendUsage(t *testing.T) {
 		{[]string{first}, exitUsage, "want two reports or more, got 1"},
 		{[]string{"-o", "html", first, later}, exitUsage, `-o "html": want table, markdown, json or csv`},
 		{[]string{"--fail-over-share", "20", first, later}, exitUsage, "want a share between 0 and 1"},
+		// NaN is neither below 0 nor above 1, nor above 0: it passed the check and switched the gate off.
+		{[]string{"--fail-over-share", "NaN", first, later}, exitUsage, "--fail-over-share NaN: want a number"},
 		{[]string{"--fail-on-rising", "-1", first, later}, exitUsage, "must not be negative"},
 		{[]string{"-", "-"}, exitUsage, "standard input can be one report, not two"},
 		{[]string{first, first}, exitError, "two reports have a window ending 2026-11-01 00:00 UTC"},
