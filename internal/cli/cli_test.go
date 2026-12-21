@@ -332,3 +332,17 @@ func TestScanPrometheusMetrics(t *testing.T) {
 		}
 	}
 }
+
+// Go's flag package reads "NaN" and "Inf" as numbers. A NaN threshold passed every range check, since NaN compares
+// false with everything, and changed the findings without a word.
+func TestScanRefusesThresholdsThatAreNotNumbers(t *testing.T) {
+	snap := fixture(t)
+	for _, flag := range []string{"--idle-activity", "--kv-target", "--low-duty", "--min-hours", "--restart-loop", "--idle-stretch", "--carbon-intensity", "--energy-price"} {
+		for _, v := range []string{"NaN", "Inf"} {
+			code, _, errOut := run("scan", "--snapshot", snap, flag, v)
+			if code != exitUsage || !strings.Contains(errOut, flag) {
+				t.Errorf("%s %s: exit %d, want %d naming the flag; stderr %q", flag, v, code, exitUsage, errOut)
+			}
+		}
+	}
+}
