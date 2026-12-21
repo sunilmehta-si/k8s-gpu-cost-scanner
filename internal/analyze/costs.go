@@ -188,7 +188,19 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 		if outM[i].GPUHours != outM[j].GPUHours {
 			return outM[i].GPUHours > outM[j].GPUHours
 		}
-		return outM[i].Workload+outM[i].Model < outM[j].Workload+outM[j].Model
+		// Equal GPU-hours are common (the same Deployment in two namespaces): order by every part of the key, or
+		// the order is the map's, and changes from run to run.
+		a, b := outM[i], outM[j]
+		if a.Workload != b.Workload {
+			return a.Workload < b.Workload
+		}
+		if a.Model != b.Model {
+			return a.Model < b.Model
+		}
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		return a.Engine < b.Engine
 	})
 
 	var outW []WorkloadCost
@@ -206,7 +218,14 @@ func (a *analysis) costs() ([]ModelCost, []WorkloadCost) {
 		if outW[i].GPUHours != outW[j].GPUHours {
 			return outW[i].GPUHours > outW[j].GPUHours
 		}
-		return outW[i].Namespace+outW[i].Kind+outW[i].Name < outW[j].Namespace+outW[j].Kind+outW[j].Name
+		a, b := outW[i], outW[j]
+		if a.Namespace != b.Namespace {
+			return a.Namespace < b.Namespace
+		}
+		if a.Kind != b.Kind {
+			return a.Kind < b.Kind
+		}
+		return a.Name < b.Name
 	})
 	if outM == nil {
 		outM = []ModelCost{}
