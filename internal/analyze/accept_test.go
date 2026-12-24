@@ -34,6 +34,24 @@ GPU002 ml/Deployment/canary until=2026-12-01 # kept warm on purpose
 	}
 }
 
+// An editor on Windows saves the file with a byte order mark at its head and CRLF line ends, as a spreadsheet
+// saves a prices file: the first line is still a comment or an acceptance.
+func TestParseAcceptancesFromAWindowsEditor(t *testing.T) {
+	for name, body := range map[string]string{
+		"comment first":    "\ufeff# kept on purpose\r\nGPU004 node/gpu-a until=2027-01-31 launch\r\n",
+		"acceptance first": "\ufeffGPU004 node/gpu-a until=2027-01-31 launch\r\n",
+	} {
+		got, err := ParseAcceptances(strings.NewReader(body))
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if len(got) != 1 || got[0].Rule != "GPU004" || got[0].Target != "node/gpu-a" || got[0].Reason != "launch" {
+			t.Errorf("%s: parsed %+v", name, got)
+		}
+	}
+}
+
 func TestParseAcceptancesRefusesWhatItCannotRead(t *testing.T) {
 	for line, wantErr := range map[string]string{
 		"GPU004":                               "line 1: want a rule and a target",
