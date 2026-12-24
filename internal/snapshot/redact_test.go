@@ -63,6 +63,32 @@ func TestRedactNotesDoNotNameTheServer(t *testing.T) {
 	}
 }
 
+// The gauges are stored as the server returned them, with every label of the scrape target. A ServiceMonitor adds
+// the Service's name, which is the model's or the workload's as a rule, and a managed or federated Prometheus adds
+// the cluster's name and the cloud project's.
+func TestRedactTargetLabelsThatNameThings(t *testing.T) {
+	s := sample()
+	target := prom.Labels{
+		"__name__": "vllm:num_requests_running", "namespace": "payments-ml", "pod": "fraud-model-0", "container": "vllm",
+		"job": "fraud-model-vllm", "service": "fraud-model-vllm", "endpoint": "http", "instance": "10.4.2.17:8000",
+		"cluster": "acme-prod-us", "project_id": "acme-payments-prod", "location": "us-central1", "engine": "0",
+	}
+	s.Range["vllm_running"] = []prom.Series{{Labels: target}}
+	RedactWithKey(s, []byte("k"))
+
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	for _, secret := range []string{"fraud-model", "payments", "acme", "10.4.2.17"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Errorf("redacted snapshot still contains %q: %v", secret, s.Range["vllm_running"][0].Labels)
+		}
+	}
+	l := s.Range["vllm_running"][0].Labels
+	if l["endpoint"] != "http" || l["location"] != "us-central1" || l["engine"] != "0" || l["__name__"] != "vllm:num_requests_running" {
+		t.Errorf("redaction changed labels that name nothing: %v", l)
+	}
+}
+
 // ResourceClaims carry names too: a claim made from a template is named after its pod, and a pool after its node.
 func TestRedactResourceClaims(t *testing.T) {
 	s := sample()

@@ -22,6 +22,9 @@ var identifying = map[string]string{
 	// model is Triton's label for a model's name; the DCGM exporter's modelName, the GPU product, is kept.
 	"model_name": "model", "model": "model", "UUID": "gpu", "uuid": "gpu", "gpu_uuid": "gpu", "pci_bus_id": "pci",
 	"instance": "inst", "job": "job", "provider_id": "pid", "uid": "uid",
+	// A ServiceMonitor puts the Service's name on every series of its targets, and it is the workload's or the
+	// model's as a rule. A managed or federated Prometheus adds the cluster's name and the cloud project's.
+	"service": "svc", "cluster": "cluster", "project_id": "project",
 	// Node pools are named by their owners.
 	"label_karpenter_sh_nodepool": "pool", "label_cloud_google_com_gke_nodepool": "pool", "label_eks_amazonaws_com_nodegroup": "pool",
 	"label_kubernetes_azure_com_agentpool": "pool", "label_agentpool": "pool",
