@@ -3,6 +3,9 @@ package analyze
 import (
 	"reflect"
 	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/price"
 )
 
 // scopeWorld has an idle notebook in research, an idle pod in kube-system and a busy trainer in ml.
@@ -67,5 +70,32 @@ func TestSkipRules(t *testing.T) {
 	}
 	if !reflect.DeepEqual(off.SkippedRules, []string{"GPU007", "GPU011"}) {
 		t.Errorf("skipped = %v", off.SkippedRules)
+	}
+}
+
+// A scan with no pod in scope, on a fleet where every node has a price, is still a priced scan: its stranded GPUs
+// have a cost, and the summary must say so, or every report prints "No prices" beside a priced finding.
+func TestPricedWithoutAPodInScope(t *testing.T) {
+	w := scopeWorld(t)
+	w.node("n2", "", 4)
+	r := w.runIn("no-such-namespace")
+	st := findings(r, "GPU004")
+	if r.Summary.Pods != 0 || len(st) != 1 || !st[0].Priced || !near(r.Summary.WasteCost, 4*11*2) {
+		t.Fatalf("pods %d, stranded %+v, waste cost %v", r.Summary.Pods, st, r.Summary.WasteCost)
+	}
+	if r.Summary.PricedShare != 1 {
+		t.Errorf("priced share = %v with every node priced, want 1", r.Summary.PricedShare)
+	}
+
+	// The same fleet with no GPU pod at all.
+	empty := newWorld(t)
+	empty.node("n1", "", 4)
+	if r := empty.run(); r.Summary.PricedShare != 1 || !near(r.Summary.OfferedCost, 4*11*2) {
+		t.Errorf("no pods: priced share %v, offered cost %v", r.Summary.PricedShare, r.Summary.OfferedCost)
+	}
+	// And with no price: nothing is priced.
+	f := fleet.Build(empty.s)
+	if r := Run(f, empty.s, price.Resolve(price.NewTable(), f, empty.s), Options{}); r.Summary.PricedShare != 0 {
+		t.Errorf("no prices: priced share %v", r.Summary.PricedShare)
 	}
 }

@@ -24,9 +24,19 @@ func (a *analysis) hours() []HourUse {
 		offered, requested, measured, active float64
 	}
 	var by [24]sum
+	// Every step of the window is a step of its hour, also one the timeline leaves out because no node offered
+	// a GPU and no pod held one in it: a fleet scaled to zero had no GPUs then, and the average has to say so.
+	w := a.f.Window
+	if step := time.Duration(w.Step); step > 0 {
+		for t := w.Start; !t.After(w.End); t = t.Add(step) {
+			by[t.UTC().Hour()].n++
+		}
+	}
+	seen := [24]int{}
 	for _, m := range a.f.Timeline(a.pods()) {
-		h := &by[time.UnixMilli(m.T).UTC().Hour()]
-		h.n++
+		hour := time.UnixMilli(m.T).UTC().Hour()
+		h := &by[hour]
+		seen[hour]++
 		h.offered += m.Offered
 		h.requested += m.Requested
 		h.measured += m.Measured
@@ -34,6 +44,8 @@ func (a *analysis) hours() []HourUse {
 	}
 	out := []HourUse{}
 	for hour, h := range by {
+		// A snapshot with points off the window's steps is averaged over the points it has.
+		h.n = max(h.n, seen[hour])
 		if h.n == 0 {
 			continue
 		}

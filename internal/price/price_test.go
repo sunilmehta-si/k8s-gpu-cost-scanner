@@ -53,6 +53,32 @@ func TestLoadCSVSameRowTwice(t *testing.T) {
 	}
 }
 
+// A prices file opens with a comment, as the shipped example does, and has blank lines between its groups. An
+// error names the line an editor shows, not the count of rows read.
+func TestLoadCSVErrorsNameTheFileLine(t *testing.T) {
+	body := "# Our rates.\n" + // line 1
+		"gpu,price_per_gpu_hour\n" + // 2
+		"\n" + // 3
+		"# on demand\n" + // 4
+		"l4,0.70\n" + // 5
+		"\n" + // 6
+		"# reserved\n" + // 7
+		"h100-80gb,cheap\n" // 8
+	err := NewTable().readCSV(strings.NewReader(body), "p.csv")
+	if err == nil || !strings.Contains(err.Error(), "p.csv line 8: price") {
+		t.Errorf("bad price on line 8: %v", err)
+	}
+	body = strings.Replace(body, "h100-80gb,cheap", "NVIDIA L4,0.80", 1)
+	err = NewTable().readCSV(strings.NewReader(body), "p.csv")
+	if err == nil || !strings.Contains(err.Error(), "p.csv line 8: l4 is priced 0.8 here and 0.7 on line 5") {
+		t.Errorf("one GPU priced on lines 5 and 8: %v", err)
+	}
+	err = NewTable().readCSV(strings.NewReader("# c\ngpu,price_per_gpu_hour\n\nl4\n"), "p.csv")
+	if err == nil || !strings.Contains(err.Error(), "p.csv line 4: too few columns") {
+		t.Errorf("short row on line 4: %v", err)
+	}
+}
+
 func TestLoadCSVErrors(t *testing.T) {
 	for name, body := range map[string]string{
 		"no header columns": "product,cost\nl4,1\n",

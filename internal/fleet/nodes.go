@@ -121,7 +121,8 @@ func (f *Fleet) GPUEquivalents(p *Pod) (float64, bool) {
 // OfferedGPUHours is the GPU-hours a node made allocatable, MIG slices counted as their share of a GPU.
 func (f *Fleet) OfferedGPUHours(n *Node) float64 {
 	total := 0.0
-	for res, h := range n.OfferedHours {
+	for _, res := range sortedKeys(n.OfferedHours) {
+		h := n.OfferedHours[res]
 		if m, ok := gpu.ParseMIG(res); ok {
 			share, _ := m.Share(n.Product)
 			total += h * share
@@ -136,7 +137,8 @@ func (f *Fleet) OfferedGPUHours(n *Node) float64 {
 // of a GPU.
 func (f *Fleet) OfferedGPUs(n *Node) float64 {
 	total := 0.0
-	for res, most := range n.Offered {
+	for _, res := range sortedKeys(n.Offered) {
+		most := n.Offered[res]
 		if m, ok := gpu.ParseMIG(res); ok {
 			share, _ := m.Share(n.Product)
 			total += most * share

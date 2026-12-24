@@ -15,7 +15,8 @@ type BlindSpot struct {
 	Code   string `json:"code"`
 	Title  string `json:"title"`
 	Detail string `json:"detail"`
-	// GPUHours affected, and their share of all requested GPU-hours; zero for gaps that are not about hours.
+	// GPUHours affected, and their share of all requested GPU-hours; zero for gaps that are not about hours, and
+	// for B002 when the only nodes without a price are ones no pod ran on.
 	GPUHours float64 `json:"gpu_hours,omitempty"`
 	Share    float64 `json:"share,omitempty"`
 }
@@ -36,6 +37,14 @@ func (a *analysis) blindSpots() []BlindSpot {
 			assumedMIG += eq
 		}
 	}
+	// A node no pod in scope ran on has unrequested GPU-hours and nothing else, and they need a price too.
+	for _, n := range a.f.SortedNodes() {
+		if h := a.f.OfferedGPUHours(n); h > 0 {
+			if _, ok := a.cost(n.Name, h); !ok {
+				unpricedNodes[n.Name] = true
+			}
+		}
+	}
 	share := func(h float64) float64 {
 		if total == 0 {
 			return 0
@@ -50,7 +59,7 @@ func (a *analysis) blindSpots() []BlindSpot {
 			GPUHours: unmeasured, Share: share(unmeasured),
 		})
 	}
-	if unpriced > 0.005 {
+	if unpriced > 0.005 || len(unpricedNodes) > 0 {
 		names := keys(unpricedNodes)
 		out = append(out, BlindSpot{
 			Code: "B002", Title: "GPU time without a price",

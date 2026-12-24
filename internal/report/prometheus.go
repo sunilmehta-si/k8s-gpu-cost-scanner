@@ -38,7 +38,7 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 		p.family("gpucost_gpu_activity_ratio", "Average activity of the requested GPUs that were measured, 0 to 1.")
 		p.sample(s.Activity)
 	}
-	p.family("gpucost_priced_ratio", "Share of requested GPU time a price was found for, 0 to 1.")
+	p.family("gpucost_priced_ratio", "Share of requested GPU time a price was found for, 0 to 1; of the nodes' GPU time when no pod requested any.")
 	p.sample(s.PricedShare)
 	if s.PricedShare > 0 {
 		p.family("gpucost_requested_cost", "Price of the requested GPU time.")

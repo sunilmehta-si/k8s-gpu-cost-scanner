@@ -158,7 +158,9 @@ type Summary struct {
 	MeasuredGPUHours float64 `json:"measured_gpu_hours"`
 	// Activity is the measured GPUs' average activity, weighted by GPU-hours.
 	Activity float64 `json:"activity"`
-	// Cost is what the requested GPU-hours cost, over the priced share PricedShare of them.
+	// Cost is what the requested GPU-hours cost, over the priced share PricedShare of them. When nothing was
+	// requested, PricedShare is the priced share of the offered GPU-hours, so a fleet with prices never reads
+	// as one without.
 	Cost        float64 `json:"cost"`
 	PricedShare float64 `json:"priced_share"`
 	// OfferedCost is what every allocatable GPU-hour cost, requested or not.

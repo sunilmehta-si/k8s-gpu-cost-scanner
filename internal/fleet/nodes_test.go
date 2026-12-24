@@ -2,9 +2,11 @@ package fleet
 
 import (
 	"testing"
+	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/gpu"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 func TestDescribeNodes(t *testing.T) {
@@ -81,6 +83,40 @@ func TestMediaExtensionSlicesAreSlices(t *testing.T) {
 	n := &Node{Product: "a100-80gb", OfferedHours: map[string]float64{"nvidia_com_mig_1g_10gb_me": 7}}
 	if got := f.OfferedGPUHours(n); !close(got, 1) {
 		t.Errorf("offered = %v GPU-hours, want 1", got)
+	}
+}
+
+// A node with the mixed MIG strategy offers each profile as its own resource, and a whole GPU beside them. Its
+// GPU-hours are a sum over those resources, each a share of a GPU that no float holds exactly, and its slots a
+// sum over the steps: added up over a map they differed in their last digits from one call to the next.
+func TestMixedMIGNodeAddsUpTheSameEveryRun(t *testing.T) {
+	w, err := snapshot.PlanWindow(4*time.Hour, 5*time.Minute, time.Date(2026, 11, 12, 4, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := snapshot.New("test", "synthetic", w)
+	for k, res := range []string{"nvidia_com_mig_1g_10gb", "nvidia_com_mig_2g_20gb", "nvidia_com_mig_3g_40gb", "nvidia_com_gpu"} {
+		var pts []prom.Point
+		for i, at := 0, w.Start; !at.After(w.End); i, at = i+1, at.Add(5*time.Minute) {
+			// The device plugin re-advertises as GPUs are repartitioned: one to three of each, changing.
+			pts = append(pts, prom.Point{T: at.UnixMilli(), V: float64(1 + (i+k)%3)})
+		}
+		s.Range["node_gpu_allocatable"] = append(s.Range["node_gpu_allocatable"], prom.Series{Labels: prom.Labels{"node": "mig", "resource": res}, Points: pts})
+	}
+	s.Instant["node_labels"] = []prom.Sample{{Labels: prom.Labels{"node": "mig", "label_nvidia_com_gpu_product": "NVIDIA-A100-SXM4-80GB"}, Value: 1}}
+	f := Build(s)
+	n := f.Nodes["mig"]
+	hours, most, first := f.OfferedGPUHours(n), f.OfferedGPUs(n), f.Timeline(nil)[0].Offered
+	for i := 0; i < 200; i++ {
+		if got := f.OfferedGPUHours(n); got != hours {
+			t.Fatalf("call %d: offered GPU-hours %v, the first call gave %v", i+2, got, hours)
+		}
+		if got := f.OfferedGPUs(n); got != most {
+			t.Fatalf("call %d: offered GPUs %v, the first call gave %v", i+2, got, most)
+		}
+		if got := f.Timeline(nil)[0].Offered; got != first {
+			t.Fatalf("call %d: GPUs offered at the first step %v, the first call gave %v", i+2, got, first)
+		}
 	}
 }
 

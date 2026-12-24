@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"net/url"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 )
@@ -20,6 +22,9 @@ var identifying = map[string]string{
 	// model is Triton's label for a model's name; the DCGM exporter's modelName, the GPU product, is kept.
 	"model_name": "model", "model": "model", "UUID": "gpu", "uuid": "gpu", "gpu_uuid": "gpu", "pci_bus_id": "pci",
 	"instance": "inst", "job": "job", "provider_id": "pid", "uid": "uid",
+	// A ServiceMonitor puts the Service's name on every series of its targets, and it is the workload's or the
+	// model's as a rule. A managed or federated Prometheus adds the cluster's name and the cloud project's.
+	"service": "svc", "cluster": "cluster", "project_id": "project",
 	// Node pools are named by their owners.
 	"label_karpenter_sh_nodepool": "pool", "label_cloud_google_com_gke_nodepool": "pool", "label_eks_amazonaws_com_nodegroup": "pool",
 	"label_kubernetes_azure_com_agentpool": "pool", "label_agentpool": "pool",
@@ -68,6 +73,26 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			relabel(x.Labels)
 		}
 	}
+	// A failed query's note carries the client's error, and the error of a failed request names the server.
+	for _, name := range serverNames(s.Source) {
+		for i, n := range s.Notes {
+			s.Notes[i] = strings.ReplaceAll(n, name, "redacted")
+		}
+	}
 	s.Source = "redacted"
 	s.Note("names redacted: namespaces, pods, nodes, models and GPU IDs are pseudonyms")
+}
+
+// serverNames returns the ways a snapshot's source may be written in an error: the URL, its host with the port,
+// and the host alone, the longest first. A source that is no URL, such as "synthetic", has none.
+func serverNames(source string) []string {
+	u, err := url.Parse(source)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	out := []string{source, u.Host}
+	if h := u.Hostname(); h != u.Host && h != "" {
+		out = append(out, h)
+	}
+	return out
 }

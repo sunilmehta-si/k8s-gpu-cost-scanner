@@ -1,6 +1,11 @@
 package analyze
 
-import "testing"
+import (
+	"math"
+	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+)
 
 func TestHours(t *testing.T) {
 	// The test window runs from 00:00 to 10:00 UTC, a point on each hour.
@@ -57,5 +62,42 @@ func TestHoursAverageOverDays(t *testing.T) {
 	// Hour 5 has a point on each day: 2 and 4 requested.
 	if h := r.Hours[5]; !near(h.RequestedGPUs, 3) || !near(h.OfferedGPUs, 4) || h.Measured {
 		t.Errorf("hour 5 = %+v", h)
+	}
+}
+
+// A fleet that scales its GPU nodes to zero has steps with no node and no pod. They are steps of the window like
+// any other, with no GPU in them: an hour's average counts them, and an hour with nothing in it is still an hour
+// the window reached.
+func TestHoursCountTheStepsWithNoGPUs(t *testing.T) {
+	w := newWorld(t)
+	w.widen(t, 48)
+	// The window runs from 10:00 to 10:00 two days on, a point on each hour. One node of four GPUs, two of them
+	// requested, from 10:00 to 21:00 on the first day and from 04:00 to 08:00 on the last; no GPU node otherwise.
+	up := func(i int) bool { return i < 12 || (i >= 42 && i <= 46) }
+	w.s.Range["node_gpu_allocatable"] = []prom.Series{{
+		Labels: prom.Labels{"node": "n1", "resource": "nvidia_com_gpu"},
+		Points: w.series(func(i int) float64 {
+			if up(i) {
+				return 4
+			}
+			return math.NaN()
+		}),
+	}}
+	w.pod("ml", "a-0", "n1", "a", 2, up)
+	r := w.run()
+	if len(r.Hours) != 24 {
+		t.Fatalf("hours = %d of the 24 the window reaches: %+v", len(r.Hours), r.Hours)
+	}
+	// 05:00 and 12:00 came twice, once with the node up; 10:00 three times, once up; 00:00 and 09:00 never up.
+	for hour, want := range map[int]HourUse{
+		5:  {OfferedGPUs: 2, RequestedGPUs: 1},
+		12: {OfferedGPUs: 2, RequestedGPUs: 1},
+		10: {OfferedGPUs: 4.0 / 3, RequestedGPUs: 2.0 / 3},
+		0:  {},
+		9:  {},
+	} {
+		if got := r.Hours[hour]; got.Hour != hour || !near(got.OfferedGPUs, want.OfferedGPUs) || !near(got.RequestedGPUs, want.RequestedGPUs) {
+			t.Errorf("hour %d = %+v, want %v offered and %v requested", hour, got, want.OfferedGPUs, want.RequestedGPUs)
+		}
 	}
 }

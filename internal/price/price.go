@@ -141,7 +141,6 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 	if keyCol < 0 || priceCol < 0 {
 		return fmt.Errorf(`%s: the header must name a "gpu" and a "price_per_gpu_hour" column`, name)
 	}
-	line := 1
 	// The line that set each key, and its price: the same GPU twice in one file at two prices is a mistake to
 	// point at, not one to settle by taking the later line.
 	type row struct {
@@ -154,10 +153,11 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 		if err == io.EOF {
 			return nil
 		}
-		line++
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
+		// The line in the file, not the count of rows: the reader skips comments and blank lines.
+		line, _ := cr.FieldPos(0)
 		if len(rec) <= keyCol || len(rec) <= priceCol {
 			return fmt.Errorf("%s line %d: too few columns", name, line)
 		}

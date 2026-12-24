@@ -43,7 +43,12 @@ func ParseAcceptances(r io.Reader) ([]Acceptance, error) {
 	var out []Acceptance
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
-		line := strings.TrimSpace(sc.Text())
+		line := sc.Text()
+		if n == 1 {
+			// An editor on Windows starts a UTF-8 file with a byte order mark.
+			line = strings.TrimPrefix(line, "\ufeff")
+		}
+		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
