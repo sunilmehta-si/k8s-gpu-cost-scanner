@@ -90,7 +90,7 @@ func TestDiffGate(t *testing.T) {
 		why  string
 	}{
 		{[]string{"--fail-on-new", "high"}, 0, ""},
-		{[]string{"--fail-on-new", "medium"}, exitGate, "1 new findings of severity medium or above"},
+		{[]string{"--fail-on-new", "medium"}, exitGate, "1 new finding of severity medium or above"},
 		{[]string{"--fail-over-increase", "4.5"}, exitGate, "recoverable waste grew by 5.0 GPU-hours, over the 4.5 limit"},
 		{[]string{"--fail-over-increase", "5"}, 0, ""},
 		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},

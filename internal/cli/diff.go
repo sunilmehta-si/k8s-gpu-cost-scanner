@@ -92,7 +92,11 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 			}
 		}
 		if n > 0 {
-			why = append(why, fmt.Sprintf("%d new findings of severity %s or above", n, *failOnNew))
+			noun := "findings"
+			if n == 1 {
+				noun = "finding"
+			}
+			why = append(why, fmt.Sprintf("%d new %s of severity %s or above", n, noun, *failOnNew))
 		}
 	}
 	if *failOverIncrease > 0 && d.WasteGPUHours.Delta > *failOverIncrease {
