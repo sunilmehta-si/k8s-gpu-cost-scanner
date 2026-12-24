@@ -39,6 +39,30 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// A query that failed leaves a note with the client's error, and a failed request's error names the server it was
+// sent to. The source is redacted; the notes must not say it again.
+func TestRedactNotesDoNotNameTheServer(t *testing.T) {
+	s := sample()
+	s.Source = "https://redacted@prometheus.corp.example:9090/prom"
+	s.Note(`pod_gpu_requests: query failed: prometheus: Post "https://redacted@prometheus.corp.example:9090/prom/api/v1/query_range": context deadline exceeded`)
+	s.Note(`metric discovery: the server did not list its metric names for the window (prometheus: Get "https://redacted@prometheus.corp.example:9090/prom/api/v1/label/__name__/values?start=1": EOF), so it was asked which it has at the window's end`)
+	s.Note(`vllm_running: query failed: prometheus: Post "https://redacted@prometheus.corp.example:9090/prom/api/v1/query": dial tcp: lookup prometheus.corp.example: no such host`)
+	RedactWithKey(s, []byte("k"))
+
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	if out := buf.String(); strings.Contains(out, "corp.example") {
+		t.Errorf("redacted snapshot still names the server:\n%s", strings.Join(s.Notes, "\n"))
+	}
+	// What went wrong is still there to read.
+	notes := strings.Join(s.Notes, "\n")
+	for _, kept := range []string{"pod_gpu_requests: query failed", "context deadline exceeded", "no such host", "metric discovery:", "/api/v1/query_range"} {
+		if !strings.Contains(notes, kept) {
+			t.Errorf("redaction removed %q from the notes:\n%s", kept, notes)
+		}
+	}
+}
+
 // ResourceClaims carry names too: a claim made from a template is named after its pod, and a pool after its node.
 func TestRedactResourceClaims(t *testing.T) {
 	s := sample()
