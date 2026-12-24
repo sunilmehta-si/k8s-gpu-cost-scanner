@@ -246,11 +246,43 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 		}
 		found += len(s.Range[set.Running])
 		awake := byPod(set.Awake)
+		modelLabel := set.ModelLabel
+		if modelLabel == "" {
+			modelLabel = "model_name"
+		}
+		// A pod's count is the sum over its engines and models. The same counter scraped twice (two jobs, two
+		// Prometheus replicas) arrives as two samples of one engine and model: they are one count, the larger,
+		// as combine has it for the series.
 		counts := func(name string) map[PodKey]float64 {
+			type part struct {
+				pod           PodKey
+				engine, model string
+			}
+			partOf := func(l prom.Labels) (part, bool) {
+				key, ok := enginePod(l)
+				p := part{pod: key, engine: l["engine"], model: l[modelLabel]}
+				if set.Kind == SGLang {
+					p.engine = ""
+				}
+				return p, ok
+			}
+			most := map[part]float64{}
+			for _, smp := range s.Instant[name] {
+				if p, ok := partOf(smp.Labels); ok && !isNaN(smp.Value) {
+					if cur, seen := most[p]; !seen || smp.Value > cur {
+						most[p] = smp.Value
+					}
+				}
+			}
+			// Added up in the order the samples came, each part once: a sum over the map would differ in its
+			// last digits from run to run.
 			out := map[PodKey]float64{}
 			for _, smp := range s.Instant[name] {
-				if key, ok := enginePod(smp.Labels); ok && !isNaN(smp.Value) {
-					out[key] += smp.Value
+				if p, ok := partOf(smp.Labels); ok && !isNaN(smp.Value) {
+					if v, left := most[p]; left {
+						out[p.pod] += v
+						delete(most, p)
+					}
 				}
 			}
 			return out
@@ -263,10 +295,6 @@ func (f *Fleet) attachEngines(s *snapshot.Snapshot) {
 			}
 		}
 
-		modelLabel := set.ModelLabel
-		if modelLabel == "" {
-			modelLabel = "model_name"
-		}
 		// The models each pod's series name: on the load series, or on the request counts of a server that
 		// has one series per model.
 		models := map[PodKey]map[string]bool{}

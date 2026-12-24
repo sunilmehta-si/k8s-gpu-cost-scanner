@@ -65,6 +65,47 @@ func TestAttachVLLM(t *testing.T) {
 	}
 }
 
+// A server scraped twice, by two jobs or two Prometheus replicas behind one query endpoint, has every counter
+// twice. Its gauges are collapsed; its tokens and requests were added up, so the model read as having produced
+// twice its tokens at half the cost of each.
+func TestCountersScrapedTwiceAreCountedOnce(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2)},
+		{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1)},
+	}
+	vllm := func(engine, replica string) prom.Labels {
+		return prom.Labels{"namespace": "ml", "pod": "llama-0", "model_name": "llama", "engine": engine, "prometheus_replica": replica}
+	}
+	s.Range["vllm_running"] = []prom.Series{
+		{Labels: vllm("0", "a"), Points: points(ts, 1, 1, 1, 1)}, {Labels: vllm("0", "b"), Points: points(ts, 1, 1, 1, 1)},
+		{Labels: vllm("1", "a"), Points: points(ts, 1, 1, 1, 1)}, {Labels: vllm("1", "b"), Points: points(ts, 1, 1, 1, 1)},
+	}
+	// Two data-parallel engines, each seen by both replicas; the replicas' increases differ by a scrape.
+	s.Instant["vllm_generation_tokens"] = []prom.Sample{
+		{Labels: vllm("0", "a"), Value: 1000}, {Labels: vllm("0", "b"), Value: 998},
+		{Labels: vllm("1", "a"), Value: 500}, {Labels: vllm("1", "b"), Value: 500},
+	}
+	s.Instant["vllm_prompt_tokens"] = []prom.Sample{{Labels: vllm("0", "a"), Value: 300}, {Labels: vllm("0", "b"), Value: 300}}
+	s.Instant["vllm_requests"] = []prom.Sample{{Labels: vllm("0", "a"), Value: 12}, {Labels: vllm("0", "b"), Value: 12}}
+	// Triton has a series for each model, which do add up, and each of them twice.
+	triton := func(model, job string) prom.Labels {
+		return prom.Labels{"namespace": "vision", "pod": "triton-0", "model": model, "job": job}
+	}
+	s.Range["triton_finished"] = []prom.Series{{Labels: prom.Labels{"namespace": "vision", "pod": "triton-0"}, Points: points(ts, 9, 0, 0, 4)}}
+	s.Instant["triton_requests"] = []prom.Sample{
+		{Labels: triton("detector", "triton"), Value: 100}, {Labels: triton("detector", "triton-canary"), Value: 100},
+		{Labels: triton("ocr", "triton"), Value: 30}, {Labels: triton("ocr", "triton-canary"), Value: 30},
+	}
+	f := Build(s)
+	if e := f.Pods[PodKey{"ml", "llama-0"}].Engine; e == nil || e.GenerationTokens != 1500 || e.PromptTokens != 300 || e.Requests != 12 {
+		t.Errorf("vLLM scraped twice: %+v, want 1500 generated, 300 read, 12 requests", e)
+	}
+	if e := f.Pods[PodKey{"vision", "triton-0"}].Engine; e == nil || e.Requests != 130 || e.Model != "2 models" {
+		t.Errorf("Triton scraped twice: %+v, want 130 requests of 2 models", e)
+	}
+}
+
 func TestSGLangRanksAreNotAdded(t *testing.T) {
 	s, ts := newSnap(t)
 	s.Range["pod_gpu_requests"] = []prom.Series{
