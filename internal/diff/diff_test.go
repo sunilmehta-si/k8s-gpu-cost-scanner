@@ -177,6 +177,49 @@ func TestCompareModels(t *testing.T) {
 	}
 }
 
+// A Deployment rolled from vLLM to SGLang inside a window serves one model name from two engines, and the report
+// has a row for each. They are two models to compare: the SGLang one is new, and neither takes the other's figures.
+func TestCompareModelsOfOneNameOnTwoEngines(t *testing.T) {
+	vllm := func(hours float64) analyze.ModelCost {
+		return analyze.ModelCost{Namespace: "ml", Workload: "Deployment/llm", Model: "llama", Engine: "vllm", GPUHours: hours, Cost: hours * 4, Priced: true}
+	}
+	sglang := func(hours float64) analyze.ModelCost {
+		return analyze.ModelCost{Namespace: "ml", Workload: "Deployment/llm", Model: "llama", Engine: "sglang", GPUHours: hours, Cost: hours * 4, Priced: true}
+	}
+	rows := func(before, after []analyze.ModelCost) map[string]ModelChange {
+		b, a := week(1), week(8)
+		b.Models, a.Models = before, after
+		r, err := Compare(b, a, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]ModelChange{}
+		for _, m := range r.Models {
+			if _, twice := out[m.Engine]; twice {
+				t.Errorf("two rows for %s: %+v", m.Engine, r.Models)
+			}
+			out[m.Engine] = m
+		}
+		return out
+	}
+	// The week of the move: vLLM's hours fall, SGLang's are new.
+	got := rows([]analyze.ModelCost{vllm(168)}, []analyze.ModelCost{vllm(100), sglang(68)})
+	if m := got["vllm"]; m.Status != "" || m.GPUHours != change(168, 100) {
+		t.Errorf("vLLM = %+v", m)
+	}
+	if m := got["sglang"]; m.Status != "new" || m.GPUHours != change(0, 68) {
+		t.Errorf("SGLang = %+v", m)
+	}
+	// The week after: vLLM is gone, with the hours it had.
+	got = rows([]analyze.ModelCost{vllm(100), sglang(68)}, []analyze.ModelCost{sglang(168)})
+	if m := got["vllm"]; m.Status != "gone" || m.GPUHours != change(100, 0) {
+		t.Errorf("vLLM = %+v", m)
+	}
+	if m := got["sglang"]; m.Status != "" || m.GPUHours != change(68, 168) {
+		t.Errorf("SGLang = %+v", m)
+	}
+}
+
 // GPU012 reports GPU-hours in use, not waste: a move in them is a change, and orders with the rest.
 func TestCompareFollowsGPUHoursInUse(t *testing.T) {
 	busy := func(hours float64) analyze.Finding {

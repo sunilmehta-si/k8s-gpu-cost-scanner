@@ -56,9 +56,11 @@ type ModelChange struct {
 	Namespace string `json:"namespace"`
 	Workload  string `json:"workload"`
 	Model     string `json:"model"`
-	Status    string `json:"status,omitempty"`
-	GPUHours  Change `json:"gpu_hours"`
-	Cost      Change `json:"cost"`
+	// Engine is the model server, as in the reports: one workload can serve one model name from two.
+	Engine   string `json:"engine,omitempty"`
+	Status   string `json:"status,omitempty"`
+	GPUHours Change `json:"gpu_hours"`
+	Cost     Change `json:"cost"`
 	// PerMillion is the cost per million tokens, in currency when both reports priced the model and otherwise in
 	// GPU-hours; Unit says which, and whether the tokens are output or input. Unit is "" when either report has
 	// no such figure for the model.
@@ -191,9 +193,12 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 
 func length(w snapshot.Window) time.Duration { return w.End.Sub(w.Start) }
 
-// models pairs the two reports' models by namespace, workload and model name.
+// models pairs the two reports' models by namespace, workload, model name and engine: what a report has one row
+// for.
 func models(before, after *analyze.Report, priced bool) []ModelChange {
-	key := func(m analyze.ModelCost) string { return m.Namespace + "\x00" + m.Workload + "\x00" + m.Model }
+	key := func(m analyze.ModelCost) string {
+		return m.Namespace + "\x00" + m.Workload + "\x00" + m.Model + "\x00" + m.Engine
+	}
 	old := map[string]analyze.ModelCost{}
 	for _, m := range before.Models {
 		old[key(m)] = m
@@ -201,7 +206,7 @@ func models(before, after *analyze.Report, priced bool) []ModelChange {
 	out := []ModelChange{}
 	seen := map[string]bool{}
 	for _, m := range after.Models {
-		c := ModelChange{Namespace: m.Namespace, Workload: m.Workload, Model: m.Model}
+		c := ModelChange{Namespace: m.Namespace, Workload: m.Workload, Model: m.Model, Engine: m.Engine}
 		b, ok := old[key(m)]
 		if !ok {
 			c.Status = "new"
@@ -216,7 +221,7 @@ func models(before, after *analyze.Report, priced bool) []ModelChange {
 	for _, m := range before.Models {
 		if !seen[key(m)] {
 			out = append(out, ModelChange{
-				Namespace: m.Namespace, Workload: m.Workload, Model: m.Model, Status: "gone",
+				Namespace: m.Namespace, Workload: m.Workload, Model: m.Model, Engine: m.Engine, Status: "gone",
 				GPUHours: change(m.GPUHours, 0), Cost: change(m.Cost, 0),
 			})
 		}
