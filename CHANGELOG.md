@@ -11,8 +11,29 @@
   window serves one model name from both, and without the label the two were one series written twice.
 - The RTX 6000 Ada Generation is `rtx-6000-ada`, apart from the Quadro RTX 6000 (`rtx-6000`); "Ada" is kept on
   every RTX card. A price set for `rtx-6000` no longer prices the Ada card.
+- `gpucost diff -o json` has an `engine` field on each model row: the models are paired by engine too.
+- With no GPU pod in scope, `priced_share` and `gpucost_priced_ratio` are the priced share of the nodes'
+  GPU-hours.
 
 ### Fixed
+- `gpucost diff` paired a model by namespace, workload and name. A Deployment rolled from vLLM to SGLang has two
+  report rows under one name: both were compared with one earlier row, and the engine that went was never listed
+  as gone.
+- The hour-of-day averages left out the steps in which the fleet had no GPUs. A fleet that scales to zero was
+  averaged over its hours up alone: 4 GPUs up one day in two read as 4, not 2.
+- A model server scraped twice (two jobs, two Prometheus replicas) had its tokens and requests counted twice,
+  which halved its cost per million tokens. The methodology said such a server is counted once; now it is.
+- `--redact` left the `service`, `cluster` and `project_id` labels as they were, and a failed query's note named
+  the Prometheus server. All four are replaced.
+- A node without a price that no pod in scope ran on gave a GPU004 with no cost and no blind spot. B002 names it.
+- A priced fleet with no GPU pod in scope was reported as "No prices": the cost totals and metrics were dropped
+  and `diff` and `trend` took the report for an unpriced one.
+- An `--accept` file that starts with a byte order mark was refused with `no rule "\ufeff#"`.
+- An error in a prices CSV named the count of rows read, not the line in the file, so comments and blank lines
+  put it off.
+- A mixed MIG node's offered GPU-hours, and the hours of GPU005 and GPU012, were summed in Go's map order and
+  differed in their last digits from run to run.
+- `gpucost diff --fail-on-new` said "1 new findings".
 - An OpenCost price of +Inf (one +Inf sample in the window makes its average +Inf) was taken as the node's price,
   and made the node's cost and the fleet's totals infinite. The node falls through to the next price.
 - `NaN` and `Inf` were read as numbers by every number flag. NaN passes every range check, so a NaN threshold
