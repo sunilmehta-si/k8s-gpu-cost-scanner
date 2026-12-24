@@ -2,7 +2,9 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 )
 
 // overprovisioned flags serving workloads that ran more replicas than their busiest moment needed. At each step,
@@ -62,9 +64,10 @@ func (a *analysis) overprovisioned() {
 				peakNeed = need
 			}
 		}
+		// Step by step in order: the hours are a sum of floats, and a map is walked in a different order each run.
 		excess := 0.0
-		for _, n := range replicaSteps {
-			if n > peakNeed {
+		for _, t := range slices.Sorted(maps.Keys(replicaSteps)) {
+			if n := replicaSteps[t]; n > peakNeed {
 				excess += float64(n-peakNeed) * gpusPerPod * stepHours
 			}
 		}

@@ -2,6 +2,8 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
@@ -48,8 +50,9 @@ func (a *analysis) offBooks() {
 	for _, name := range names {
 		u := nodes[name]
 		hours := 0.0
-		for t, gs := range u.at {
-			busy := float64(len(gs))
+		// Step by step in order: the hours are a sum of floats, and a map is walked in a different order each run.
+		for _, t := range slices.Sorted(maps.Keys(u.at)) {
+			busy := float64(len(u.at[t]))
 			if free := a.f.FreeGPUs(t)[name]; busy > free {
 				busy = free
 			}
@@ -72,8 +75,8 @@ func (a *analysis) offBooks() {
 		pods := map[string]bool{}
 		for _, g := range gs {
 			sum := 0.0
-			for _, v := range g.Loose {
-				if v >= a.t.IdleActivity {
+			for _, t := range slices.Sorted(maps.Keys(g.Loose)) {
+				if v := g.Loose[t]; v >= a.t.IdleActivity {
 					sum += v
 				}
 			}
