@@ -75,6 +75,39 @@ func TestBlindSpots(t *testing.T) {
 	}
 }
 
+// A node with no price is named as a blind spot whether or not a pod ran on it. An empty node of a GPU the prices
+// file does not list is all unrequested: its GPU004 has no cost, the total reads lower than it is, and nothing
+// else in the report says a price is missing.
+func TestUnpricedNodeWithoutPodsIsABlindSpot(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "NVIDIA-H100-80GB-HBM3", 2)
+	w.pod("ml", "a", "n1", "", 2, always)
+	w.activity("ml", "a", "GPU-1", constant(0.9))
+	w.activity("ml", "a", "GPU-2", constant(0.9))
+	w.node("n2", "NVIDIA-L4", 4)
+	f := fleet.Build(w.s)
+	tb := price.NewTable()
+	tb.Set("h100-80gb", 4, "test")
+	r := Run(f, w.s, price.Resolve(tb, f, w.s), Options{Now: time.Now()})
+	st := findings(r, "GPU004")
+	if len(st) != 1 || st[0].Node != "n2" || st[0].Priced || !near(st[0].WasteGPUHours, 44) {
+		t.Fatalf("stranded = %+v", st)
+	}
+	var spot *BlindSpot
+	for i, b := range r.BlindSpots {
+		if b.Code == "B002" {
+			spot = &r.BlindSpots[i]
+		}
+	}
+	if spot == nil {
+		t.Fatalf("no B002 for the unpriced node n2: %+v", r.BlindSpots)
+	}
+	// Every requested GPU-hour has a price: the blind spot counts none, and names the node.
+	if !strings.Contains(spot.Detail, "n2") || strings.Contains(spot.Detail, "n1") || spot.GPUHours != 0 {
+		t.Errorf("blind spot = %+v", *spot)
+	}
+}
+
 // A fleet that serves with one model server is not told about the others it does not run, vLLM included; a
 // signal missing from the server it does run is still a gap.
 func TestBlindSpotsNameOnlyTheServersInUse(t *testing.T) {
