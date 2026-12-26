@@ -223,6 +223,11 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			heldAt[id] = map[int64]bool{}
 		}
 		for _, pt := range series.Points {
+			// NaN is a step the exporter gave no reading for, and an infinity is no activity: neither is a step
+			// measured.
+			if !finite(pt.V) {
+				continue
+			}
 			if pod.Held(pt.T) {
 				steps[pt.T] = append(steps[pt.T], pt.V)
 				perGPU[key][id] = append(perGPU[key][id], pt.V)
@@ -333,7 +338,7 @@ func (f *Fleet) attachLoose(gpus map[string]*GPU, loose map[string][]prom.Series
 			continue
 		}
 		put := func(pt prom.Point) {
-			if heldAt[id][pt.T] || isNaN(pt.V) {
+			if heldAt[id][pt.T] || !finite(pt.V) {
 				return
 			}
 			if g.Loose == nil {

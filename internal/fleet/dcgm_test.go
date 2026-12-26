@@ -1,6 +1,7 @@
 package fleet
 
 import (
+	"math"
 	"strings"
 	"testing"
 
@@ -199,5 +200,41 @@ func TestLooseGPUActivity(t *testing.T) {
 	}
 	if g3 := byUUID["GPU-3"]; g3.Loose != nil {
 		t.Errorf("MIG instance has loose steps: %v", g3.Loose)
+	}
+}
+
+// A point that is NaN is a step the exporter gave no reading for, as a point that is missing is: Prometheus keeps
+// the NaN an exporter writes. It is not a step measured, and it is not a value: one NaN among a pod's steps made
+// its activity over the hours NaN, and a report with a NaN in it cannot be written as JSON.
+func TestActivityThatIsNotANumberIsNotMeasured(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1, nan)},
+	}
+	s.Range["node_gpu_allocatable"] = []prom.Series{
+		{Labels: prom.Labels{"node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1, 1)},
+	}
+	s.Range["gpu_activity"] = []prom.Series{{
+		Labels: prom.Labels{"UUID": "GPU-a", "gpu": "0", "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "a"},
+		Points: []prom.Point{{T: ts[0], V: 0.2}, {T: ts[1], V: nan}, {T: ts[2], V: math.Inf(1)}, {T: ts[3], V: 0.6}, {T: ts[4], V: nan}},
+	}}
+	f := Build(s)
+	u := f.Pods[PodKey{"ml", "a"}].Usage
+	if u.Activity.N != 2 || !close(u.Activity.Avg, 0.4) || u.Coverage != 0.5 {
+		t.Errorf("activity = %+v, coverage %v; want the two steps with a reading", u.Activity, u.Coverage)
+	}
+	if len(u.Steps) != 2 {
+		t.Errorf("steps = %v, want the two with a reading", u.Steps)
+	}
+	if len(u.PerGPU) != 1 || u.PerGPU[0].Activity.N != 2 || u.PerGPU[0].Coverage != 0.5 {
+		t.Errorf("per GPU = %+v", u.PerGPU)
+	}
+	for _, m := range f.Timeline(f.SortedPods()) {
+		if math.IsNaN(m.Active) || math.IsInf(m.Active, 0) || math.IsNaN(m.Measured) {
+			t.Errorf("the fleet at %d has %v GPUs active of %v measured", m.T, m.Active, m.Measured)
+		}
+	}
+	if g := f.GPUs[0]; len(g.Loose) != 0 {
+		t.Errorf("loose = %v: the GPU has no reading at the step no pod held it", g.Loose)
 	}
 }
