@@ -71,7 +71,8 @@ func (a *analysis) overprovisioned() {
 				excess += float64(n-peakNeed) * gpusPerPod * stepHours
 			}
 		}
-		if excess < a.t.MinHours {
+		// With --min-hours 0 too: no replica too many is no finding.
+		if excess < a.t.MinHours || excess <= 0 {
 			continue
 		}
 		ev := []string{
