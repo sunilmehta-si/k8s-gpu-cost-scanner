@@ -114,3 +114,55 @@ func TestPartlyIdleServingPod(t *testing.T) {
 		t.Errorf("evidence = %s", ev)
 	}
 }
+
+// On a node that time-slices its GPUs a pod holds a slot of each GPU, not the GPU: two slots of a quarter each for
+// 11 hours are 5.5 GPU-hours, and the slot on the idle GPU is half of them. Counted as a whole GPU it took all of
+// the pod's hours, the busy slot's too.
+func TestPartlyIdleOnATimeSlicedNodeCountsTheSlot(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "NVIDIA H100 80GB HBM3", 8)
+	w.pool("n1", "label_nvidia_com_gpu_sharing_strategy", "time-slicing", "label_nvidia_com_gpu_count", "2", "label_nvidia_com_gpu_replicas", "4")
+	w.pod("training", "sliced-0", "n1", "", 2, always)
+	w.gpu("training", "sliced-0", "0", constant(0.9))
+	w.gpu("training", "sliced-0", "1", constant(0))
+	r := w.runWith(func(t *Thresholds) { t.MinStrandedHours = 1e9 })
+	got := findings(r, "GPU010")
+	if len(got) != 1 || !near(r.Summary.RequestedGPUHours, 5.5) {
+		t.Fatalf("findings = %+v, requested %v", got, r.Summary.RequestedGPUHours)
+	}
+	if !near(got[0].WasteGPUHours, 2.75) || !near(got[0].WasteCost, 5.5) {
+		t.Errorf("waste = %v GPU-hours, %v: want the idle slot's 2.75 and 5.50", got[0].WasteGPUHours, got[0].WasteCost)
+	}
+}
+
+// Two pods share one ResourceClaim of two GPUs, so each holds half of each GPU. One of the GPUs is idle: that is
+// 11 GPU-hours between the two pods, not the 22 both GPUs come to.
+func TestPartlyIdleOnASharedClaimCountsThePodsPart(t *testing.T) {
+	w := newWorld(t)
+	w.s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "n1", "pool": "n1"}, Points: w.series(constant(2))}}
+	for _, device := range []string{"gpu-0", "gpu-1"} {
+		w.s.Range["dra_claim_devices"] = append(w.s.Range["dra_claim_devices"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "resourceclaim": "pair", "pool": "n1", "device": device}, Points: w.series(constant(1)),
+		})
+	}
+	for _, pod := range []string{"worker-0", "worker-1"} {
+		w.s.Range["dra_claim_pods"] = append(w.s.Range["dra_claim_pods"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "resourceclaim": "pair", "pod": pod, "node": "n1"}, Points: w.series(constant(1)),
+		})
+		w.loose("n1", "0", "ml", pod, constant(0.9))
+		w.loose("n1", "1", "ml", pod, constant(0))
+	}
+	r := w.runWith(func(t *Thresholds) { t.MinStrandedHours = 1e9 })
+	got := findings(r, "GPU010")
+	if len(got) != 2 || !near(r.Summary.RequestedGPUHours, 22) {
+		t.Fatalf("findings = %+v, requested %v", got, r.Summary.RequestedGPUHours)
+	}
+	for _, f := range got {
+		if !near(f.WasteGPUHours, 5.5) {
+			t.Errorf("%s: waste = %v GPU-hours, want its half of the idle GPU, 5.5", f.Target, f.WasteGPUHours)
+		}
+	}
+	if !near(r.Summary.WasteGPUHours, 11) {
+		t.Errorf("waste = %v GPU-hours, want the one idle GPU's 11", r.Summary.WasteGPUHours)
+	}
+}

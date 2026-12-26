@@ -73,7 +73,7 @@ A pod held GPUs for at least --min-hours and their activity stayed under --idle-
 
 A pod held two or more GPUs for at least --min-hours, drove some of them and left the others under --idle-activity (5%) at the 95th percentile.
 
-**How it is found.** Reads the DCGM exporter's activity for each of the pod's GPUs on its own, over the steps the pod held it. A GPU counts as idle or busy only when at least half of that time was measured; MIG slices are left out. Waste is the idle GPUs times the hours the pod ran. A pod with no busy GPU at all is left to GPU001 and the serving rules.
+**How it is found.** Reads the DCGM exporter's activity for each of the pod's GPUs on its own, over the steps the pod held it. A GPU counts as idle or busy only when at least half of that time was measured; MIG slices are left out. Waste is the idle GPUs times the hours the pod ran, at the pod's part of each GPU where it holds a time-sliced slot or shares a ResourceClaim. A pod with no busy GPU at all is left to GPU001 and the serving rules.
 
 **Fix.** Request the GPUs the workload uses, or make it use the ones it has: check a model server's tensor-parallel size or device list, the number of processes a training job launches, and CUDA_VISIBLE_DEVICES in the container.
 
