@@ -31,6 +31,21 @@ func TestDoctor(t *testing.T) {
 	}
 }
 
+// doctor --snapshot checks the file and asks no server. Given a server as well it checked the file and said
+// "Ready", of a cluster it had not looked at; scan refuses the two together, and so does doctor. The server from
+// the environment is not a choice made on the command line, and the snapshot is checked.
+func TestDoctorRefusesASnapshotAndAServer(t *testing.T) {
+	snap := fixture(t)
+	code, out, errOut := run("doctor", "--snapshot", snap, "--prometheus", "http://prometheus.invalid:9090")
+	if code != exitUsage || out != "" || !strings.Contains(errOut, "use either --snapshot or --prometheus, not both") {
+		t.Errorf("exit %d, want %d\n%s%s", code, exitUsage, out, errOut)
+	}
+	t.Setenv("GPUCOST_PROMETHEUS_URL", "http://prometheus.invalid:9090")
+	if code, out, errOut := run("doctor", "--snapshot", snap); code != 0 || !strings.Contains(out, "Ready: gpucost scan has what it needs.") {
+		t.Errorf("with the server in the environment: exit %d\n%s%s", code, out, errOut)
+	}
+}
+
 // The servers a fleet runs get a line each; the ones it does not run share one.
 func TestDoctorListsModelServers(t *testing.T) {
 	for file, want := range map[string][]string{
