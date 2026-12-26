@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -98,6 +101,45 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			}
 		}
 	}
+	// A note of a query that failed, of a warning or of the discovery carries the server's own words, and
+	// Prometheus quotes the series that broke a query: their label sets get the pseudonyms the snapshot's have,
+	// and a name the snapshot holds is replaced wherever those words say it.
+	known := make([]string, 0, len(names))
+	for n := range names {
+		known = append(known, n)
+	}
+	sort.Slice(known, func(i, j int) bool {
+		if len(known[i]) != len(known[j]) {
+			return len(known[i]) > len(known[j])
+		}
+		return known[i] < known[j]
+	})
+	for i, n := range s.Notes {
+		at := -1
+		for _, mark := range []string{": query failed: ", ": server warning: ", "metric discovery: "} {
+			if j := strings.Index(n, mark); j >= 0 && (at < 0 || j+len(mark) < at) {
+				at = j + len(mark)
+			}
+		}
+		if at < 0 {
+			continue
+		}
+		words := labelPair.ReplaceAllStringFunc(n[at:], func(m string) string {
+			sub := labelPair.FindStringSubmatch(m)
+			k, v := sub[1], sub[2]
+			if u, err := strconv.Unquote(`"` + v + `"`); err == nil {
+				v = u
+			}
+			if prefix, ok := identifying[k]; ok {
+				return k + `="` + pseudo(prefix, v) + `"`
+			}
+			return m
+		})
+		for _, name := range known {
+			words = replaceName(words, name, names[name])
+		}
+		s.Notes[i] = n[:at] + words
+	}
 	// A failed query's note carries the client's error, and the error of a failed request names the server.
 	for _, name := range serverNames(s.Source) {
 		for i, n := range s.Notes {
@@ -106,6 +148,34 @@ func RedactWithKey(s *Snapshot, key []byte) {
 	}
 	s.Source = "redacted"
 	s.Note("names redacted: namespaces, pods, nodes, models and GPU IDs are pseudonyms")
+}
+
+// labelPair is a label and its quoted value, as PromQL and Prometheus' errors write them.
+var labelPair = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"`)
+
+// replaceName replaces a name where it stands as a word of its own: "ml" in namespace "ml", and not in "html".
+func replaceName(text, name, with string) string {
+	partOfAName := func(c byte) bool {
+		return c == '-' || c == '_' || c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(text, name)
+		if i < 0 {
+			break
+		}
+		end := i + len(name)
+		if (i > 0 && partOfAName(text[i-1])) || (end < len(text) && partOfAName(text[end])) {
+			b.WriteString(text[:i+1])
+			text = text[i+1:]
+			continue
+		}
+		b.WriteString(text[:i])
+		b.WriteString(with)
+		text = text[end:]
+	}
+	b.WriteString(text)
+	return b.String()
 }
 
 // serverNames returns the ways a snapshot's source may be written in an error: the URL, its host with the port,

@@ -63,6 +63,37 @@ func TestRedactNotesDoNotNameTheServer(t *testing.T) {
 	}
 }
 
+// A query the server refused leaves a note with the server's words, and Prometheus names the series that broke
+// it: a match that found two series on one side quotes the label sets of both. They are label sets like any in
+// the snapshot, and get the same pseudonyms.
+func TestRedactNotesDoNotNameTheSeriesOfAFailedQuery(t *testing.T) {
+	s := sample()
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "fraud-model-0", "node": "gke-prod-a100-7", "resource": "nvidia_com_gpu"}}}
+	s.Note(`dra_claim_pods: query failed: prometheus: execution: found duplicate series for the match group {namespace="payments-ml", pod="fraud-model-0"} ` +
+		`on the right hand-side of the operation: [{namespace="payments-ml", node="gke-prod-a100-7", pod="fraud-model-0"}, ` +
+		`{namespace="payments-ml", node="gke-prod-a100-9", pod="fraud-model-0"}];many-to-many matching not allowed: matching labels must be unique on one side`)
+	s.Note(`tgi_finished: server warning: PromQL info: metric might not be a counter, name does not end in _total/_sum/_count/_bucket: "tgi_request_success" (1:10)`)
+	s.Note(`vllm_running: server warning: no series for {app="fraud-model-0", resource="nvidia_com_gpu", quoted="a \"payments-ml\" b"}`)
+	RedactWithKey(s, []byte("k"))
+
+	notes := strings.Join(s.Notes, "\n")
+	for _, secret := range []string{"payments-ml", "fraud-model", "gke-prod"} {
+		if strings.Contains(notes, secret) {
+			t.Errorf("the notes of a redacted snapshot still contain %q:\n%s", secret, notes)
+		}
+	}
+	// The pod of the note is the pod of the series, and what went wrong is still there to read.
+	l := s.Range["pod_gpu_requests"][0].Labels
+	for _, kept := range []string{
+		`found duplicate series for the match group {namespace="` + l["namespace"] + `", pod="` + l["pod"] + `"}`, `node="` + l["node"] + `"`,
+		"many-to-many matching not allowed", `"tgi_request_success" (1:10)`, `app="` + l["pod"] + `"`, `resource="nvidia_com_gpu"`,
+	} {
+		if !strings.Contains(notes, kept) {
+			t.Errorf("the notes lack %q:\n%s", kept, notes)
+		}
+	}
+}
+
 // The gauges are stored as the server returned them, with every label of the scrape target. A ServiceMonitor adds
 // the Service's name, which is the model's or the workload's as a rule, and a managed or federated Prometheus adds
 // the cluster's name and the cloud project's.
