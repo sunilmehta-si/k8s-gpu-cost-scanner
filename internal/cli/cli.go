@@ -476,18 +476,24 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 	if path == "" {
 		return write(stdout)
 	}
-	// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
-	if info, statErr := os.Stat(path); statErr == nil && !info.Mode().IsRegular() {
-		f, err := os.OpenFile(path, os.O_WRONLY, 0)
-		if err != nil {
-			return err
-		}
-		defer func() {
-			if cerr := f.Close(); err == nil {
-				err = cerr
+	// CreateTemp makes the file private to its owner; a report is to be read. One that replaces a report keeps
+	// that report's permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
+	mode := os.FileMode(0o644)
+	if info, statErr := os.Stat(path); statErr == nil {
+		// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
+		if !info.Mode().IsRegular() {
+			f, err := os.OpenFile(path, os.O_WRONLY, 0)
+			if err != nil {
+				return err
 			}
-		}()
-		return write(f)
+			defer func() {
+				if cerr := f.Close(); err == nil {
+					err = cerr
+				}
+			}()
+			return write(f)
+		}
+		mode = info.Mode().Perm()
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
@@ -502,8 +508,7 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 		tmp.Close()
 		return err
 	}
-	// CreateTemp makes the file private to its owner; a report is to be read.
-	if err = tmp.Chmod(0o644); err != nil {
+	if err = tmp.Chmod(mode); err != nil {
 		tmp.Close()
 		return err
 	}
