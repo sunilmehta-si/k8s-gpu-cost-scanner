@@ -1,8 +1,6 @@
 package fleet
 
 import (
-	"sort"
-
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
@@ -47,7 +45,9 @@ func (f *Fleet) attachReady(s *snapshot.Snapshot) {
 		}
 		r := &Readiness{}
 		held, notReady := 0.0, 0.0
-		for t, v := range p.held {
+		// In time order: a pod that shares a GPU holds a part of it, and a sum of parts depends on the order.
+		for _, t := range sortedKeys(p.held) {
+			v := p.held[t]
 			held += v
 			ready, known := p.ready[t]
 			if !known {
@@ -65,7 +65,6 @@ func (f *Fleet) attachReady(s *snapshot.Snapshot) {
 		if held > 0 {
 			r.Share = notReady / held
 		}
-		sort.Slice(r.NotReady, func(i, j int) bool { return r.NotReady[i] < r.NotReady[j] })
 		p.Readiness = r
 	}
 }
