@@ -126,7 +126,10 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	}
 	power := map[string]float64{}
 	for _, smp := range s.Instant["gpu_power_watts"] {
-		power[gpuID(smp.Labels)] = smp.Value
+		// The power is an average over the window, and one +Inf sample in the window makes it +Inf: no power.
+		if finite(smp.Value) {
+			power[gpuID(smp.Labels)] = smp.Value
+		}
 	}
 	// A pod's power is that of the GPUs it held, each averaged over the time it was the pod's: one sample for each
 	// pair of GPU and pod, so a GPU that changed hands is shared out rightly. A second scrape of the same pair is
@@ -134,7 +137,7 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	pairPower := map[PodKey]map[string]float64{}
 	for _, smp := range s.Instant["gpu_power_watts"] {
 		key, ok := podOf(smp.Labels)
-		if !ok || f.Pods[key] == nil || isNaN(smp.Value) || smp.Labels["GPU_I_ID"] != "" {
+		if !ok || f.Pods[key] == nil || !finite(smp.Value) || smp.Labels["GPU_I_ID"] != "" {
 			continue
 		}
 		if pairPower[key] == nil {
@@ -223,6 +226,11 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			heldAt[id] = map[int64]bool{}
 		}
 		for _, pt := range series.Points {
+			// NaN is a step the exporter gave no reading for, and an infinity is no activity: neither is a step
+			// measured.
+			if !finite(pt.V) {
+				continue
+			}
 			if pod.Held(pt.T) {
 				steps[pt.T] = append(steps[pt.T], pt.V)
 				perGPU[key][id] = append(perGPU[key][id], pt.V)
@@ -333,7 +341,7 @@ func (f *Fleet) attachLoose(gpus map[string]*GPU, loose map[string][]prom.Series
 			continue
 		}
 		put := func(pt prom.Point) {
-			if heldAt[id][pt.T] || isNaN(pt.V) {
+			if heldAt[id][pt.T] || !finite(pt.V) {
 				return
 			}
 			if g.Loose == nil {

@@ -99,3 +99,29 @@ func TestPricedWithoutAPodInScope(t *testing.T) {
 		t.Errorf("no prices: priced share %v", r.Summary.PricedShare)
 	}
 }
+
+// --min-hours 0 judges every pod, however briefly it held its GPUs. It does not make a finding of nothing: a server
+// that needed both of its replicas has none too many, a pod that waited while no GPU was free did not wait "while
+// GPUs sat free", a busy GPU on a node with none unrequested ran no work off the books, and a model GPU002 already
+// counted whole has no stretch left to count.
+func TestMinHoursZeroFindsNothingWhereThereIsNothing(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, pod := range []string{"needed-0", "needed-1"} {
+		w.pod("ml", pod, "n1", "needed", 1, always)
+		w.vllm("ml", pod, "m", constant(4), constant(0.7), 1e6, 500)
+		w.gpu("ml", pod, "0", constant(0.8))
+	}
+	w.pod("ml", "silent-0", "n1", "silent", 1, always)
+	w.vllm("ml", "silent-0", "old", constant(0), constant(0), 0, 0)
+	// Every GPU of the node is requested: a fourth series the exporter names no pod on is not work off the books.
+	w.loose("n1", "3", "", "", constant(0.9))
+	w.unschedulable("ml", "waits-0", "sweep", 2, always)
+
+	r := w.runWith(func(t *Thresholds) { t.MinHours = 0 })
+	if len(r.Findings) != 1 || r.Findings[0].Rule != "GPU002" || !near(r.Findings[0].WasteGPUHours, 11) {
+		for _, f := range r.Findings {
+			t.Errorf("%s %s: %v GPU-hours, %v busy, %q", f.Rule, f.Target, f.WasteGPUHours, f.BusyGPUHours, f.Evidence)
+		}
+	}
+}

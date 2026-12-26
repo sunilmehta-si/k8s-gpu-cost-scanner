@@ -170,3 +170,60 @@ func TestNoTrafficTriton(t *testing.T) {
 		t.Fatalf("no-traffic = %+v", got)
 	}
 }
+
+// The query for a server's counters over the window failed, and the one for the requests it finished step by step
+// did not: a Triton that answered in every step is not a pod in a restart loop that "answered no request", nor one
+// whose GPUs were "never used", and a vLLM whose requests came and went between two samples of its gauge is not a
+// model with no traffic.
+func TestServerWithoutWindowCountersIsJudgedByItsSteps(t *testing.T) {
+	triton := func(w *world, pod string) {
+		w.pod("ml", pod, "n1", pod, 1, always)
+		w.s.Range["triton_finished"] = append(w.s.Range["triton_finished"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "pod": pod}, Points: w.series(constant(30)),
+		})
+		// A small model: the GPU is hardly loaded, as an idle one would be.
+		w.activity("ml", pod, "GPU-"+pod, constant(0.02))
+	}
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	triton(w, "looping-0")
+	w.restarts("ml", "looping-0", 9, "Error")
+	triton(w, "steady-0")
+	w.pod("ml", "bursts-0", "n1", "bursts-0", 1, always)
+	w.s.Range["vllm_running"] = append(w.s.Range["vllm_running"], prom.Series{
+		Labels: prom.Labels{"namespace": "ml", "pod": "bursts-0", "engine": "0"}, Points: w.series(constant(0)),
+	})
+	w.finished("ml", "bursts-0", constant(12))
+	r := w.run()
+	loop := findings(r, "GPU011")
+	if len(loop) != 1 || loop[0].WasteGPUHours != 0 || !strings.Contains(strings.Join(loop[0].Evidence, "\n"), "Triton (unnamed model) still answered requests between restarts") {
+		t.Errorf("restart loop = %+v", loop)
+	}
+	if idle := findings(r, "GPU001"); len(idle) != 0 {
+		t.Errorf("a server that answered requests is called idle: %+v", idle)
+	}
+	if silent := findings(r, "GPU002"); len(silent) != 0 {
+		t.Errorf("a server that finished requests is called one with no traffic: %+v", silent)
+	}
+	if r.Summary.WasteGPUHours != 0 {
+		t.Errorf("waste = %v GPU-hours", r.Summary.WasteGPUHours)
+	}
+}
+
+// A server in a restart loop that reported nothing at the steps its pod held GPUs, and whose counters were not
+// collected: what it did is not known, so its GPUs' activity decides, as for a pod that serves no model.
+func TestRestartLoopOfAServerThatReportedNothing(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("ml", "late-0", "n1", "late", 1, func(i int) bool { return i >= 2 })
+	// Its only samples are from before the pod held its GPU.
+	w.s.Range["vllm_running"] = append(w.s.Range["vllm_running"], prom.Series{
+		Labels: prom.Labels{"namespace": "ml", "pod": "late-0", "engine": "0"}, Points: w.series(constant(0))[:2],
+	})
+	w.activity("ml", "late-0", "GPU-1", constant(0.6))
+	w.restarts("ml", "late-0", 9, "Error")
+	got := findings(w.runWith(func(t *Thresholds) { t.MinStrandedHours = 1e9 }), "GPU011")
+	if len(got) != 1 || got[0].WasteGPUHours != 0 || !strings.Contains(strings.Join(got[0].Evidence, "\n"), "GPU activity averaged 60.0% between restarts") {
+		t.Errorf("restart loop = %+v", got)
+	}
+}

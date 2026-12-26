@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -45,6 +46,35 @@ func TestWriteToReplacesTheFileWhole(t *testing.T) {
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Errorf("left behind: %v", entries)
+	}
+}
+
+// A report names the cluster's namespaces, workloads and models, and its owner may keep the file to themselves.
+// Renaming a new file over it must not open it to everyone: the replacement has the permissions the file had.
+func TestWriteToKeepsTheFilesPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no permission bits to keep")
+	}
+	path := filepath.Join(t.TempDir(), "report.json")
+	if err := os.WriteFile(path, []byte("old report\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTo(path, io.Discard, func(w io.Writer) error { _, err := io.WriteString(w, "new report\n"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != "new report\n" {
+		t.Errorf("file = %q", got)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o600 {
+		t.Errorf("a report kept at 0600 is %v after it was replaced", info.Mode().Perm())
+	}
+	// A report written for the first time is to be read, as before.
+	fresh := filepath.Join(t.TempDir(), "report.json")
+	if err := writeTo(fresh, io.Discard, func(w io.Writer) error { _, err := io.WriteString(w, "report\n"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(fresh); info.Mode().Perm() != 0o644 {
+		t.Errorf("a new report is %v", info.Mode().Perm())
 	}
 }
 

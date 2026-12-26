@@ -72,3 +72,42 @@ func TestMetrics(t *testing.T) {
 		t.Error("a closed Pushgateway is no error")
 	}
 }
+
+// A Pushgateway behind basic authentication is named with the user and password in its URL, and they go in the
+// request. They do not go in what is printed: a refused push is an error on the terminal and in the job's log.
+func TestMetricsErrorsDoNotCarryThePassword(t *testing.T) {
+	password := "hunter" + "22"
+	status, user, sent := http.StatusUnauthorized, "", ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, sent, _ = r.BasicAuth()
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			io.WriteString(w, "no such user")
+		}
+	}))
+	base := strings.Replace(srv.URL, "http://", "http://ci:"+password+"@", 1)
+	err := Metrics(context.Background(), srv.Client(), base, "gpucost", nil)
+	if err == nil || !strings.Contains(err.Error(), "401 Unauthorized: no such user") {
+		t.Fatalf("401: %v", err)
+	}
+	if user != "ci" || sent != password {
+		t.Errorf("the request carried %q and %q, want the URL's user and password", user, sent)
+	}
+	if strings.Contains(err.Error(), password) || !strings.Contains(err.Error(), strings.TrimPrefix(srv.URL, "http://")+"/metrics/job/gpucost") {
+		t.Errorf("the error carries the password, or does not name the Pushgateway: %v", err)
+	}
+	status = http.StatusBadGateway
+	if err := Metrics(context.Background(), srv.Client(), base, "gpucost", nil); err == nil || strings.Contains(err.Error(), password) {
+		t.Errorf("502: %v", err)
+	}
+	srv.Close()
+	if err := Metrics(context.Background(), http.DefaultClient, base, "gpucost", nil); err == nil || strings.Contains(err.Error(), password) {
+		t.Errorf("closed: %v", err)
+	}
+	// Nor in the refusal of a URL that cannot be one.
+	for _, bad := range []string{"ci:" + password + "@pg:9091", "http://ci:" + password + "@pg:9091\n", "http://ci:" + password + "@pg:9091?x=1", "ftp://ci:" + password + "@pg"} {
+		if got, err := URL(bad, "gpucost"); err == nil || strings.Contains(err.Error(), password) || !strings.Contains(err.Error(), "pg") {
+			t.Errorf("URL(%q) = %q, %v; want an error that names the URL without the password", bad, got, err)
+		}
+	}
+}

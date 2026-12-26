@@ -33,8 +33,18 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return usageError{err}
 	}
+	if fs.NArg() > 0 {
+		return usagef("unexpected argument %q", fs.Arg(0))
+	}
+	// As in scan: a server named on the command line beside a snapshot would not be asked, and the answer would
+	// read as if it had been.
+	explicitURL := false
+	fs.Visit(func(f *flag.Flag) { explicitURL = explicitURL || f.Name == "prometheus" })
 	var snap *snapshot.Snapshot
 	var err error
+	if *snapPath != "" && explicitURL {
+		return usagef("use either --snapshot or --prometheus, not both")
+	}
 	if *snapPath != "" {
 		snap, err = snapshot.Read(*snapPath)
 	} else {

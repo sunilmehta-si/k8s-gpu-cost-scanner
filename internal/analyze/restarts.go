@@ -15,7 +15,7 @@ func (a *analysis) restartLoop() {
 		return
 	}
 	for _, p := range a.pods() {
-		if p.Restarts < a.t.RestartLoop || p.RunningHours < a.t.MinHours {
+		if p.Restarts < a.t.RestartLoop || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		every := time.Duration(p.RunningHours / p.Restarts * float64(time.Hour)).Round(time.Minute)
@@ -32,8 +32,8 @@ func (a *analysis) restartLoop() {
 		worked := true
 		u := p.Usage
 		switch e := p.Engine; {
-		case e != nil:
-			worked = e.Requests > 0 || e.GenerationTokens > 0 || e.PromptTokens > 0 || e.Running.Max > 0
+		case e != nil && (e.HasCounts || e.Measured()):
+			worked = answered(e)
 			if worked {
 				ev = append(ev, fmt.Sprintf("%s still answered requests between restarts; each restart drops the requests in flight and reloads the model", engineName(e)))
 			} else {

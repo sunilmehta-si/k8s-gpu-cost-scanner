@@ -32,3 +32,33 @@ func TestStranded(t *testing.T) {
 		t.Errorf("evidence = %s", ev)
 	}
 }
+
+// The finding says how many GPUs the node offered, beside the GPU-hours they came to. On a node that time-slices
+// two GPUs into eight slots that is 2 GPUs, not 8; on one that offers four 1g and two 3g slices of an A100, ten
+// sevenths of a GPU, not 4; and one GPU is not "1 GPUs".
+func TestStrandedCountsTheGPUsOfferedAsGPUs(t *testing.T) {
+	w := newWorld(t)
+	w.node("sliced", "NVIDIA H100 80GB HBM3", 8)
+	w.pool("sliced", "label_nvidia_com_gpu_sharing_strategy", "time-slicing", "label_nvidia_com_gpu_count", "2", "label_nvidia_com_gpu_replicas", "4")
+	w.pod("ml", "a", "sliced", "", 2, always)
+	for res, n := range map[string]float64{"nvidia_com_mig_1g_10gb": 4, "nvidia_com_mig_3g_40gb": 2} {
+		w.s.Range["node_gpu_allocatable"] = append(w.s.Range["node_gpu_allocatable"], prom.Series{
+			Labels: prom.Labels{"node": "mig", "resource": res}, Points: w.series(constant(n)),
+		})
+	}
+	w.s.Instant["node_labels"] = append(w.s.Instant["node_labels"], prom.Sample{Labels: prom.Labels{"node": "mig", "label_nvidia_com_gpu_product": "NVIDIA-A100-SXM4-80GB"}, Value: 1})
+	w.node("single", "", 1)
+	got := map[string]string{}
+	for _, f := range findings(w.run(), "GPU004") {
+		got[f.Target] = f.Evidence[0]
+	}
+	for target, want := range map[string]string{
+		"node/sliced": "offered 22.0 GPU-hours (2 GPUs at most); pods requested 5.5 GPU-hours",
+		"node/mig":    "offered 15.7 GPU-hours (1.4 GPUs at most); pods requested 0.0 GPU-hours",
+		"node/single": "offered 11.0 GPU-hours (1 GPU at most); pods requested 0.0 GPU-hours",
+	} {
+		if !strings.HasPrefix(got[target], want) {
+			t.Errorf("%s: evidence %q, want %q", target, got[target], want)
+		}
+	}
+}

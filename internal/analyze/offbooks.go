@@ -58,7 +58,7 @@ func (a *analysis) offBooks() {
 			}
 			hours += busy * stepHours
 		}
-		if hours < a.t.MinHours {
+		if under(hours, a.t.MinHours) || hours <= 0 {
 			continue
 		}
 		gs := make([]*fleet.GPU, 0, len(u.gpus))

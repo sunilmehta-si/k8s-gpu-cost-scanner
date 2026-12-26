@@ -17,7 +17,7 @@ import (
 func (a *analysis) notReady() {
 	for _, p := range a.pods() {
 		r := p.Readiness
-		if r == nil || r.NotReadyHours < a.t.MinHours || r.NotReadyHours <= 0 || a.looping[p.Key] {
+		if r == nil || under(r.NotReadyHours, a.t.MinHours) || r.NotReadyHours <= 0 || a.looping[p.Key] {
 			continue
 		}
 		ev := []string{fmt.Sprintf("Running and not Ready for %.1f of the %.1f hours it held %s: a Service sends a pod that is not ready no request",

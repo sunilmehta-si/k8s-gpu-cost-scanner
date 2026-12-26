@@ -283,3 +283,30 @@ func TestCompareAddsUpTheFindingsOfOneTarget(t *testing.T) {
 		t.Errorf("change = %+v", c.WasteGPUHours)
 	}
 }
+
+// Two idle pods of one Deployment, both accepted a week on by one line of the acceptances file: the later report
+// lists them as two accepted findings of one target. They are one accepted finding of 12 GPU-hours, as they were
+// one finding of 12 before, not the 6 of whichever pod came last.
+func TestCompareAddsUpTheAcceptedFindingsOfOneTarget(t *testing.T) {
+	pod := func(name string, hours float64) analyze.Finding {
+		f := finding("GPU001", "ml/Deployment/batch", analyze.Medium, hours)
+		f.Pods = []string{name}
+		return f
+	}
+	after := week(8)
+	after.Accepted = []analyze.AcceptedFinding{
+		{Finding: pod("batch-0", 6), Reason: "kept warm", Until: "2027-01-31"},
+		{Finding: pod("batch-1", 6), Reason: "kept warm", Until: "2027-01-31"},
+	}
+	d, err := Compare(week(1, pod("batch-0", 6), pod("batch-1", 6)), after, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.Accepted) != 1 || len(d.Resolved) != 0 {
+		t.Fatalf("accepted %+v, resolved %+v", d.Accepted, d.Resolved)
+	}
+	a := d.Accepted[0]
+	if a.WasteGPUHours != 12 || a.WasteCost != 48 || strings.Join(a.Pods, ",") != "batch-0,batch-1" || a.Reason != "kept warm" || a.Until != "2027-01-31" {
+		t.Errorf("accepted = %+v", a)
+	}
+}

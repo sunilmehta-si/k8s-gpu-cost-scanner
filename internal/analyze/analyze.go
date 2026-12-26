@@ -375,11 +375,18 @@ func (a *analysis) cost(node string, hours float64) (float64, bool) {
 	return hours * p.PerGPUHour, true
 }
 
+// rounding is what adding GPU-hours up step by step may lose: 288 steps of five minutes come to 23.99999999999993,
+// and a threshold of 24 has to hold at the 24.0 the report prints.
+const rounding = 1e-9
+
+// under reports whether hours fall short of a threshold by more than the rounding of their sum.
+func under(hours, threshold float64) bool { return hours < threshold-rounding }
+
 func (a *analysis) severity(hours float64) Severity {
 	switch {
-	case hours >= a.t.HighHours:
+	case !under(hours, a.t.HighHours):
 		return High
-	case hours >= a.t.MediumHours:
+	case !under(hours, a.t.MediumHours):
 		return Medium
 	case hours > 0:
 		return Low

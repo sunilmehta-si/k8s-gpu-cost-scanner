@@ -4,6 +4,7 @@ package fleet
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"time"
 
@@ -359,3 +360,6 @@ func (f *Fleet) note(format string, args ...any) {
 }
 
 func isNaN(v float64) bool { return v != v }
+
+// finite reports whether v is a number: not NaN and not an infinity.
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }

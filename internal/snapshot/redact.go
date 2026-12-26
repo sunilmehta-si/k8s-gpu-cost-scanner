@@ -6,6 +6,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/url"
+	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -35,6 +38,14 @@ var identifying = map[string]string{
 	"dra_claim_name": "claim", "dra_claim_namespace": "ns", "dra_pool_name": "node", "dra_mig_device_uuid": "gpu",
 }
 
+// describing are the labels the analysis reads for what they describe. They keep their value even when it is
+// spelled like a name: the first device of NVIDIA's DRA driver is gpu-0, and so is the first pod of a StatefulSet
+// called gpu. Node labels (label_*) describe too, apart from the pools' above.
+var describing = map[string]bool{
+	"__name__": true, "resource": true, "owner_kind": true, "reason": true, "modelName": true, "gpu": true, "device": true,
+	"GPU_I_ID": true, "engine": true, "instance_type": true,
+}
+
 // Redact replaces every name in the snapshot with a pseudonym, the same one wherever the name appears, so the
 // redacted snapshot can be shared and still analyses to the same findings. The pseudonyms are keyed by a random
 // secret that is not kept: they cannot be reversed or matched against another snapshot.
@@ -56,22 +67,78 @@ func RedactWithKey(s *Snapshot, key []byte) {
 		m.Write([]byte(v))
 		return prefix + "-" + hex.EncodeToString(m.Sum(nil))[:10]
 	}
-	relabel := func(l prom.Labels) {
-		for k, v := range l {
-			if prefix, ok := identifying[k]; ok {
-				l[k] = pseudo(prefix, v)
-			}
-		}
-	}
+	var all []prom.Labels
 	for _, series := range s.Range {
 		for _, x := range series {
-			relabel(x.Labels)
+			all = append(all, x.Labels)
 		}
 	}
 	for _, samples := range s.Instant {
 		for _, x := range samples {
-			relabel(x.Labels)
+			all = append(all, x.Labels)
 		}
+	}
+	// The names, and the pseudonym of each: a name is replaced wherever it appears, and a scrape puts names under
+	// labels no list can hold. A pod label mapped to a target label, a collector's own label for the workload or
+	// the node: each repeats a name one of the labels above carries. A name of two kinds has the pseudonym that
+	// sorts first, so that the choice is the same every run.
+	names := map[string]string{}
+	for _, l := range all {
+		for k, v := range l {
+			if prefix, ok := identifying[k]; ok && v != "" {
+				if p := pseudo(prefix, v); names[v] == "" || p < names[v] {
+					names[v] = p
+				}
+			}
+		}
+	}
+	for _, l := range all {
+		for k, v := range l {
+			if prefix, ok := identifying[k]; ok {
+				l[k] = pseudo(prefix, v)
+			} else if p, named := names[v]; named && !describing[k] && !strings.HasPrefix(k, "label_") {
+				l[k] = p
+			}
+		}
+	}
+	// A note of a query that failed, of a warning or of the discovery carries the server's own words, and
+	// Prometheus quotes the series that broke a query: their label sets get the pseudonyms the snapshot's have,
+	// and a name the snapshot holds is replaced wherever those words say it.
+	known := make([]string, 0, len(names))
+	for n := range names {
+		known = append(known, n)
+	}
+	sort.Slice(known, func(i, j int) bool {
+		if len(known[i]) != len(known[j]) {
+			return len(known[i]) > len(known[j])
+		}
+		return known[i] < known[j]
+	})
+	for i, n := range s.Notes {
+		at := -1
+		for _, mark := range []string{": query failed: ", ": server warning: ", "metric discovery: "} {
+			if j := strings.Index(n, mark); j >= 0 && (at < 0 || j+len(mark) < at) {
+				at = j + len(mark)
+			}
+		}
+		if at < 0 {
+			continue
+		}
+		words := labelPair.ReplaceAllStringFunc(n[at:], func(m string) string {
+			sub := labelPair.FindStringSubmatch(m)
+			k, v := sub[1], sub[2]
+			if u, err := strconv.Unquote(`"` + v + `"`); err == nil {
+				v = u
+			}
+			if prefix, ok := identifying[k]; ok {
+				return k + `="` + pseudo(prefix, v) + `"`
+			}
+			return m
+		})
+		for _, name := range known {
+			words = replaceName(words, name, names[name])
+		}
+		s.Notes[i] = n[:at] + words
 	}
 	// A failed query's note carries the client's error, and the error of a failed request names the server.
 	for _, name := range serverNames(s.Source) {
@@ -81,6 +148,34 @@ func RedactWithKey(s *Snapshot, key []byte) {
 	}
 	s.Source = "redacted"
 	s.Note("names redacted: namespaces, pods, nodes, models and GPU IDs are pseudonyms")
+}
+
+// labelPair is a label and its quoted value, as PromQL and Prometheus' errors write them.
+var labelPair = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"`)
+
+// replaceName replaces a name where it stands as a word of its own: "ml" in namespace "ml", and not in "html".
+func replaceName(text, name, with string) string {
+	partOfAName := func(c byte) bool {
+		return c == '-' || c == '_' || c == '.' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(text, name)
+		if i < 0 {
+			break
+		}
+		end := i + len(name)
+		if (i > 0 && partOfAName(text[i-1])) || (end < len(text) && partOfAName(text[end])) {
+			b.WriteString(text[:i+1])
+			text = text[i+1:]
+			continue
+		}
+		b.WriteString(text[:i])
+		b.WriteString(with)
+		text = text[end:]
+	}
+	b.WriteString(text)
+	return b.String()
 }
 
 // serverNames returns the ways a snapshot's source may be written in an error: the URL, its host with the port,

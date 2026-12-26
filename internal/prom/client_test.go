@@ -162,6 +162,33 @@ func TestNonJSONErrorKeepsStatus(t *testing.T) {
 	}
 }
 
+// A gateway in front of Prometheus refuses in its own JSON, not the API's: Amazon Managed Prometheus and an API
+// gateway answer {"message": "..."}. It parses, has no status and no error field, and the reason was dropped:
+// the scan failed with "prometheus: HTTP 403: " and nothing after it.
+func TestJSONErrorOfAnotherShapeKeepsItsReason(t *testing.T) {
+	status, body := http.StatusForbidden, `{"message":"The security token included in the request is invalid"}`
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write([]byte(body))
+	})
+	_, _, err := c.Query(context.Background(), "up", time.Unix(0, 0))
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 403 || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "security token included in the request is invalid") {
+		t.Errorf("403: %v", err)
+	}
+	// JSON that is no answer of the API at all, with a 200: said too, and not taken for an empty result.
+	status, body = http.StatusOK, `{"ok":true}`
+	if _, _, err := c.Query(context.Background(), "up", time.Unix(0, 0)); err == nil || !strings.Contains(err.Error(), `{"ok":true}`) {
+		t.Errorf("200 with another JSON: %v", err)
+	}
+	// The API's own error is reported as before.
+	status, body = http.StatusUnprocessableEntity, `{"status":"error","errorType":"execution","error":"query timed out"}`
+	if _, _, err := c.Query(context.Background(), "up", time.Unix(0, 0)); err == nil || err.Error() != "prometheus: execution: query timed out" {
+		t.Errorf("422: %v", err)
+	}
+}
+
 func TestNewRejectsBadURLs(t *testing.T) {
 	for _, u := range []string{"prometheus:9090", "ftp://x", "http://", ""} {
 		if _, err := New(u); err == nil {
@@ -180,6 +207,42 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// A URL that cannot be read is refused, and the refusal goes to the terminal and the job's log: it must not carry
+// the password. One read from a secret often ends in a line feed, which net/url refuses with the whole URL in its
+// error; one without its scheme is not read as a URL with a user at all.
+func TestNewRefusesBadURLWithoutItsPassword(t *testing.T) {
+	password := "hunter" + "22"
+	for _, raw := range []string{
+		"https://user:" + password + "@prom.example\n",
+		"https://user:" + password + "@prom.example/%zz",
+		" https://user:" + password + "@prom.example",
+		"user:" + password + "@prom.example:9090",
+		"ftp://user:" + password + "@prom.example",
+		"https://user:" + password + "@",
+	} {
+		_, err := New(raw)
+		if err == nil {
+			t.Errorf("New(%q) accepted", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), password) {
+			t.Errorf("New(%q): the error carries the password: %v", raw, err)
+		}
+		if !strings.Contains(err.Error(), "prom.example") && !strings.HasSuffix(raw, "@") {
+			t.Errorf("New(%q): the error does not say which URL: %v", raw, err)
+		}
+		if got := Redact(raw); strings.Contains(got, password) {
+			t.Errorf("Redact(%q) kept the password: %s", raw, got)
+		}
+	}
+	// A URL with nobody's password in it is printed as it was given.
+	for _, raw := range []string{"http://prom.example:9090/x?a=b@c", "prometheus:9090", "not a url", ""} {
+		if got := Redact(raw); got != raw {
+			t.Errorf("Redact(%q) = %q", raw, got)
+		}
+	}
+}
+
 func TestPointJSONRoundTrip(t *testing.T) {
 	in := []Point{{T: 1, V: 0.5}, {T: 2, V: math.NaN()}, {T: 3, V: math.Inf(-1)}}
 	b, err := json.Marshal(in)
@@ -195,6 +258,34 @@ func TestPointJSONRoundTrip(t *testing.T) {
 	}
 	if out[0] != in[0] || !math.IsNaN(out[1].V) || !math.IsInf(out[2].V, -1) {
 		t.Errorf("round trip = %v", out)
+	}
+}
+
+// An instant query answers NaN or an infinity too: avg_over_time over a window with one +Inf sample of OpenCost's
+// price is +Inf. JSON has no such numbers, so a sample writes them as the strings a point does, and a snapshot
+// that holds one can be saved and read back.
+func TestSampleJSONRoundTrip(t *testing.T) {
+	in := []Sample{{Labels: Labels{"node": "a"}, Value: 0.5}, {Labels: Labels{"node": "b"}, Value: math.Inf(1)}, {Labels: Labels{}, Value: math.NaN()}}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatalf("a sample of +Inf cannot be written: %v", err)
+	}
+	if string(b) != `[{"labels":{"node":"a"},"value":0.5},{"labels":{"node":"b"},"value":"+Inf"},{"labels":{},"value":"NaN"}]` {
+		t.Errorf("json = %s", b)
+	}
+	var out []Sample
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 3 || out[0].Value != 0.5 || out[0].Labels["node"] != "a" || !math.IsInf(out[1].Value, 1) || !math.IsNaN(out[2].Value) {
+		t.Errorf("round trip = %v", out)
+	}
+	// What is no number is still refused.
+	for _, bad := range []string{`{"labels":{},"value":"many"}`, `{"labels":{},"value":[1]}`, `{"labels":{},"value":true}`} {
+		var s Sample
+		if err := json.Unmarshal([]byte(bad), &s); err == nil {
+			t.Errorf("%s: read as %v", bad, s.Value)
+		}
 	}
 }
 

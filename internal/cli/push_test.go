@@ -44,6 +44,13 @@ func TestScanPushesMetrics(t *testing.T) {
 		t.Errorf("job with a slash: exit %d, %v", code, paths)
 	}
 
+	// A Pushgateway behind basic authentication has its password in the URL: it is not printed.
+	withPassword := strings.Replace(srv.URL, "http://", "http://ci:"+"hunter"+"22@", 1)
+	if code, _, errOut := run("scan", "--snapshot", demo, "--pushgateway", withPassword, "--verbose"); code != 0 ||
+		!strings.Contains(errOut, "pushed the metrics to http://redacted@") || strings.Contains(errOut, "hunter"+"22") {
+		t.Errorf("a URL with a password: exit %d: %s", code, errOut)
+	}
+
 	// A refused push fails the scan, after the report is written, with the Pushgateway's reason.
 	status = http.StatusBadRequest
 	code, out, errOut = run("scan", "--snapshot", demo, "--pushgateway", srv.URL)

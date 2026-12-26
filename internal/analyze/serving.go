@@ -11,7 +11,7 @@ import (
 func (a *analysis) noTraffic() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || p.RunningHours < a.t.MinHours {
+		if e == nil || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		var silent bool
@@ -28,7 +28,9 @@ func (a *analysis) noTraffic() {
 			silent = e.GenerationTokens == 0 && e.PromptTokens == 0 && e.Running.Max == 0
 			ev = append(ev, fmt.Sprintf("%s processed 0 tokens in the window and never had a request running (it counts no requests)", engineName(e)))
 		case e.HasGauge():
-			silent = e.Running.Measured() && e.Running.Max == 0
+			// A request that came and went between two samples of the gauge still shows in the requests finished
+			// step by step, when those were collected.
+			silent = e.Running.Measured() && !answered(e)
 			ev = append(ev, fmt.Sprintf("%s never had a request running (its request and token counters were not collected)", engineName(e)))
 		default:
 			silent = e.Measured() && e.BusyShare == 0
@@ -60,7 +62,7 @@ func (a *analysis) noTraffic() {
 func (a *analysis) asleep() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || e.AwakeShare == nil || p.RunningHours < a.t.MinHours {
+		if e == nil || e.AwakeShare == nil || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		asleep := 1 - *e.AwakeShare
@@ -95,6 +97,21 @@ func (a *analysis) asleep() {
 				"to zero and back instead, or run the models that take turns sleeping in one pod so they share the GPU.",
 		}, hours)
 	}
+}
+
+// answered reports whether a model server did any work in the window, by whichever of its signals was collected:
+// its counters over the window, its gauge of requests running, or the requests it finished step by step. The last
+// is all there is for a server with no such gauge when the query for the window's counters failed.
+func answered(e *fleet.Engine) bool {
+	if e.Requests > 0 || e.GenerationTokens > 0 || e.PromptTokens > 0 || e.Running.Max > 0 {
+		return true
+	}
+	for _, l := range e.Steps {
+		if !l.Idle() {
+			return true
+		}
+	}
+	return false
 }
 
 func engineName(e *fleet.Engine) string {

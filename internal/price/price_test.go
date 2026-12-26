@@ -42,6 +42,19 @@ func TestLoadCSVFromASpreadsheet(t *testing.T) {
 	}
 }
 
+// PowerShell's Export-Csv -Encoding UTF8 starts the file with a byte order mark and quotes every field. A quote
+// after the mark is a quote at the start of the field, not one in the middle of an unquoted one.
+func TestLoadCSVWithAQuotedHeaderAfterAByteOrderMark(t *testing.T) {
+	tb := NewTable()
+	in := "\ufeff\"gpu\",\"price_per_gpu_hour\"\r\n\"l4\",\"0.70\"\r\n\"pool:inference-spot\",\"0.28\"\r\n"
+	if err := tb.readCSV(strings.NewReader(in), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.products["l4"] != 0.70 || tb.pools["inference-spot"] != 0.28 {
+		t.Errorf("table = %+v, %+v", tb.products, tb.pools)
+	}
+}
+
 func TestLoadCSVSameRowTwice(t *testing.T) {
 	// The same price twice is no contradiction; the error names both lines when there is one.
 	if err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\nnvidia-l4,0.7\n"), "p.csv"); err != nil {
@@ -108,6 +121,26 @@ func TestParseFlag(t *testing.T) {
 		if err := NewTable().ParseFlag(bad); err == nil {
 			t.Errorf("--price %q accepted", bad)
 		}
+	}
+}
+
+// A GPU's name is read in any case, and so is a header. "Pool:" and "INSTANCE:" are the same prefixes: read as a
+// GPU model named "pool:inference-spot" they priced no node, and said nothing.
+func TestPoolAndInstancePrefixesInAnyCase(t *testing.T) {
+	tb := NewTable()
+	if err := tb.ParseFlag("Pool:inference-spot=0.28"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.readCSV(strings.NewReader("gpu,price_per_gpu_hour\nINSTANCE: a2-highgpu-1g,3.67\n"), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.pools["inference-spot"] != 0.28 || tb.instances["a2-highgpu-1g"] != 3.67 || len(tb.products) != 0 {
+		t.Errorf("pools %v, instances %v, products %v", tb.pools, tb.instances, tb.products)
+	}
+	// The same pool under both spellings at two prices is still one pool priced twice.
+	err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\npool:spot,1\nPOOL:spot,2\n"), "prices.csv")
+	if err == nil || !strings.Contains(err.Error(), "line 3: pool:spot is priced 2 here and 1 on line 2") {
+		t.Errorf("err = %v", err)
 	}
 }
 

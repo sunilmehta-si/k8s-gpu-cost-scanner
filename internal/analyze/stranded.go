@@ -3,8 +3,7 @@ package analyze
 import (
 	"fmt"
 	"math"
-
-	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+	"strconv"
 )
 
 // stranded flags nodes whose GPUs were allocatable but requested by no pod. These GPU-hours belong to no pod, so
@@ -35,7 +34,7 @@ func (a *analysis) stranded() {
 		// GPUs that ran work without a request were not idle: GPU012 reports them, and they are no waste here.
 		used := a.offBooksHours[n.Name]
 		left := offered - requested[n.Name] - used
-		if offered <= 0 || left < a.t.MinStrandedHours {
+		if offered <= 0 || under(left, a.t.MinStrandedHours) {
 			continue
 		}
 		// A node whose ResourceSlices could not be checked against its GPUs may list several devices for one
@@ -44,8 +43,8 @@ func (a *analysis) stranded() {
 			continue
 		}
 		ev := []string{
-			fmt.Sprintf("offered %s (%s GPUs at most); pods requested %s, %s on average",
-				hrs(offered), offeredText(n), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),
+			fmt.Sprintf("offered %s (%s at most); pods requested %s, %s on average",
+				hrs(offered), offeredText(a.f.OfferedGPUs(n)), hrs(requested[n.Name]), gpusAvg(requested[n.Name], window)),
 			fmt.Sprintf("%s of the node's GPU time (%s) no pod requested", pct((left+used)/offered), hrs(left+used)),
 		}
 		if used > 0 {
@@ -76,14 +75,15 @@ func (a *analysis) stranded() {
 	}
 }
 
-func offeredText(n *fleet.Node) string {
-	most := 0.0
-	for _, v := range n.Offered {
-		if v > most {
-			most = v
-		}
+// offeredText writes the most GPUs a node offered at once, in the unit of the GPU-hours beside it: MIG slices and
+// the slots of a time-sliced GPU as their share of a GPU, to one decimal when they come to no whole number.
+func offeredText(gpus float64) string {
+	switch text := strconv.FormatFloat(math.Round(gpus*10)/10, 'f', -1, 64); text {
+	case "1":
+		return "1 GPU"
+	default:
+		return text + " GPUs"
 	}
-	return fmt.Sprintf("%g", most)
 }
 
 func gpusAvg(hours, window float64) string {

@@ -320,3 +320,26 @@ func TestVLLMBehindTritonIsReadAsVLLM(t *testing.T) {
 		t.Fatalf("engine = %+v", e)
 	}
 }
+
+// vLLM with three data-parallel engines reports the KV cache of each, and the pod's is their average: a sum of
+// three floats, which differs in its last digit with the order they are added in. Added up over a map of the
+// engines, the pod's KV cache use, and the report's JSON, changed from one run to the next on the same snapshot.
+func TestKVOfThreeEnginesIsTheSameEveryRun(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "resource": "nvidia_com_gpu"}, Points: points(ts, 3, 3, 3, 3, 3)},
+	}
+	engine := func(n string) prom.Labels {
+		return prom.Labels{"namespace": "ml", "pod": "llama-0", "model_name": "m", "engine": n}
+	}
+	for n, kv := range map[string]float64{"0": 0.1, "1": 0.2, "2": 0.3} {
+		s.Range["vllm_running"] = append(s.Range["vllm_running"], prom.Series{Labels: engine(n), Points: points(ts, 1, 1, 1, 1, 1)})
+		s.Range["vllm_kv_usage"] = append(s.Range["vllm_kv_usage"], prom.Series{Labels: engine(n), Points: points(ts, kv, kv, kv, kv, kv)})
+	}
+	first := Build(s).Pods[PodKey{"ml", "llama-0"}].Engine.KV
+	for i := 0; i < 200; i++ {
+		if got := Build(s).Pods[PodKey{"ml", "llama-0"}].Engine.KV; got != first {
+			t.Fatalf("build %d: KV cache use %+v, the first build gave %+v", i+2, got, first)
+		}
+	}
+}

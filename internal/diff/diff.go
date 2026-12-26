@@ -171,9 +171,20 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		}
 		r.Changed = append(r.Changed, c)
 	}
+	// An acceptance covers a rule and a target, so a workload's per-pod findings are accepted together: they are
+	// one accepted finding, their sum, as they were one finding before.
 	accepted := map[string]analyze.AcceptedFinding{}
+	parts := make([]analyze.Finding, 0, len(after.Accepted))
 	for _, af := range after.Accepted {
-		accepted[key(af.Finding)] = af
+		parts = append(parts, af.Finding)
+		if _, ok := accepted[key(af.Finding)]; !ok {
+			accepted[key(af.Finding)] = af
+		}
+	}
+	for _, f := range analyze.ByTarget(parts) {
+		af := accepted[key(f)]
+		af.Finding = f
+		accepted[key(f)] = af
 	}
 	for _, f := range beforeFindings {
 		if seen[key(f)] {

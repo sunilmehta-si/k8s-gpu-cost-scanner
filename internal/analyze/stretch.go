@@ -159,7 +159,7 @@ func (a *analysis) stretches(g *servingGroup, step int64) []stretch {
 		}
 		s := *cur
 		cur = nil
-		if s.hours() < a.t.IdleStretch-1e-9 {
+		if under(s.hours(), a.t.IdleStretch) {
 			return
 		}
 		sum, n := 0.0, 0
@@ -195,7 +195,7 @@ func (a *analysis) stretches(g *servingGroup, step int64) []stretch {
 }
 
 // claimEach records a finding about a workload that wastes the given GPU-hours of each of its pods, less what an
-// earlier rule already counted. Nothing is recorded when less than MinHours is left.
+// earlier rule already counted. Nothing is recorded when less than MinHours is left, or nothing at all.
 func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd Finding) {
 	take := map[fleet.PodKey]float64{}
 	total := 0.0
@@ -209,17 +209,19 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 			total += h
 		}
 	}
-	if total < a.t.MinHours {
+	if under(total, a.t.MinHours) || total <= 0 {
 		return
 	}
 	fd.Target, fd.Namespace = g.name, g.ns
 	fd.Priced = true
 	fd.claims = take
+	var named []*fleet.Pod
 	for _, p := range g.pods {
 		h := take[p.Key]
 		if h <= 0 {
 			continue
 		}
+		named = append(named, p)
 		fd.Pods = append(fd.Pods, p.Key.Name)
 		a.claimed[p.Key] += h
 		fd.WasteGPUHours += h
@@ -230,6 +232,7 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 	if fd.Severity == "" {
 		fd.Severity = a.severity(fd.WasteGPUHours)
 	}
+	fd.throughClaims(named...)
 	a.findings = append(a.findings, fd)
 }
 

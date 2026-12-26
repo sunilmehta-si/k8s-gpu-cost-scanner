@@ -123,6 +123,32 @@ func TestAcceptances(t *testing.T) {
 	}
 }
 
+// An acceptance renewed by a new line under the old one: the finding is accepted by the new line, so the note on
+// the old one must not say "the finding is back". It is a line that can go.
+func TestRenewedAcceptanceIsNotSaidToBeBack(t *testing.T) {
+	list, err := ParseAcceptances(strings.NewReader("GPU004 node/n1 until=2026-10-31 launch headroom\nGPU004 node/n1 until=2027-01-31 second launch\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)
+	kept, taken, notes := accept([]Finding{{Rule: "GPU004", Target: "node/n1"}}, list, now)
+	if len(kept) != 0 || len(taken) != 1 || taken[0].Until != "2027-01-31" {
+		t.Fatalf("kept %+v, taken %+v", kept, taken)
+	}
+	if len(notes) != 1 || notes[0] != "line 1: the acceptance of GPU004 on node/n1 ran out on 2026-10-31 and can go: another line covers what it covered" {
+		t.Errorf("notes = %q", notes)
+	}
+	// One of the two findings a pattern covered is back, the other is covered by a line of its own: it is back.
+	list = []Acceptance{
+		{Rule: "GPU004", Target: "node/*", Until: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), Line: 1},
+		{Rule: "GPU004", Target: "node/n1", Line: 2},
+	}
+	kept, _, notes = accept([]Finding{{Rule: "GPU004", Target: "node/n1"}, {Rule: "GPU004", Target: "node/n2"}}, list, now)
+	if len(kept) != 1 || len(notes) != 1 || !strings.HasSuffix(notes[0], "ran out on 2026-10-31, and the finding is back") {
+		t.Errorf("kept %+v, notes %q", kept, notes)
+	}
+}
+
 // A star stands for one path element, so an acceptance cannot swallow a namespace by accident.
 func TestAcceptancePatternStopsAtSlash(t *testing.T) {
 	a := Acceptance{Rule: "GPU001", Target: "research/*"}

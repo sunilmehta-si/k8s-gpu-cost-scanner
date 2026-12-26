@@ -5,11 +5,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
 )
 
 // URL is where a job's metrics go on a Pushgateway: BASE/metrics/job/JOB. A job name with a slash in it cannot be
@@ -17,13 +20,18 @@ import (
 func URL(base, job string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil {
-		return "", err
+		// net/url's error quotes the URL whole, password and all.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return "", fmt.Errorf("%q: %w", prom.Redact(base), err)
 	}
 	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("%q is not an http or https URL", base)
+		return "", fmt.Errorf("%q is not an http or https URL", prom.Redact(base))
 	}
 	if u.RawQuery != "" || u.Fragment != "" {
-		return "", fmt.Errorf("%q: a Pushgateway URL has no query or fragment", base)
+		return "", fmt.Errorf("%q: a Pushgateway URL has no query or fragment", prom.Redact(base))
 	}
 	if job == "" {
 		return "", fmt.Errorf("the job name is empty")
@@ -58,9 +66,10 @@ func Metrics(ctx context.Context, client *http.Client, base, job string, body []
 		return nil
 	}
 	// The Pushgateway explains a refusal in the body: a metric that collides with another group's, most often.
+	// The URL is named without the password of a Pushgateway behind basic authentication.
 	why, _ := io.ReadAll(io.LimitReader(resp.Body, 2048))
 	if msg := strings.TrimSpace(string(why)); msg != "" {
-		return fmt.Errorf("%s answered %s: %s", target, resp.Status, msg)
+		return fmt.Errorf("%s answered %s: %s", prom.Redact(target), resp.Status, msg)
 	}
-	return fmt.Errorf("%s answered %s", target, resp.Status)
+	return fmt.Errorf("%s answered %s", prom.Redact(target), resp.Status)
 }

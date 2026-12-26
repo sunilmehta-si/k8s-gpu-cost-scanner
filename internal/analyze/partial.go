@@ -13,11 +13,15 @@ import (
 func (a *analysis) partlyIdle() {
 	for _, p := range a.pods() {
 		u := p.Usage
-		if len(u.PerGPU) < 2 || u.Coverage < a.t.MinCoverage || p.RunningHours < a.t.MinHours {
+		if len(u.PerGPU) < 2 || u.Coverage < a.t.MinCoverage || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		var idle, busy []fleet.GPUUse
+		whole := 0
 		for _, g := range u.PerGPU {
+			if !g.MIG {
+				whole++
+			}
 			switch {
 			case g.MIG || !g.Activity.Measured() || g.Coverage < a.t.MinCoverage:
 				// A slice, or a GPU the exporter hardly measured: neither idle nor busy.
@@ -31,7 +35,16 @@ func (a *analysis) partlyIdle() {
 		if len(idle) == 0 || len(busy) == 0 {
 			continue
 		}
-		hours := float64(len(idle)) * p.RunningHours
+		// The pod's part of each of its GPUs: all of it, or a slot's share on a node that time-slices or MPS-shares
+		// its GPUs, or an equal part of GPUs that several pods hold through one ResourceClaim.
+		part := 1.0
+		if n := a.f.Nodes[p.Node]; n != nil && n.SlotShare > 0 {
+			part = n.SlotShare
+		}
+		if held := p.GPUs(); held < float64(whole) {
+			part *= held / float64(whole)
+		}
+		hours := float64(len(idle)) * p.RunningHours * part
 		if left := a.unclaimed(p); hours > left {
 			hours = left
 		}
