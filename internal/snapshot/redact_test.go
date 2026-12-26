@@ -89,6 +89,50 @@ func TestRedactTargetLabelsThatNameThings(t *testing.T) {
 	}
 }
 
+// A name is replaced wherever it appears, and a scrape puts names under labels no list can hold: the Prometheus
+// chart's pod job maps every pod label to a target label, so a StatefulSet's pod carries its own name as
+// statefulset_kubernetes_io_pod_name and its workload's as app; Google Managed Prometheus adds
+// top_level_controller_name, and an OpenTelemetry collector k8s_node_name and k8s_deployment_name. Each is the
+// name another label already gave a pseudonym, and gets the same one.
+func TestRedactANameUnderAnyOtherLabel(t *testing.T) {
+	s := sample()
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "fraud-model-0", "node": "gke-prod-a100-7", "resource": "nvidia_com_gpu"}}}
+	s.Instant["pod_owner"] = []prom.Sample{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "fraud-model-0", "owner_kind": "StatefulSet", "owner_name": "fraud-model"}}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: prom.Labels{
+		"__name__": "vllm:num_requests_running", "namespace": "payments-ml", "pod": "fraud-model-0", "model_name": "acme/fraud-7b", "engine": "0",
+		"statefulset_kubernetes_io_pod_name": "fraud-model-0", "app": "fraud-model", "top_level_controller_name": "fraud-model",
+		"top_level_controller_type": "StatefulSet", "k8s_node_name": "gke-prod-a100-7", "k8s_deployment_name": "fraud-model", "served_by": "payments-ml",
+	}}}
+	// A label the analysis reads for what it describes keeps its value, even one spelled like a name: a pod of the
+	// StatefulSet "gpu" is gpu-0, and so is the first device of NVIDIA's DRA driver.
+	s.Range["dra_claim_devices"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "resourceclaim": "c", "pool": "gke-prod-a100-7", "device": "gpu-0"}}}
+	s.Range["pod_ready"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "gpu-0"}}}
+	s.Range["gpu_activity"] = []prom.Series{{Labels: prom.Labels{"exported_namespace": "payments-ml", "exported_pod": "0", "gpu": "0", "GPU_I_ID": "0", "modelName": "NVIDIA A100-SXM4-80GB"}}}
+	RedactWithKey(s, []byte("k"))
+
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	for _, secret := range []string{"fraud-model", "payments", "gke-prod", "acme"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Errorf("redacted snapshot still contains %q: %v", secret, s.Range["vllm_running"][0].Labels)
+		}
+	}
+	l := s.Range["vllm_running"][0].Labels
+	if l["statefulset_kubernetes_io_pod_name"] != l["pod"] || l["served_by"] != l["namespace"] || l["k8s_node_name"] != s.Range["pod_gpu_requests"][0].Labels["node"] ||
+		l["app"] != s.Instant["pod_owner"][0].Labels["owner_name"] || l["top_level_controller_name"] != l["app"] || l["k8s_deployment_name"] != l["app"] {
+		t.Errorf("one name got two pseudonyms: %v", l)
+	}
+	if l["top_level_controller_type"] != "StatefulSet" || l["engine"] != "0" || l["__name__"] != "vllm:num_requests_running" {
+		t.Errorf("redaction changed labels that name nothing: %v", l)
+	}
+	if d := s.Range["dra_claim_devices"][0].Labels["device"]; d != "gpu-0" {
+		t.Errorf("the device name gpu-0 became %q: the analysis reads it", d)
+	}
+	if g := s.Range["gpu_activity"][0].Labels; g["gpu"] != "0" || g["GPU_I_ID"] != "0" || g["modelName"] != "NVIDIA A100-SXM4-80GB" {
+		t.Errorf("the GPU's index, MIG instance or model changed: %v", g)
+	}
+}
+
 // ResourceClaims carry names too: a claim made from a template is named after its pod, and a pool after its node.
 func TestRedactResourceClaims(t *testing.T) {
 	s := sample()
