@@ -123,3 +123,61 @@ func TestFindingsNameTheClaims(t *testing.T) {
 		t.Errorf("plain-0: %+v", plain)
 	}
 }
+
+// The rules that record their findings themselves name the claims too: a model idle for hours at a stretch, a
+// server busy for little of its time, and work much smaller than its GPU.
+func TestWorkloadAndAdviceFindingsNameTheClaims(t *testing.T) {
+	w := newWorld(t)
+	w.widen(t, 24)
+	w.s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "n1", "pool": "n1"}, Points: w.series(constant(3))}}
+	claim := func(name, device, pod string) {
+		w.s.Range["dra_claim_devices"] = append(w.s.Range["dra_claim_devices"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "resourceclaim": name, "pool": "n1", "device": device}, Points: w.series(constant(1)),
+		})
+		w.s.Range["dra_claim_pods"] = append(w.s.Range["dra_claim_pods"], prom.Series{
+			Labels: prom.Labels{"namespace": "ml", "resourceclaim": name, "pod": pod, "node": "n1"}, Points: w.series(constant(1)),
+		})
+	}
+	firstEight := func(v float64) func(int) float64 {
+		return func(i int) float64 {
+			if i < 8 {
+				return v
+			}
+			return 0
+		}
+	}
+	// Busy for eight hours, then idle for the rest of the day.
+	claim("nightly-gpu", "gpu-0", "nightly-0")
+	w.loose("n1", "0", "ml", "nightly-0", firstEight(0.5))
+	w.vllm("ml", "nightly-0", "m", firstEight(2), constant(0.2), 1e6, 500)
+	// A request in every other hour, each on a GPU it loads lightly.
+	claim("bursts-gpu", "gpu-1", "bursts-0")
+	w.loose("n1", "1", "ml", "bursts-0", constant(0.5))
+	w.vllm("ml", "bursts-0", "m", func(i int) float64 { return float64(i % 6 / 5) }, constant(0.2), 1e6, 500)
+	// Always answering, at a tenth of the GPU.
+	claim("small-gpu", "gpu-2", "small-0")
+	w.loose("n1", "2", "ml", "small-0", constant(0.1))
+	w.vllm("ml", "small-0", "m", constant(1), constant(0.1), 1e6, 500)
+
+	r := w.runWith(func(t *Thresholds) { t.IdleStretch = 6 })
+	for rule, want := range map[string][2]string{
+		"GPU008": {"ml/Pod/nightly-0", "nightly-gpu"},
+		"GPU006": {"ml/Pod/bursts-0", "bursts-gpu"},
+		"GPU007": {"ml/Pod/small-0", "small-gpu"},
+	} {
+		var fd *Finding
+		for _, f := range findings(r, rule) {
+			if f.Target == want[0] {
+				fd = &f
+			}
+		}
+		if fd == nil {
+			t.Errorf("no %s finding on %s: %+v", rule, want[0], findings(r, rule))
+			continue
+		}
+		if len(fd.Claims) != 1 || fd.Claims[0] != want[1] ||
+			!strings.Contains(strings.Join(fd.Evidence, "\n"), "it holds its GPUs through ResourceClaim "+want[1]+" (Dynamic Resource Allocation)") {
+			t.Errorf("%s on %s names no claim: claims %v, evidence %q", rule, want[0], fd.Claims, fd.Evidence)
+		}
+	}
+}

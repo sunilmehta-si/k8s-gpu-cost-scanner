@@ -215,11 +215,13 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 	fd.Target, fd.Namespace = g.name, g.ns
 	fd.Priced = true
 	fd.claims = take
+	var named []*fleet.Pod
 	for _, p := range g.pods {
 		h := take[p.Key]
 		if h <= 0 {
 			continue
 		}
+		named = append(named, p)
 		fd.Pods = append(fd.Pods, p.Key.Name)
 		a.claimed[p.Key] += h
 		fd.WasteGPUHours += h
@@ -230,6 +232,7 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 	if fd.Severity == "" {
 		fd.Severity = a.severity(fd.WasteGPUHours)
 	}
+	fd.throughClaims(named...)
 	a.findings = append(a.findings, fd)
 }
 

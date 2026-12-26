@@ -36,14 +36,16 @@ func (a *analysis) lowDuty() {
 		if idle >= a.t.MediumHours {
 			sev = Low
 		}
-		a.findings = append(a.findings, Finding{
+		fd := Finding{
 			Rule: "GPU006", Slug: "low-duty", Title: "Serving pod busy for a small share of its time",
 			Severity: sev, Target: p.Workload.String(), Namespace: p.Key.Namespace, Pods: []string{p.Key.Name}, Node: p.Node,
 			Evidence: ev, IdleGPUHours: idle,
 			Recommendation: "If the traffic comes in bursts, scale to zero between them (KServe, KEDA or Knative), " +
 				"weighing the model's cold start against the idle hours. Otherwise share the GPU: run several small " +
 				"models on one GPU, use MIG slices, or route this model's traffic to a pool that serves others.",
-		})
+		}
+		fd.throughClaims(p)
+		a.findings = append(a.findings, fd)
 	}
 }
 
@@ -69,13 +71,15 @@ func (a *analysis) oversized() {
 		if e := p.Engine; e != nil && e.ReportsKV() {
 			ev = append(ev, fmt.Sprintf("%s KV cache use peaked at %s", engineName(e), pct(e.KV.Max)))
 		}
-		a.findings = append(a.findings, Finding{
+		fd := Finding{
 			Rule: "GPU007", Slug: "oversized-gpu", Title: "Work much smaller than the GPU",
 			Severity: Info, Target: p.Workload.String(), Namespace: p.Key.Namespace, Pods: []string{p.Key.Name}, Node: p.Node,
 			Evidence: ev,
 			Recommendation: "Try a MIG slice or a smaller GPU type for this workload, or share the GPU with another " +
 				"workload. Check the model's weights fit first: GPU memory use does not show it, because inference " +
 				"servers reserve most of the memory up front.",
-		})
+		}
+		fd.throughClaims(p)
+		a.findings = append(a.findings, fd)
 	}
 }
