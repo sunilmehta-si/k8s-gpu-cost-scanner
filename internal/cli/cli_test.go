@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,6 +104,35 @@ func TestUsageErrors(t *testing.T) {
 		if code, _, _ := run(args...); code != exitUsage {
 			t.Errorf("gpucost %v: exit %d, want %d", args, code, exitUsage)
 		}
+	}
+}
+
+// The flag package stops reading flags at the first argument that is not one. scan refuses such an argument;
+// record and doctor went on without it and without every flag after it: "record -o FILE --verbose true --redact"
+// saved the snapshot with every name in it and said it was saved.
+func TestRecordAndDoctorRefuseAnArgumentTheyWouldIgnore(t *testing.T) {
+	// A Prometheus that has none of the metrics: every signal is skipped, and the snapshot is saved all the same.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		io.WriteString(w, `{"status":"success","data":[]}`)
+	}))
+	defer srv.Close()
+	path := filepath.Join(t.TempDir(), "s.json")
+	code, out, errOut := run("record", "--prometheus", srv.URL, "-o", path, "--verbose", "true", "--redact")
+	if code != exitUsage || !strings.Contains(errOut, `unexpected argument "true"`) {
+		t.Errorf("record with a stray argument: exit %d, want %d\n%s%s", code, exitUsage, out, errOut)
+	}
+	if b, err := os.ReadFile(path); err == nil {
+		t.Errorf("a snapshot was saved, and --redact after the stray argument was not read:\n%.200s", b)
+	}
+	// Without the stray argument the same flags save a redacted snapshot.
+	if code, _, errOut := run("record", "--prometheus", srv.URL, "-o", path, "--verbose", "--redact"); code != 0 {
+		t.Fatalf("record: exit %d: %s", code, errOut)
+	}
+	if s, err := snapshot.Read(path); err != nil || s.Source != "redacted" {
+		t.Errorf("record --redact: %v, source %q", err, s.Source)
+	}
+	if code, _, errOut := run("doctor", "--snapshot", fixture(t), "extra"); code != exitUsage || !strings.Contains(errOut, `unexpected argument "extra"`) {
+		t.Errorf("doctor with a stray argument: exit %d, want %d\n%s", code, exitUsage, errOut)
 	}
 }
 

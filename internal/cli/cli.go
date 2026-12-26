@@ -391,6 +391,11 @@ func runRecord(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		}
 		return usageError{err}
 	}
+	// The flag package stops at the first argument that is not a flag and reads none after it: going on would
+	// drop a --redact that follows it without a word.
+	if fs.NArg() > 0 {
+		return usagef("unexpected argument %q", fs.Arg(0))
+	}
 	if *out == "" {
 		return usagef("-o FILE is required")
 	}
