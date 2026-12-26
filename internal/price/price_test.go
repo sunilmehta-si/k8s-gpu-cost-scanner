@@ -42,6 +42,19 @@ func TestLoadCSVFromASpreadsheet(t *testing.T) {
 	}
 }
 
+// PowerShell's Export-Csv -Encoding UTF8 starts the file with a byte order mark and quotes every field. A quote
+// after the mark is a quote at the start of the field, not one in the middle of an unquoted one.
+func TestLoadCSVWithAQuotedHeaderAfterAByteOrderMark(t *testing.T) {
+	tb := NewTable()
+	in := "\ufeff\"gpu\",\"price_per_gpu_hour\"\r\n\"l4\",\"0.70\"\r\n\"pool:inference-spot\",\"0.28\"\r\n"
+	if err := tb.readCSV(strings.NewReader(in), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.products["l4"] != 0.70 || tb.pools["inference-spot"] != 0.28 {
+		t.Errorf("table = %+v, %+v", tb.products, tb.pools)
+	}
+}
+
 func TestLoadCSVSameRowTwice(t *testing.T) {
 	// The same price twice is no contradiction; the error names both lines when there is one.
 	if err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\nl4,0.7\nnvidia-l4,0.7\n"), "p.csv"); err != nil {

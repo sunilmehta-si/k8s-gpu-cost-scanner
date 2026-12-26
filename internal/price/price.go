@@ -6,6 +6,7 @@
 package price
 
 import (
+	"bufio"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -116,8 +117,17 @@ func (t *Table) LoadCSV(path string) error {
 	return t.readCSV(f, path)
 }
 
+const byteOrderMark = "\ufeff"
+
 func (t *Table) readCSV(r io.Reader, name string) error {
-	cr := csv.NewReader(r)
+	// Spreadsheets saving "CSV UTF-8" (Excel, Numbers) and PowerShell's Export-Csv start the file with a byte
+	// order mark. It goes before the CSV is read: left in, it makes a quoted first header a quote in the middle of
+	// a field, which the reader refuses.
+	br := bufio.NewReader(r)
+	if lead, err := br.Peek(len(byteOrderMark)); err == nil && string(lead) == byteOrderMark {
+		_, _ = br.Discard(len(byteOrderMark))
+	}
+	cr := csv.NewReader(br)
 	cr.Comment = '#'
 	cr.FieldsPerRecord = -1
 	cr.TrimLeadingSpace = true
@@ -127,10 +137,6 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 	}
 	keyCol, priceCol := -1, -1
 	for i, h := range header {
-		// Spreadsheets saving "CSV UTF-8" (Excel, Numbers) start the file with a byte order mark.
-		if i == 0 {
-			h = strings.TrimPrefix(h, "\ufeff")
-		}
 		switch strings.ToLower(strings.TrimSpace(h)) {
 		case "gpu":
 			keyCol = i
