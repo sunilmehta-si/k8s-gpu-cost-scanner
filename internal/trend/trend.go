@@ -77,8 +77,8 @@ type Result struct {
 	StandingAllAlong int        `json:"standing_all_along"`
 	// Rules is the waste by rule, first report against latest.
 	Rules []RuleTrend `json:"rules"`
-	// Resolved counts the findings with waste in the first report that the latest no longer has, and
-	// ResolvedPerDay their GPU-hours a day then.
+	// Resolved counts the findings with waste in the first report that the latest no longer has, neither among
+	// its findings nor among those it lists as accepted, and ResolvedPerDay their GPU-hours a day then.
 	Resolved       int      `json:"resolved"`
 	ResolvedPerDay float64  `json:"resolved_gpu_hours_per_day"`
 	Notes          []string `json:"notes,omitempty"`
@@ -195,9 +195,14 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		return a.Rule+a.Target < b.Rule+b.Target
 	})
 	first := rs[0]
+	// A finding the latest report lists as accepted is still there, by its owners' decision: not resolved.
+	accepted := map[string]bool{}
+	for _, af := range latest.Accepted {
+		accepted[key(af.Finding)] = true
+	}
 	// In the first report's order, not the map's: a sum of floats differs in its last digits with the order.
 	for _, f := range analyze.ByTarget(first.Findings) {
-		if _, still := has[len(rs)-1][key(f)]; !still && f.WasteGPUHours > 0 {
+		if _, still := has[len(rs)-1][key(f)]; !still && !accepted[key(f)] && f.WasteGPUHours > 0 {
 			out.Resolved++
 			out.ResolvedPerDay += perDay(f.WasteGPUHours, first.Window.Hours())
 		}

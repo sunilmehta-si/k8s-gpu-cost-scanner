@@ -204,3 +204,18 @@ func TestResolvedIsTheSameEveryRun(t *testing.T) {
 		}
 	}
 }
+
+// A finding the latest report lists as accepted is still there: its owners decided to keep it. It is not among the
+// findings resolved since the first report, as gpucost diff has it.
+func TestAcceptedIsNotResolved(t *testing.T) {
+	stranded, idle := finding("GPU004", "node/gpu-a", 48), finding("GPU001", "dev/Pod/notebook", 24)
+	latest := rep(8, 24)
+	latest.Accepted = []analyze.AcceptedFinding{{Finding: stranded, Reason: "launch headroom", Until: "2027-01-31"}}
+	got, err := Build([]*analyze.Report{rep(1, 24, stranded, idle), latest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Resolved != 1 || got.ResolvedPerDay != 24 {
+		t.Errorf("resolved = %d findings, %v GPU-hours a day: want the notebook alone, 24", got.Resolved, got.ResolvedPerDay)
+	}
+}
