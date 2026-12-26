@@ -14,6 +14,12 @@
 - `gpucost diff -o json` has an `engine` field on each model row: the models are paired by engine too.
 - With no GPU pod in scope, `priced_share` and `gpucost_priced_ratio` are the priced share of the nodes'
   GPU-hours.
+- GPU006 idle GPU-hours leave out the hours another rule counted as waste, not only an idle stretch's: a pod of 11
+  GPU-hours could read 8 wasted and 10 idle.
+- `doctor` refuses `--snapshot` together with `--prometheus`, as `scan` does, and `record` and `doctor` refuse an
+  argument that is not a flag. `record -o FILE --verbose true --redact` stopped reading at `true` and saved the
+  snapshot unredacted.
+- A report that `--out` replaces keeps that file's permissions; one kept at 0600 became 0644 on every rewrite.
 
 ### Fixed
 - `gpucost diff` paired a model by namespace, workload and name. A Deployment rolled from vLLM to SGLang has two
@@ -67,6 +73,31 @@
   a byte order mark, was refused; and one GPU priced twice in a file took the later price silently. It is now an
   error that names both lines.
 - Token counts that round up to the next unit read 1.0M, not 1000.0K.
+- GPU010 counted a whole GPU for each idle GPU of a pod that holds a time-sliced slot or shares a ResourceClaim: the
+  waste was double, and counted once for each pod of the claim.
+- When the queries for a model server's window counters failed and its per-step series were there, a server that
+  answered requests got GPU011 "answered no request", and GPU001 and GPU002 with it.
+- A finding of 24.0 GPU-hours was medium, not high: 288 five-minute steps sum to 23.99999999999993. Every hour
+  threshold has the tolerance the idle stretch had, so `--fail-on high` and `--min-hours` hold at the figure
+  printed.
+- With `--min-hours 0`, GPU005, GPU008, GPU009 and GPU012 reported findings of 0 GPU-hours.
+- GPU004 wrote a node's slots or MIG slices as GPUs ("8 GPUs at most" on a node of two time-sliced GPUs). GPU006,
+  GPU007 and GPU008 name the ResourceClaim their pods hold, as the other rules do.
+- `gpucost diff` showed the first pod alone of a workload's accepted per-pod findings, and `gpucost trend` counted a
+  finding the latest report accepts as resolved.
+- An acceptance that ran out and was renewed by a later line was noted as "the finding is back".
+- A prices CSV with a byte order mark before a quoted header is read. `Pool:` and `INSTANCE:` in any case are the
+  `pool:` and `instance:` prefixes; they were read as GPU model names and priced nothing.
+- `--redact` left a pod, node or workload name in clear under a label it does not list
+  (`statefulset_kubernetes_io_pod_name`, `app`, `k8s_node_name`), and in the server's own words in a note of a
+  failed query. A name the snapshot holds is replaced wherever it stands.
+- A password in a Prometheus or Pushgateway URL was printed in the error that refuses the URL, in a refused push and
+  under `--verbose`.
+- A NaN or infinite instant sample made `record` and `scan --save-snapshot` fail and save nothing. A +Inf power
+  average or a NaN activity point gave "+Inf W" or "NaN%" and made `scan -o json` fail.
+- A gateway's refusal in JSON of its own (`{"message": ...}`) was reported as `HTTP 403:` with nothing after it.
+- A pod's not-ready share of a shared GPU, and the KV cache use of three or more vLLM engines, were summed in Go's
+  map order and differed in their last digits from run to run.
 
 ## [0.4.0] - 2026-12-13
 
