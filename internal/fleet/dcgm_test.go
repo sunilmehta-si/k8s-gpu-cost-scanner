@@ -238,3 +238,33 @@ func TestActivityThatIsNotANumberIsNotMeasured(t *testing.T) {
 		t.Errorf("loose = %v: the GPU has no reading at the step no pod held it", g.Loose)
 	}
 }
+
+// A GPU's power is its average over the window, and one +Inf sample in the window makes that average +Inf. That is
+// no power: taken as one, it made the pod's energy infinite, and a report with an infinity in it cannot be written
+// as JSON. The pod's power is that of its GPUs that reported one.
+func TestInfinitePowerIsNoPower(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2, 2)},
+	}
+	on := func(uuid, idx string) prom.Labels {
+		return prom.Labels{"UUID": uuid, "gpu": idx, "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "a"}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("GPU-a", "0"), Points: points(ts, 0.5, 0.5, 0.5, 0.5, 0.5)},
+		{Labels: on("GPU-b", "1"), Points: points(ts, 0.5, 0.5, 0.5, 0.5, 0.5)},
+	}
+	s.Instant["gpu_power_watts"] = []prom.Sample{
+		{Labels: on("GPU-a", "0"), Value: math.Inf(1)},
+		{Labels: on("GPU-b", "1"), Value: 120},
+	}
+	f := Build(s)
+	if got := f.Pods[PodKey{"ml", "a"}].Usage.PowerWatts; got != 120 {
+		t.Errorf("the pod's power = %v W, want the 120 W of the GPU that reported one", got)
+	}
+	for _, g := range f.GPUs {
+		if want := map[string]float64{"GPU-a": 0, "GPU-b": 120}[g.UUID]; g.PowerWatts != want {
+			t.Errorf("%s power = %v W, want %v", g.UUID, g.PowerWatts, want)
+		}
+	}
+}

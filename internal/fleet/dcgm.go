@@ -126,7 +126,10 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	}
 	power := map[string]float64{}
 	for _, smp := range s.Instant["gpu_power_watts"] {
-		power[gpuID(smp.Labels)] = smp.Value
+		// The power is an average over the window, and one +Inf sample in the window makes it +Inf: no power.
+		if finite(smp.Value) {
+			power[gpuID(smp.Labels)] = smp.Value
+		}
 	}
 	// A pod's power is that of the GPUs it held, each averaged over the time it was the pod's: one sample for each
 	// pair of GPU and pod, so a GPU that changed hands is shared out rightly. A second scrape of the same pair is
@@ -134,7 +137,7 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	pairPower := map[PodKey]map[string]float64{}
 	for _, smp := range s.Instant["gpu_power_watts"] {
 		key, ok := podOf(smp.Labels)
-		if !ok || f.Pods[key] == nil || isNaN(smp.Value) || smp.Labels["GPU_I_ID"] != "" {
+		if !ok || f.Pods[key] == nil || !finite(smp.Value) || smp.Labels["GPU_I_ID"] != "" {
 			continue
 		}
 		if pairPower[key] == nil {
