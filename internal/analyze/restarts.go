@@ -15,7 +15,7 @@ func (a *analysis) restartLoop() {
 		return
 	}
 	for _, p := range a.pods() {
-		if p.Restarts < a.t.RestartLoop || p.RunningHours < a.t.MinHours {
+		if p.Restarts < a.t.RestartLoop || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		every := time.Duration(p.RunningHours / p.Restarts * float64(time.Hour)).Round(time.Minute)

@@ -11,7 +11,7 @@ import (
 func (a *analysis) noTraffic() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || p.RunningHours < a.t.MinHours {
+		if e == nil || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		var silent bool
@@ -62,7 +62,7 @@ func (a *analysis) noTraffic() {
 func (a *analysis) asleep() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || e.AwakeShare == nil || p.RunningHours < a.t.MinHours {
+		if e == nil || e.AwakeShare == nil || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		asleep := 1 - *e.AwakeShare

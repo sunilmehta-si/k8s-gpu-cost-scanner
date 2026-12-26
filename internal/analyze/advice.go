@@ -8,7 +8,7 @@ import "fmt"
 func (a *analysis) lowDuty() {
 	for _, p := range a.pods() {
 		e := p.Engine
-		if e == nil || p.RunningHours < a.t.MinHours || e.BusyShare >= a.t.LowDuty || !e.Measured() {
+		if e == nil || under(p.RunningHours, a.t.MinHours) || e.BusyShare >= a.t.LowDuty || !e.Measured() {
 			continue
 		}
 		if a.unclaimed(p) <= 0 {
@@ -33,7 +33,7 @@ func (a *analysis) lowDuty() {
 			ev = append(ev, fmt.Sprintf("generated %.0f tokens", e.GenerationTokens))
 		}
 		sev := Info
-		if idle >= a.t.MediumHours {
+		if !under(idle, a.t.MediumHours) {
 			sev = Low
 		}
 		fd := Finding{
@@ -55,7 +55,7 @@ func (a *analysis) lowDuty() {
 func (a *analysis) oversized() {
 	for _, p := range a.pods() {
 		u := p.Usage
-		if p.GPUs() == 0 || p.RunningHours < a.t.MinHours || !u.Activity.Measured() || u.Coverage < a.t.MinCoverage {
+		if p.GPUs() == 0 || under(p.RunningHours, a.t.MinHours) || !u.Activity.Measured() || u.Coverage < a.t.MinCoverage {
 			continue
 		}
 		if a.claimed[p.Key] > 0 || u.Activity.P95 < a.t.IdleActivity || u.Activity.P95 >= a.t.Oversized {

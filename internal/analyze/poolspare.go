@@ -31,7 +31,7 @@ func (a *analysis) poolSpare() {
 			continue
 		}
 		spareGPUHours := p.SpareNodeHours * p.GPUsPerNode
-		if spareGPUHours < a.t.MinStrandedHours {
+		if under(spareGPUHours, a.t.MinStrandedHours) {
 			continue
 		}
 		var ev []string

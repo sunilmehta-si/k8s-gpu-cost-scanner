@@ -7,7 +7,7 @@ import "fmt"
 func (a *analysis) idle() {
 	for _, p := range a.pods() {
 		u := p.Usage
-		if !u.Activity.Measured() || u.Coverage < a.t.MinCoverage || p.RunningHours < a.t.MinHours {
+		if !u.Activity.Measured() || u.Coverage < a.t.MinCoverage || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		if u.Activity.P95 >= a.t.IdleActivity {

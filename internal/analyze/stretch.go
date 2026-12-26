@@ -159,7 +159,7 @@ func (a *analysis) stretches(g *servingGroup, step int64) []stretch {
 		}
 		s := *cur
 		cur = nil
-		if s.hours() < a.t.IdleStretch-1e-9 {
+		if under(s.hours(), a.t.IdleStretch) {
 			return
 		}
 		sum, n := 0.0, 0
@@ -209,7 +209,7 @@ func (a *analysis) claimEach(g *servingGroup, hours map[fleet.PodKey]float64, fd
 			total += h
 		}
 	}
-	if total < a.t.MinHours || total <= 0 {
+	if under(total, a.t.MinHours) || total <= 0 {
 		return
 	}
 	fd.Target, fd.Namespace = g.name, g.ns

@@ -72,7 +72,7 @@ func (a *analysis) overprovisioned() {
 			}
 		}
 		// With --min-hours 0 too: no replica too many is no finding.
-		if excess < a.t.MinHours || excess <= 0 {
+		if under(excess, a.t.MinHours) || excess <= 0 {
 			continue
 		}
 		ev := []string{

@@ -34,7 +34,7 @@ func (a *analysis) stranded() {
 		// GPUs that ran work without a request were not idle: GPU012 reports them, and they are no waste here.
 		used := a.offBooksHours[n.Name]
 		left := offered - requested[n.Name] - used
-		if offered <= 0 || left < a.t.MinStrandedHours {
+		if offered <= 0 || under(left, a.t.MinStrandedHours) {
 			continue
 		}
 		// A node whose ResourceSlices could not be checked against its GPUs may list several devices for one

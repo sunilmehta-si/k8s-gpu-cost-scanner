@@ -13,7 +13,7 @@ import (
 func (a *analysis) partlyIdle() {
 	for _, p := range a.pods() {
 		u := p.Usage
-		if len(u.PerGPU) < 2 || u.Coverage < a.t.MinCoverage || p.RunningHours < a.t.MinHours {
+		if len(u.PerGPU) < 2 || u.Coverage < a.t.MinCoverage || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
 		var idle, busy []fleet.GPUUse

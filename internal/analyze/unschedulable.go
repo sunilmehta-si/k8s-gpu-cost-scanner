@@ -106,7 +106,7 @@ func (a *analysis) unschedulable() {
 	for _, name := range names {
 		g := groups[name]
 		// The rule is about waiting while GPUs sat free: with --min-hours 0 too, none free at any step is no finding.
-		if free := g.fit + g.pieces + g.short; free < a.t.MinHours || free <= 0 {
+		if free := g.fit + g.pieces + g.short; under(free, a.t.MinHours) || free <= 0 {
 			continue
 		}
 		sort.Strings(g.pods)

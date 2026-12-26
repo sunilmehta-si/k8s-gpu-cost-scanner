@@ -3,6 +3,9 @@ package analyze
 import (
 	"math"
 	"testing"
+	"time"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 var nan = math.NaN()
@@ -103,5 +106,38 @@ func TestWastePerMonth(t *testing.T) {
 	// 11 GPU-hours and $22 in a 10-hour window.
 	if !near(s.WasteGPUHours, 11) || !near(s.WasteGPUHoursPerMonth, 11*73) || !near(s.WasteCostPerMonth, 22*73) {
 		t.Errorf("summary = %+v", s)
+	}
+}
+
+// GPU-hours are added up step by step, and 288 steps of five minutes come to 23.99999999999993, not 24. A pod
+// that held one idle GPU for exactly a day is a finding of 24.0 GPU-hours, which is high from 24; and a pod that
+// held its GPU for exactly the two hours of --min-hours 2, 24 steps that add up to 1.9999999999999991, is judged.
+func TestThresholdsHoldAtTheHoursTheReportPrints(t *testing.T) {
+	w := newWorld(t)
+	win, err := snapshot.PlanWindow(48*time.Hour, 5*time.Minute, w.s.Window.End)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.s = snapshot.New("gpucost test", "synthetic", win)
+	w.ts = w.ts[:0]
+	for at := win.Start; !at.After(win.End); at = at.Add(5 * time.Minute) {
+		w.ts = append(w.ts, at.UnixMilli())
+	}
+	w.node("n1", "", 2)
+	w.pod("research", "a-day", "n1", "", 1, func(i int) bool { return i < 288 })
+	w.activity("research", "a-day", "GPU-1", constant(0))
+	w.pod("research", "two-hours", "n1", "", 1, func(i int) bool { return i < 24 })
+	w.activity("research", "two-hours", "GPU-2", constant(0))
+	r := w.runWith(func(t *Thresholds) { t.MinHours, t.MinStrandedHours = 2, 1e9 })
+	got := map[string]Finding{}
+	for _, f := range findings(r, "GPU001") {
+		got[f.Target] = f
+	}
+	day, ok := got["research/Pod/a-day"]
+	if !ok || !near(day.WasteGPUHours, 24) || day.Severity != High {
+		t.Errorf("a day of one idle GPU: %v GPU-hours, severity %q, want 24 and high", day.WasteGPUHours, day.Severity)
+	}
+	if f, ok := got["research/Pod/two-hours"]; !ok || !near(f.WasteGPUHours, 2) {
+		t.Errorf("a pod that held its GPU for the two hours of --min-hours 2 was not judged: %+v", got)
 	}
 }
