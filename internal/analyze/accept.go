@@ -100,7 +100,9 @@ func (a Acceptance) expired(now time.Time) bool {
 // taken, and notes on acceptances that have run out or cover nothing: a file of them should not outlive what it
 // was written for.
 func accept(findings []Finding, list []Acceptance, now time.Time) (kept []Finding, taken []AcceptedFinding, notes []string) {
-	used := make([]bool, len(list))
+	// used marks the lines that cover a finding, and back those that cover one no line in force does: a line that
+	// ran out and was renewed by another covers findings, and none of them is back.
+	used, back := make([]bool, len(list)), make([]bool, len(list))
 	for _, f := range findings {
 		var by *Acceptance
 		for i := range list {
@@ -113,6 +115,9 @@ func accept(findings []Finding, list []Acceptance, now time.Time) (kept []Findin
 			}
 		}
 		if by == nil {
+			for i := range list {
+				back[i] = back[i] || list[i].covers(f)
+			}
 			kept = append(kept, f)
 			continue
 		}
@@ -124,8 +129,11 @@ func accept(findings []Finding, list []Acceptance, now time.Time) (kept []Findin
 	}
 	for i, a := range list {
 		switch {
-		case used[i] && a.expired(now):
+		case used[i] && a.expired(now) && back[i]:
 			notes = append(notes, fmt.Sprintf("line %d: the acceptance of %s on %s ran out on %s, and the finding is back",
+				a.Line, a.Rule, a.Target, a.Until.Format("2006-01-02")))
+		case used[i] && a.expired(now):
+			notes = append(notes, fmt.Sprintf("line %d: the acceptance of %s on %s ran out on %s and can go: another line covers what it covered",
 				a.Line, a.Rule, a.Target, a.Until.Format("2006-01-02")))
 		case !used[i]:
 			notes = append(notes, fmt.Sprintf("line %d: the acceptance of %s on %s covers no finding of this report and can go",
