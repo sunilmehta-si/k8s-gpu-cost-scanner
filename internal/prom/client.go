@@ -142,7 +142,12 @@ func WithRetries(n int, backoff time.Duration) Option {
 func New(rawURL string, opts ...Option) (*Client, error) {
 	u, err := url.Parse(strings.TrimRight(rawURL, "/"))
 	if err != nil {
-		return nil, fmt.Errorf("prometheus URL: %w", err)
+		// net/url's error quotes the URL whole, password and all: say what is wrong with it and name it redacted.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return nil, fmt.Errorf("prometheus URL %q: %w", Redact(rawURL), err)
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return nil, fmt.Errorf("prometheus URL %q: the scheme must be http or https", Redact(rawURL))
@@ -398,14 +403,34 @@ func (c *Client) once(ctx context.Context, method, path string, form url.Values,
 	return r.Warnings, nil
 }
 
-// Redact removes a password or token from a URL so it can be printed or stored.
+// Redact removes a password or token from a URL so it can be printed or stored. A URL that cannot be read as one
+// is redacted by hand, since it is printed too, in the error that refuses it.
 func Redact(raw string) string {
 	u, err := url.Parse(raw)
-	if err != nil || u.User == nil {
+	switch {
+	case err == nil && u.User != nil:
+		u.User = url.User("redacted")
+		return u.String()
+	case err == nil && u.Host != "":
 		return raw
 	}
-	u.User = url.User("redacted")
-	return u.String()
+	// Whatever stands before the @ is taken for credentials: in the authority of a URL given without its scheme,
+	// which net/url reads as a scheme and an opaque rest, and anywhere in one it could not read at all.
+	start := 0
+	if i := strings.Index(raw, "://"); i >= 0 {
+		start = i + len("://")
+	}
+	rest := raw[start:]
+	if err == nil {
+		if end := strings.IndexAny(rest, "/?#"); end >= 0 {
+			rest = rest[:end]
+		}
+	}
+	at := strings.LastIndex(rest, "@")
+	if at < 0 {
+		return raw
+	}
+	return raw[:start] + "redacted" + raw[start+at:]
 }
 
 func scrubURLError(err error) error {

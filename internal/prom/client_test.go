@@ -180,6 +180,42 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// A URL that cannot be read is refused, and the refusal goes to the terminal and the job's log: it must not carry
+// the password. One read from a secret often ends in a line feed, which net/url refuses with the whole URL in its
+// error; one without its scheme is not read as a URL with a user at all.
+func TestNewRefusesBadURLWithoutItsPassword(t *testing.T) {
+	password := "hunter" + "22"
+	for _, raw := range []string{
+		"https://user:" + password + "@prom.example\n",
+		"https://user:" + password + "@prom.example/%zz",
+		" https://user:" + password + "@prom.example",
+		"user:" + password + "@prom.example:9090",
+		"ftp://user:" + password + "@prom.example",
+		"https://user:" + password + "@",
+	} {
+		_, err := New(raw)
+		if err == nil {
+			t.Errorf("New(%q) accepted", raw)
+			continue
+		}
+		if strings.Contains(err.Error(), password) {
+			t.Errorf("New(%q): the error carries the password: %v", raw, err)
+		}
+		if !strings.Contains(err.Error(), "prom.example") && !strings.HasSuffix(raw, "@") {
+			t.Errorf("New(%q): the error does not say which URL: %v", raw, err)
+		}
+		if got := Redact(raw); strings.Contains(got, password) {
+			t.Errorf("Redact(%q) kept the password: %s", raw, got)
+		}
+	}
+	// A URL with nobody's password in it is printed as it was given.
+	for _, raw := range []string{"http://prom.example:9090/x?a=b@c", "prometheus:9090", "not a url", ""} {
+		if got := Redact(raw); got != raw {
+			t.Errorf("Redact(%q) = %q", raw, got)
+		}
+	}
+}
+
 func TestPointJSONRoundTrip(t *testing.T) {
 	in := []Point{{T: 1, V: 0.5}, {T: 2, V: math.NaN()}, {T: 3, V: math.Inf(-1)}}
 	b, err := json.Marshal(in)
