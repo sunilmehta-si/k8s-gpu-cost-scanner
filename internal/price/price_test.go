@@ -124,6 +124,26 @@ func TestParseFlag(t *testing.T) {
 	}
 }
 
+// A GPU's name is read in any case, and so is a header. "Pool:" and "INSTANCE:" are the same prefixes: read as a
+// GPU model named "pool:inference-spot" they priced no node, and said nothing.
+func TestPoolAndInstancePrefixesInAnyCase(t *testing.T) {
+	tb := NewTable()
+	if err := tb.ParseFlag("Pool:inference-spot=0.28"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tb.readCSV(strings.NewReader("gpu,price_per_gpu_hour\nINSTANCE: a2-highgpu-1g,3.67\n"), "prices.csv"); err != nil {
+		t.Fatal(err)
+	}
+	if tb.pools["inference-spot"] != 0.28 || tb.instances["a2-highgpu-1g"] != 3.67 || len(tb.products) != 0 {
+		t.Errorf("pools %v, instances %v, products %v", tb.pools, tb.instances, tb.products)
+	}
+	// The same pool under both spellings at two prices is still one pool priced twice.
+	err := NewTable().readCSV(strings.NewReader("gpu,price_per_gpu_hour\npool:spot,1\nPOOL:spot,2\n"), "prices.csv")
+	if err == nil || !strings.Contains(err.Error(), "line 3: pool:spot is priced 2 here and 1 on line 2") {
+		t.Errorf("err = %v", err)
+	}
+}
+
 func TestResolveOrder(t *testing.T) {
 	f := &fleet.Fleet{Nodes: map[string]*fleet.Node{
 		"by-instance": {Name: "by-instance", Product: "l4", InstanceType: "g2-standard-8"},

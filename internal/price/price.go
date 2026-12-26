@@ -60,6 +60,8 @@ func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 	if perGPUHour < 0 || math.IsNaN(perGPUHour) || math.IsInf(perGPUHour, 0) {
 		return fmt.Errorf("price for %q must be a finite number zero or above", key)
 	}
+	pool, isPool := named(key, "pool:")
+	it, isInstance := named(key, "instance:")
 	switch {
 	case key == "":
 		return errors.New("price with an empty key")
@@ -67,15 +69,13 @@ func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 		v := perGPUHour
 		t.fallback = &v
 		t.origin["*"] = origin
-	case strings.HasPrefix(key, "pool:"):
-		pool := strings.TrimSpace(strings.TrimPrefix(key, "pool:"))
+	case isPool:
 		if pool == "" {
 			return errors.New(`"pool:" needs a node pool's name`)
 		}
 		t.pools[pool] = perGPUHour
 		t.origin["pool:"+pool] = origin
-	case strings.HasPrefix(key, "instance:"):
-		it := strings.TrimSpace(strings.TrimPrefix(key, "instance:"))
+	case isInstance:
 		if it == "" {
 			return errors.New(`"instance:" needs an instance type`)
 		}
@@ -90,6 +90,15 @@ func (t *Table) Set(key string, perGPUHour float64, origin string) error {
 		t.origin[string(p)] = origin
 	}
 	return nil
+}
+
+// named reads a key that starts with the prefix "pool:" or "instance:", written in any case as a GPU's name may
+// be, and returns the name after it. The name itself is kept as written: Kubernetes names are case-sensitive.
+func named(key, prefix string) (string, bool) {
+	if len(key) < len(prefix) || !strings.EqualFold(key[:len(prefix)], prefix) {
+		return "", false
+	}
+	return strings.TrimSpace(key[len(prefix):]), true
 }
 
 // ParseFlag reads a --price value: key=price, for example h100-80gb=4.10.
@@ -186,13 +195,14 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 // must be one Set accepted.
 func canonical(key string) string {
 	key = strings.TrimSpace(key)
-	switch {
-	case key == "*":
+	if key == "*" {
 		return key
-	case strings.HasPrefix(key, "pool:"):
-		return "pool:" + strings.TrimSpace(strings.TrimPrefix(key, "pool:"))
-	case strings.HasPrefix(key, "instance:"):
-		return "instance:" + strings.TrimSpace(strings.TrimPrefix(key, "instance:"))
+	}
+	if pool, ok := named(key, "pool:"); ok {
+		return "pool:" + pool
+	}
+	if it, ok := named(key, "instance:"); ok {
+		return "instance:" + it
 	}
 	return string(gpu.Normalize(key))
 }
