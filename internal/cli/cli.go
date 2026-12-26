@@ -368,7 +368,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return fmt.Errorf("pushgateway: %w", err)
 		}
 		if *verbose {
-			fmt.Fprintf(stderr, "pushed the metrics to %s as job %q\n", *pushURL, *pushJob)
+			fmt.Fprintf(stderr, "pushed the metrics to %s as job %q\n", prom.Redact(*pushURL), *pushJob)
 		}
 	}
 	if g.set() {
