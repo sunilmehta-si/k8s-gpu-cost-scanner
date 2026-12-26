@@ -50,6 +50,36 @@ type Sample struct {
 	Value  float64 `json:"value"`
 }
 
+// MarshalJSON writes a sample with NaN and the infinities as strings, as a point writes them: an instant query
+// answers them too, and a snapshot that holds one has to be saved all the same.
+func (s Sample) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		Labels Labels    `json:"labels"`
+		Value  jsonFloat `json:"value"`
+	}{s.Labels, jsonFloat(s.Value)})
+}
+
+// UnmarshalJSON reads a sample written by MarshalJSON.
+func (s *Sample) UnmarshalJSON(b []byte) error {
+	var raw struct {
+		Labels Labels          `json:"labels"`
+		Value  json.RawMessage `json:"value"`
+	}
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	s.Labels, s.Value = raw.Labels, 0
+	if len(raw.Value) == 0 || string(raw.Value) == "null" {
+		return nil
+	}
+	v, err := parseJSONFloat(raw.Value)
+	if err != nil {
+		return fmt.Errorf("sample value %s: not a number", raw.Value)
+	}
+	s.Value = v
+	return nil
+}
+
 // Point is one value of a range series, at a Unix time in milliseconds.
 type Point struct {
 	T int64

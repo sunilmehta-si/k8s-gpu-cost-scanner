@@ -198,6 +198,34 @@ func TestPointJSONRoundTrip(t *testing.T) {
 	}
 }
 
+// An instant query answers NaN or an infinity too: avg_over_time over a window with one +Inf sample of OpenCost's
+// price is +Inf. JSON has no such numbers, so a sample writes them as the strings a point does, and a snapshot
+// that holds one can be saved and read back.
+func TestSampleJSONRoundTrip(t *testing.T) {
+	in := []Sample{{Labels: Labels{"node": "a"}, Value: 0.5}, {Labels: Labels{"node": "b"}, Value: math.Inf(1)}, {Labels: Labels{}, Value: math.NaN()}}
+	b, err := json.Marshal(in)
+	if err != nil {
+		t.Fatalf("a sample of +Inf cannot be written: %v", err)
+	}
+	if string(b) != `[{"labels":{"node":"a"},"value":0.5},{"labels":{"node":"b"},"value":"+Inf"},{"labels":{},"value":"NaN"}]` {
+		t.Errorf("json = %s", b)
+	}
+	var out []Sample
+	if err := json.Unmarshal(b, &out); err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 3 || out[0].Value != 0.5 || out[0].Labels["node"] != "a" || !math.IsInf(out[1].Value, 1) || !math.IsNaN(out[2].Value) {
+		t.Errorf("round trip = %v", out)
+	}
+	// What is no number is still refused.
+	for _, bad := range []string{`{"labels":{},"value":"many"}`, `{"labels":{},"value":[1]}`, `{"labels":{},"value":true}`} {
+		var s Sample
+		if err := json.Unmarshal([]byte(bad), &s); err == nil {
+			t.Errorf("%s: read as %v", bad, s.Value)
+		}
+	}
+}
+
 func TestLabelsKeyIsSorted(t *testing.T) {
 	if got := (Labels{"b": "2", "a": "1"}).Key(); got != `{a="1",b="2"}` {
 		t.Errorf("Key = %s", got)
