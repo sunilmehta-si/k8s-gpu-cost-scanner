@@ -121,7 +121,7 @@ Pods asking for whole GPUs could be scheduled on no node for at least --min-hour
 
 A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI, Triton), the steps it answered a request in count.
 
-**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
+**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted, and at most the pod's GPU-hours no rule counted as waste) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
 
 **Fix.** Scale to zero between bursts if the model's cold start is acceptable; otherwise share the GPU: several small models per GPU, MIG slices, or one pool serving several models.
 

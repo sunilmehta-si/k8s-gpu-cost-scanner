@@ -11,12 +11,15 @@ func (a *analysis) lowDuty() {
 		if e == nil || under(p.RunningHours, a.t.MinHours) || e.BusyShare >= a.t.LowDuty || !e.Measured() {
 			continue
 		}
-		if a.unclaimed(p) <= 0 {
+		left := a.unclaimed(p)
+		if left <= 0 {
 			continue
 		}
 		eq, _ := a.f.GPUEquivalents(p)
-		// Hours the idle-stretch rule already counted as waste are not reported as idle again.
-		idle := eq*(1-e.BusyShare) - a.stretched[p.Key]
+		// Hours the idle-stretch rule already counted as waste are not reported as idle again, and neither are
+		// those of any other rule: an engine's hours asleep, or a pod's not ready, are hours with nothing running
+		// too. The idle hours stop at the pod's hours no rule counted.
+		idle := min(eq*(1-e.BusyShare)-a.stretched[p.Key], left)
 		if idle <= 0 {
 			continue
 		}

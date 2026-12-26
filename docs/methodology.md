@@ -126,7 +126,7 @@ The [findings reference](findings.md) has each rule's exact test.
 | 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
 | 11 | GPU014 pool spare nodes | none: GPU004 counts the same GPU-hours node by node |
 | 12 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted |
+| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted and no more than the pod's hours no rule counted |
 | 14 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.

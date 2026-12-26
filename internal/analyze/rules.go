@@ -70,7 +70,7 @@ var Rules = []RuleDoc{
 		"By the cause that lasted longest. A node had room: read the pod's scheduling events for the taint, selector, affinity, CPU, memory or quota that kept it off. In pieces: bin-pack GPU pods so whole nodes stay free. Too few free: release the GPUs the other findings name before adding nodes."},
 	{"GPU006", "low-duty", "Serving pod busy for a small share of its time", false,
 		"A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI, Triton), the steps it answered a request in count.",
-		"Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.",
+		"Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted, and at most the pod's GPU-hours no rule counted as waste) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.",
 		"Scale to zero between bursts if the model's cold start is acceptable; otherwise share the GPU: several small models per GPU, MIG slices, or one pool serving several models."},
 	{"GPU007", "oversized-gpu", "Work much smaller than the GPU", false,
 		"A pod did real work, but its GPU activity and, for servers that report it, its KV cache use both peaked under 30%.",
