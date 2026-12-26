@@ -118,8 +118,9 @@ func combine(kind string, series []prom.Series, sum bool) map[int64]float64 {
 	}
 	out := make(map[int64]float64, size)
 	count := map[int64]int{}
-	for _, m := range groups {
-		for t, v := range m {
+	// The engines in name order: a sum of three engines' floats differs in its last digit with the order.
+	for _, g := range sortedKeys(groups) {
+		for t, v := range groups[g] {
 			if sum {
 				out[t] += v
 			} else {
