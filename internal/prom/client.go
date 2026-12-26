@@ -386,15 +386,24 @@ func (c *Client) once(ctx context.Context, method, path string, form url.Values,
 	if err != nil {
 		return nil, fmt.Errorf("prometheus: read response: %w", err)
 	}
-	var r apiResponse
-	if err := json.Unmarshal(raw, &r); err != nil {
+	// What the server said, cut short, for an answer that is not the API's.
+	said := func() string {
 		msg := strings.TrimSpace(string(raw))
 		if len(msg) > 200 {
 			msg = msg[:200] + "…"
 		}
-		return nil, &APIError{HTTPStatus: resp.StatusCode, Message: msg}
+		return msg
+	}
+	var r apiResponse
+	if err := json.Unmarshal(raw, &r); err != nil {
+		return nil, &APIError{HTTPStatus: resp.StatusCode, Message: said()}
 	}
 	if r.Status != "success" {
+		// A gateway in front of the server refuses in JSON of its own, {"message": "..."}: it parses and has
+		// neither the API's error nor its type, and its body is the only reason there is.
+		if r.Error == "" && r.ErrorType == "" {
+			return r.Warnings, &APIError{HTTPStatus: resp.StatusCode, Message: said()}
+		}
 		return r.Warnings, &APIError{HTTPStatus: resp.StatusCode, Type: r.ErrorType, Message: r.Error}
 	}
 	if err := json.Unmarshal(r.Data, out); err != nil {

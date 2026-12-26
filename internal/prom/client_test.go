@@ -162,6 +162,33 @@ func TestNonJSONErrorKeepsStatus(t *testing.T) {
 	}
 }
 
+// A gateway in front of Prometheus refuses in its own JSON, not the API's: Amazon Managed Prometheus and an API
+// gateway answer {"message": "..."}. It parses, has no status and no error field, and the reason was dropped:
+// the scan failed with "prometheus: HTTP 403: " and nothing after it.
+func TestJSONErrorOfAnotherShapeKeepsItsReason(t *testing.T) {
+	status, body := http.StatusForbidden, `{"message":"The security token included in the request is invalid"}`
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		w.Write([]byte(body))
+	})
+	_, _, err := c.Query(context.Background(), "up", time.Unix(0, 0))
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.HTTPStatus != 403 || !strings.Contains(err.Error(), "HTTP 403") || !strings.Contains(err.Error(), "security token included in the request is invalid") {
+		t.Errorf("403: %v", err)
+	}
+	// JSON that is no answer of the API at all, with a 200: said too, and not taken for an empty result.
+	status, body = http.StatusOK, `{"ok":true}`
+	if _, _, err := c.Query(context.Background(), "up", time.Unix(0, 0)); err == nil || !strings.Contains(err.Error(), `{"ok":true}`) {
+		t.Errorf("200 with another JSON: %v", err)
+	}
+	// The API's own error is reported as before.
+	status, body = http.StatusUnprocessableEntity, `{"status":"error","errorType":"execution","error":"query timed out"}`
+	if _, _, err := c.Query(context.Background(), "up", time.Unix(0, 0)); err == nil || err.Error() != "prometheus: execution: query timed out" {
+		t.Errorf("422: %v", err)
+	}
+}
+
 func TestNewRejectsBadURLs(t *testing.T) {
 	for _, u := range []string{"prometheus:9090", "ftp://x", "http://", ""} {
 		if _, err := New(u); err == nil {
