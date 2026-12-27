@@ -210,6 +210,23 @@ func (c *connFlags) collectSnapshot(ctx context.Context, stderr io.Writer, verbo
 	return collect.Collect(ctx, client, w, opts)
 }
 
+// checkOffline refuses the flags that, given beside --snapshot, would be dropped and the report read as if they had
+// not been: a server that is not asked, and a window that is not the snapshot's.
+func checkOffline(fs *flag.FlagSet) error {
+	var err error
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "prometheus":
+			err = usagef("use either --snapshot or --prometheus, not both")
+		case "window", "step", "end":
+			if err == nil {
+				err = usagef("--%s is for a scan of Prometheus: a snapshot has the window it was recorded over", f.Name)
+			}
+		}
+	})
+	return err
+}
+
 func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -294,13 +311,12 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		}
 	}
 
-	explicitURL := false
-	fs.Visit(func(f *flag.Flag) { explicitURL = explicitURL || f.Name == "prometheus" })
 	var snap *snapshot.Snapshot
 	switch {
-	case *snapPath != "" && explicitURL:
-		return usagef("use either --snapshot or --prometheus, not both")
 	case *snapPath != "":
+		if err := checkOffline(fs); err != nil {
+			return err
+		}
 		snap, err = snapshot.Read(*snapPath)
 	default:
 		snap, err = conn.collectSnapshot(ctx, stderr, *verbose)
