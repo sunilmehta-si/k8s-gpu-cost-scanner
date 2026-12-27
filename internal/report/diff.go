@@ -109,7 +109,7 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 		}
 		b.printf("### %s\n\n| Severity | Rule | Finding | Target | Waste |\n|---|---|---|---|---|\n", title)
 		for _, f := range fs {
-			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, cell(f.Title), cell(f.Target), wasteCell(f, d.Currency))
+			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, plainCell(f.Title), cell(f.Target), wasteCell(f, d.Currency))
 		}
 		b.printf("\n")
 	}
@@ -118,27 +118,27 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 	if len(d.Accepted) > 0 {
 		b.printf("### Accepted since, not resolved\n\n| Severity | Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|---|\n")
 		for _, af := range d.Accepted {
-			b.printf("| %s | %s | %s | `%s` | %s | %s |\n", af.Severity, af.Rule, cell(af.Title), cell(af.Target), wasteCell(af.Finding, d.Currency),
-				cell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
+			b.printf("| %s | %s | %s | `%s` | %s | %s |\n", af.Severity, af.Rule, plainCell(af.Title), cell(af.Target), wasteCell(af.Finding, d.Currency),
+				plainCell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
 		}
 		b.printf("\n")
 	}
 	if len(d.Changed) > 0 {
 		b.printf("### Changed\n\n| Severity | Rule | Finding | Target | Before → after |\n|---|---|---|---|---|\n")
 		for _, c := range d.Changed {
-			b.printf("| %s | %s | %s | `%s` | %s |\n", c.Severity, c.Rule, cell(c.Title), cell(c.Target), changeSize(c, d))
+			b.printf("| %s | %s | %s | `%s` | %s |\n", c.Severity, c.Rule, plainCell(c.Title), cell(c.Target), changeSize(c, d))
 		}
 		b.printf("\n")
 	}
 	if len(d.Models) > 0 {
 		b.printf("### Models\n\n| Model | Workload | GPU-hours | Cost | Per 1M tokens |\n|---|---|---|---|---|\n")
 		for _, m := range d.Models {
-			b.printf("| `%s` | %s/%s | %s | %s | %s |\n", cell(m.Model), cell(m.Namespace), cell(m.Workload), modelHours(m), modelCost(m, d), modelPerMillion(m, d))
+			b.printf("| `%s` | %s/%s | %s | %s | %s |\n", cell(m.Model), plainCell(m.Namespace), plainCell(m.Workload), modelHours(m), modelCost(m, d), modelPerMillion(m, d))
 		}
 		b.printf("\n")
 	}
 	for _, n := range d.Notes {
-		b.printf("> %s\n\n", n)
+		b.printf("> %s\n\n", plain(n))
 	}
 	return b.err
 }

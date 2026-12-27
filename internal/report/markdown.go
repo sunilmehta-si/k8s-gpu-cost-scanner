@@ -19,7 +19,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	b.printf("| | |\n|---|---|\n")
 	b.printf("| GPU-hours offered / requested | %s / %s (%s) |\n", hours(s.OfferedGPUHours), hours(s.RequestedGPUHours), share(s.RequestedGPUHours, s.OfferedGPUHours))
 	if line := draLine(r); line != "" {
-		b.printf("| Dynamic Resource Allocation | %s |\n", cell(strings.TrimPrefix(line, "Dynamic Resource Allocation: ")))
+		b.printf("| Dynamic Resource Allocation | %s |\n", plainCell(strings.TrimPrefix(line, "Dynamic Resource Allocation: ")))
 	}
 	if s.MeasuredGPUHours > 0 {
 		b.printf("| GPU activity | %s |\n", pct(s.Activity))
@@ -50,7 +50,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if rules := rulesWorthATable(r); len(rules) > 0 {
 		b.printf("### Waste by rule\n\n| Rule | What | Findings | GPU-hours | Cost |\n|---|---|---|---|---|\n")
 		for _, rw := range rules {
-			b.printf("| %s | %s | %d | %s | %s |\n", rw.Rule, cell(rw.Title), rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
+			b.printf("| %s | %s | %d | %s | %s |\n", rw.Rule, plainCell(rw.Title), rw.Findings, hours(rw.WasteGPUHours), ruleCost(rw, r.Currency))
 		}
 		b.printf("\n")
 	}
@@ -59,15 +59,15 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("### Findings\n\n")
 		b.printf("| Severity | Rule | Finding | Target | Waste |\n|---|---|---|---|---|\n")
 		for _, f := range r.Findings {
-			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, cell(f.Title), cell(f.Target), wasteCell(f, r.Currency))
+			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, plainCell(f.Title), cell(f.Target), wasteCell(f, r.Currency))
 		}
 		b.printf("\n")
 		for _, f := range r.Findings {
 			b.printf("<details><summary>%s %s: <code>%s</code></summary>\n\n", f.Rule, html(f.Title), html(f.Target))
 			for _, e := range f.Evidence {
-				b.printf("- %s\n", e)
+				b.printf("- %s\n", plain(e))
 			}
-			b.printf("\n**Fix:** %s\n\n</details>\n\n", f.Recommendation)
+			b.printf("\n**Fix:** %s\n\n</details>\n\n", plain(f.Recommendation))
 		}
 	}
 
@@ -76,7 +76,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("| Model | Workload | Replicas | GPU-hours | Cost | kWh | Activity | Busy | Output tokens | Per 1M tokens |\n")
 		b.printf("|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, m := range r.Models {
-			b.printf("| `%s` | %s/%s | %.1f (max %d) | %s | %s | %s | %s | %s | %s | %s |\n", cell(m.Model), cell(m.Namespace), cell(m.Workload),
+			b.printf("| `%s` | %s/%s | %.1f (max %d) | %s | %s | %s | %s | %s | %s | %s |\n", cell(m.Model), plainCell(m.Namespace), plainCell(m.Workload),
 				m.Replicas, m.MaxReplicas, hours(m.GPUHours), costCell(m.Cost, m.Priced, r.Currency), energyCell(m.EnergyKWh),
 				activityCell(m.Activity, m.Measured), pct(m.BusyShare), tokensCell(m), perMillion(m, r.Currency))
 		}
@@ -86,7 +86,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if len(r.Namespaces) > 1 {
 		b.printf("### Namespaces\n\n| Namespace | Pods | GPU-hours | Cost | kWh | Activity | Waste |\n|---|---|---|---|---|---|---|\n")
 		for _, ns := range r.Namespaces {
-			b.printf("| %s | %d | %s | %s | %s | %s | %s GPU-h |\n", cell(ns.Namespace), ns.Pods, hours(ns.GPUHours),
+			b.printf("| %s | %d | %s | %s | %s | %s | %s GPU-h |\n", plainCell(ns.Namespace), ns.Pods, hours(ns.GPUHours),
 				costCell(ns.Cost, ns.Priced, r.Currency), energyCell(ns.EnergyKWh), activityCell(ns.Activity, ns.Measured), hours(ns.WasteGPUHours))
 		}
 		b.printf("\n")
@@ -95,7 +95,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if len(r.GPUModels) > 1 {
 		b.printf("### GPU models\n\n| GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|\n")
 		for _, m := range r.GPUModels {
-			b.printf("| %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", gpuCell(m.GPU), m.Nodes, trimFloat(m.GPUs),
+			b.printf("| %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", plainCell(gpuCell(m.GPU)), m.Nodes, trimFloat(m.GPUs),
 				hours(m.OfferedGPUHours), hours(m.RequestedGPUHours), share(m.RequestedGPUHours, m.OfferedGPUHours),
 				activityCell(m.Activity, m.Measured), costCell(m.Cost, m.Priced, r.Currency), hours(m.WasteGPUHours))
 		}
@@ -105,7 +105,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if len(r.Pools) > 0 {
 		b.printf("### Node pools\n\n| Pool | Capacity | GPU | Nodes | GPUs | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|---|\n")
 		for _, p := range r.Pools {
-			b.printf("| %s | %s | %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(poolCell(p.Pool)), capacityCell(p.Capacity), gpuCell(p.GPU), p.Nodes,
+			b.printf("| %s | %s | %s | %d | %s | %s | %s (%s) | %s | %s | %s GPU-h |\n", plainCell(poolCell(p.Pool)), plainCell(capacityCell(p.Capacity)), plainCell(gpuCell(p.GPU)), p.Nodes,
 				trimFloat(p.GPUs), hours(p.OfferedGPUHours), hours(p.RequestedGPUHours), share(p.RequestedGPUHours, p.OfferedGPUHours),
 				activityCell(p.Activity, p.Measured), costCell(p.Cost, p.Priced, r.Currency), hours(p.WasteGPUHours))
 		}
@@ -115,7 +115,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	if len(r.Nodes) > 1 {
 		b.printf("### Nodes\n\n| Node | GPU | GPUs | Pods | Offered | Requested | Activity | Cost | Waste |\n|---|---|---|---|---|---|---|---|---|\n")
 		for _, n := range r.Nodes {
-			b.printf("| %s | %s | %s | %d | %s | %s (%s) | %s | %s | %s GPU-h |\n", cell(n.Node), gpuCell(n.GPU), trimFloat(n.GPUs), n.Pods,
+			b.printf("| %s | %s | %s | %d | %s | %s (%s) | %s | %s | %s GPU-h |\n", plainCell(n.Node), plainCell(gpuCell(n.GPU)), trimFloat(n.GPUs), n.Pods,
 				hours(n.OfferedGPUHours), hours(n.RequestedGPUHours), share(n.RequestedGPUHours, n.OfferedGPUHours),
 				activityCell(n.Activity, n.Measured), costCell(n.Cost, n.Priced, r.Currency), hours(n.WasteGPUHours))
 		}
@@ -133,7 +133,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 			if bs.GPUHours > 0 {
 				b.printf(" (%s GPU-hours, %s)", hours(bs.GPUHours), pct(bs.Share))
 			}
-			b.printf(": %s\n", bs.Detail)
+			b.printf(": %s\n", plain(bs.Detail))
 		}
 		b.printf("\n")
 	}
@@ -142,13 +142,13 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		if len(r.Accepted) > 0 {
 			b.printf("| Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|\n")
 			for _, af := range r.Accepted {
-				b.printf("| %s | %s | `%s` | %s | %s |\n", af.Rule, cell(af.Title), cell(af.Target), wasteCell(af.Finding, r.Currency),
-					cell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
+				b.printf("| %s | %s | `%s` | %s | %s |\n", af.Rule, plainCell(af.Title), cell(af.Target), wasteCell(af.Finding, r.Currency),
+					plainCell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
 			}
 			b.printf("\n")
 		}
 		for _, n := range r.AcceptNotes {
-			b.printf("- %s\n", n)
+			b.printf("- %s\n", plain(n))
 		}
 		if len(r.AcceptNotes) > 0 {
 			b.printf("\n")
@@ -158,7 +158,7 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 		b.printf("Rules turned off: %s\n\n", strings.Join(r.SkippedRules, ", "))
 	}
 	b.printf("<sub>%s · thresholds: idle under %s activity at the 95th percentile, replicas sized to %s KV cache use</sub>\n",
-		cell(r.Tool), pct(r.Thresholds.IdleActivity), pct(r.Thresholds.KVTarget))
+		plainCell(r.Tool), pct(r.Thresholds.IdleActivity), pct(r.Thresholds.KVTarget))
 	return b.err
 }
 
@@ -176,12 +176,21 @@ func wasteCell(f analyze.Finding, currency string) string {
 	return "advice"
 }
 
-// cell makes text safe inside a Markdown table cell.
+// plain makes text that is not gpucost's own, a model's name or a server's error, read as text where Markdown would
+// take it for HTML, a link or an image. It is not for a code span, which shows its text as it is.
+func plain(s string) string {
+	return strings.NewReplacer("[", `\[`, "\n", " ").Replace(html(s))
+}
+
+// plainCell is plain for a table cell.
+func plainCell(s string) string { return cell(plain(s)) }
+
+// cell makes text safe inside a code span of a Markdown table cell.
 func cell(s string) string {
 	return strings.NewReplacer("|", `\|`, "\n", " ", "`", "'").Replace(s)
 }
 
-// html escapes text for the summary line of a details block.
+// html escapes text for HTML, such as the summary line of a details block.
 func html(s string) string {
 	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
 }
