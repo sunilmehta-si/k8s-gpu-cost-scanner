@@ -274,3 +274,33 @@ func TestRedactLabelsThatNameAWorkload(t *testing.T) {
 		t.Errorf("redaction changed labels that name nothing: %v", l)
 	}
 }
+
+// Thanos answers a query one of its stores failed with a warning that gives the store's address, and a request that
+// could not be sent has the address it was sent to.
+func TestRedactNotesDoNotGiveAddresses(t *testing.T) {
+	s := sample()
+	s.Source = "https://thanos.corp.example"
+	s.Note(`gpu_activity: server warning: receive series from Addr: 10.4.2.17:10901 LabelSets: {cluster="acme-prod"} MinTime: 1793491200000 MaxTime: 1793577600000: ` +
+		`rpc error: code = Unavailable desc = connection error: desc = "transport: Error while dialing: dial tcp 10.4.2.17:10901: connect: connection refused"`)
+	s.Note(`vllm_running: server warning: receive series from Addr: thanos-store-0.acme.svc:10901 LabelSets: {}: context deadline exceeded`)
+	s.Note(`vllm_waiting: server warning: receive series from Addr: [fd00:10:4::2a]:10901 LabelSets: {}: EOF`)
+	s.Note(`vllm_kv_usage: server warning: receive series from Addr: acme-store LabelSets: {}: EOF`)
+	s.Note(`pod_owner: query failed: prometheus: Post "https://thanos.corp.example/api/v1/query": dial tcp: lookup thanos.corp.example on 10.96.0.10:53: no such host`)
+	s.Note(`tgi_finished: server warning: PromQL info: metric might not be a counter, name does not end in _total/_sum/_count/_bucket: "tgi_request_success" (1:10)`)
+	RedactWithKey(s, []byte("k"))
+
+	notes := strings.Join(s.Notes, "\n")
+	for _, secret := range []string{"10.4.2.17", "acme", "fd00", "10.96.0.10", "corp.example"} {
+		if strings.Contains(notes, secret) {
+			t.Errorf("the notes of a redacted snapshot still contain %q:\n%s", secret, notes)
+		}
+	}
+	for _, kept := range []string{
+		"receive series from Addr: redacted LabelSets: {cluster=", "MinTime: 1793491200000", "dial tcp redacted: connect: connection refused",
+		"context deadline exceeded", "/api/v1/query", "no such host", `"tgi_request_success" (1:10)`,
+	} {
+		if !strings.Contains(notes, kept) {
+			t.Errorf("the notes lack %q:\n%s", kept, notes)
+		}
+	}
+}

@@ -171,12 +171,27 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			s.Notes[i] = strings.ReplaceAll(n, name, "redacted")
 		}
 	}
+	// The servers behind it are named by their addresses: Thanos' warning gives the store that failed, and a request
+	// that could not be sent the address it was for and the DNS server's.
+	for i, n := range s.Notes {
+		n = address.ReplaceAllString(n, "redacted")
+		s.Notes[i] = addressee.ReplaceAllString(n, "${1}redacted")
+	}
 	s.Source = "redacted"
 	s.Note("names redacted: namespaces, pods, nodes, models and GPU IDs are pseudonyms")
 }
 
 // labelPair is a label and its quoted value, as PromQL and Prometheus' errors write them.
 var labelPair = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"`)
+
+// address is an IP address with or without a port, or a host's full name with one. addressee is a host named by what
+// comes before it, in Thanos' warnings and in Go's DNS errors.
+var (
+	address = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d{1,5}\b)?` +
+		`|\[[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\](?::\d{1,5}\b)?` +
+		`|\b[A-Za-z0-9](?:[A-Za-z0-9-]*\.)+[A-Za-z0-9-]+:\d{2,5}\b`)
+	addressee = regexp.MustCompile(`(\bAddr: |\blookup )[^\s:]+`)
+)
 
 // replaceName replaces a name where it stands as a word of its own: "ml" in namespace "ml", and not in "html".
 func replaceName(text, name, with string) string {
