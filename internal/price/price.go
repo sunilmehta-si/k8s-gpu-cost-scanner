@@ -146,12 +146,21 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 	}
 	keyCol, priceCol := -1, -1
 	for i, h := range header {
-		switch strings.ToLower(strings.TrimSpace(h)) {
+		var col *int
+		h = strings.ToLower(strings.TrimSpace(h))
+		switch h {
 		case "gpu":
-			keyCol = i
+			col = &keyCol
 		case "price_per_gpu_hour":
-			priceCol = i
+			col = &priceCol
+		default:
+			continue
 		}
+		// Which of the two is meant is not gpucost's to guess: every cost in the report hangs on it.
+		if *col >= 0 {
+			return fmt.Errorf("%s: columns %d and %d are both %q: keep one", name, *col+1, i+1, h)
+		}
+		*col = i
 	}
 	if keyCol < 0 || priceCol < 0 {
 		return fmt.Errorf(`%s: the header must name a "gpu" and a "price_per_gpu_hour" column`, name)
