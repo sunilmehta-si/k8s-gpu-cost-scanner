@@ -14,6 +14,7 @@ func TestDoctor(t *testing.T) {
 		t.Fatalf("exit %d:\n%s", code, out)
 	}
 	for _, want := range []string{
+		"gpucost doctor · synthetic · 4h window\n",
 		"✓ kube-state-metrics: GPU requests for 1 pod on 1 node",
 		"! kube-state-metrics: no pod owners",
 		"- kube-state-metrics: no container restart counts, so pods that crash-loop on their GPUs (GPU011) are reported as idle instead",

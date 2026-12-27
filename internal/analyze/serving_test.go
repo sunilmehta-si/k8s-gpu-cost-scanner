@@ -3,8 +3,10 @@ package analyze
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 func TestNoTraffic(t *testing.T) {
@@ -225,5 +227,68 @@ func TestRestartLoopOfAServerThatReportedNothing(t *testing.T) {
 	got := findings(w.runWith(func(t *Thresholds) { t.MinStrandedHours = 1e9 }), "GPU011")
 	if len(got) != 1 || got[0].WasteGPUHours != 0 || !strings.Contains(strings.Join(got[0].Evidence, "\n"), "GPU activity averaged 60.0% between restarts") {
 		t.Errorf("restart loop = %+v", got)
+	}
+}
+
+// The sleep rule runs after the restart-loop and not-ready rules. A sleeping engine whose pod was not ready all along
+// has no GPU-hour left for it: it was reported all the same, a finding of 0 GPU-hours that says only what the other
+// one does.
+func TestAsleepWithNothingLeftIsNoFinding(t *testing.T) {
+	asleep := func(w *world, pod string) {
+		w.vllm("rl", pod, "policy", constant(0), nil, 0, 0)
+		w.s.Range["vllm_awake"] = append(w.s.Range["vllm_awake"], prom.Series{
+			Labels: prom.Labels{"namespace": "rl", "pod": pod, "engine": "0"}, Points: w.series(constant(0)),
+		})
+		w.activity("rl", pod, "GPU-"+pod, constant(0))
+	}
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("rl", "stuck-0", "n1", "stuck", 1, always)
+	asleep(w, "stuck-0")
+	w.ready("rl", "stuck-0", constant(0))
+	w.pod("rl", "slow-0", "n1", "slow", 1, always)
+	asleep(w, "slow-0")
+	w.ready("rl", "slow-0", readyFrom(3))
+	r := w.run()
+	if got := findings(r, "GPU013"); len(got) != 2 {
+		t.Fatalf("not ready = %+v", got)
+	}
+	// The pod that became ready has the eight hours after it for the sleep rule.
+	got := findings(r, "GPU003")
+	if len(got) != 1 || got[0].Target != "rl/Deployment/slow" || !near(got[0].WasteGPUHours, 8) {
+		t.Errorf("asleep = %+v", got)
+	}
+	if !near(r.Summary.WasteGPUHours, 22) {
+		t.Errorf("total waste = %v, want 22", r.Summary.WasteGPUHours)
+	}
+}
+
+// Hours two rules took whole leave the rounding of the sum behind, and that is no GPU-hour to report either: over a
+// day of five-minute steps the no-traffic rule made a low finding of 0.0 GPU-hours out of it, enough to trip
+// --fail-on low.
+func TestRoundingLeftByEarlierRulesIsNoFinding(t *testing.T) {
+	win, err := snapshot.PlanWindow(24*time.Hour, 5*time.Minute, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for n := 13; n < 250; n += 12 {
+		w := &world{t: t, s: snapshot.New("gpucost test", "synthetic", win)}
+		for i := 0; i < win.Points(); i++ {
+			w.ts = append(w.ts, win.Start.Add(time.Duration(i)*5*time.Minute).UnixMilli())
+		}
+		w.node("n1", "", 1)
+		w.pod("rl", "p-0", "n1", "p", 1, always)
+		w.activity("rl", "p-0", "GPU-1", constant(0))
+		w.vllm("rl", "p-0", "policy", constant(0), nil, 0, 0)
+		// Not ready for the first n steps, and asleep from then on.
+		w.ready("rl", "p-0", readyFrom(n))
+		w.s.Range["vllm_awake"] = append(w.s.Range["vllm_awake"], prom.Series{
+			Labels: prom.Labels{"namespace": "rl", "pod": "p-0", "engine": "0"}, Points: w.series(func(i int) float64 { return 1 - readyFrom(n)(i) }),
+		})
+		for _, f := range w.run().Findings {
+			if f.WasteGPUHours < 1 {
+				t.Errorf("ready after %d steps: %s of %g GPU-hours, severity %s", n, f.Rule, f.WasteGPUHours, f.Severity)
+			}
+		}
 	}
 }

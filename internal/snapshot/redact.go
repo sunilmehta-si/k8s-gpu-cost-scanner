@@ -38,6 +38,20 @@ var identifying = map[string]string{
 	"dra_claim_name": "claim", "dra_claim_namespace": "ns", "dra_pool_name": "node", "dra_mig_device_uuid": "gpu",
 }
 
+// ofWorkload are the labels that name what a pod belongs to: Kubernetes' recommended labels and Helm's, which a pod
+// monitor copies to the series, and those a collector adds. The name may be one the labels above carry, and then it
+// has that name's pseudonym; when it is not, a Helm release's for one, it gets its own. The analysis reads none of
+// them.
+var ofWorkload = map[string]bool{
+	"app": true, "k8s_app": true, "release": true, "helm_sh_chart": true, "chart": true,
+	"app_kubernetes_io_name": true, "app_kubernetes_io_instance": true, "app_kubernetes_io_part_of": true,
+	"deployment": true, "statefulset": true, "daemonset": true, "workload": true, "controller": true, "top_level_controller_name": true,
+	"k8s_deployment_name": true, "k8s_statefulset_name": true, "k8s_daemonset_name": true, "k8s_replicaset_name": true,
+	"k8s_job_name": true, "k8s_container_name": true, "k8s_node_name": true, "service_name": true, "service_namespace": true,
+	"serving_kserve_io_inferenceservice": true, "inferenceservice": true, "leaderworkerset_sigs_k8s_io_name": true, "ray_io_cluster": true,
+	"cluster_name": true, "k8s_cluster_name": true, "project": true, "tenant": true, "tenant_id": true, "team": true,
+}
+
 // describing are the labels the analysis reads for what they describe. They keep their value even when it is
 // spelled like a name: the first device of NVIDIA's DRA driver is gpu-0, and so is the first pod of a StatefulSet
 // called gpu. Node labels (label_*) describe too, apart from the pools' above.
@@ -92,13 +106,24 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			}
 		}
 	}
+	redacted := func(k, v string) string {
+		if prefix, ok := identifying[k]; ok {
+			return pseudo(prefix, v)
+		}
+		p, named := names[v]
+		switch {
+		case describing[k] || strings.HasPrefix(k, "label_"):
+			return v
+		case named:
+			return p
+		case ofWorkload[k]:
+			return pseudo("app", v)
+		}
+		return v
+	}
 	for _, l := range all {
 		for k, v := range l {
-			if prefix, ok := identifying[k]; ok {
-				l[k] = pseudo(prefix, v)
-			} else if p, named := names[v]; named && !describing[k] && !strings.HasPrefix(k, "label_") {
-				l[k] = p
-			}
+			l[k] = redacted(k, v)
 		}
 	}
 	// A note of a query that failed, of a warning or of the discovery carries the server's own words, and
@@ -130,8 +155,8 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			if u, err := strconv.Unquote(`"` + v + `"`); err == nil {
 				v = u
 			}
-			if prefix, ok := identifying[k]; ok {
-				return k + `="` + pseudo(prefix, v) + `"`
+			if to := redacted(k, v); to != v {
+				return k + `="` + to + `"`
 			}
 			return m
 		})
@@ -146,12 +171,27 @@ func RedactWithKey(s *Snapshot, key []byte) {
 			s.Notes[i] = strings.ReplaceAll(n, name, "redacted")
 		}
 	}
+	// The servers behind it are named by their addresses: Thanos' warning gives the store that failed, and a request
+	// that could not be sent the address it was for and the DNS server's.
+	for i, n := range s.Notes {
+		n = address.ReplaceAllString(n, "redacted")
+		s.Notes[i] = addressee.ReplaceAllString(n, "${1}redacted")
+	}
 	s.Source = "redacted"
 	s.Note("names redacted: namespaces, pods, nodes, models and GPU IDs are pseudonyms")
 }
 
 // labelPair is a label and its quoted value, as PromQL and Prometheus' errors write them.
 var labelPair = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_]*)="((?:[^"\\]|\\.)*)"`)
+
+// address is an IP address with or without a port, or a host's full name with one. addressee is a host named by what
+// comes before it, in Thanos' warnings and in Go's DNS errors.
+var (
+	address = regexp.MustCompile(`\b(?:\d{1,3}\.){3}\d{1,3}\b(?::\d{1,5}\b)?` +
+		`|\[[0-9A-Fa-f]*:[0-9A-Fa-f]*:[0-9A-Fa-f:.]*\](?::\d{1,5}\b)?` +
+		`|\b[A-Za-z0-9](?:[A-Za-z0-9-]*\.)+[A-Za-z0-9-]+:\d{2,5}\b`)
+	addressee = regexp.MustCompile(`(\bAddr: |\blookup )[^\s:]+`)
+)
 
 // replaceName replaces a name where it stands as a word of its own: "ml" in namespace "ml", and not in "html".
 func replaceName(text, name, with string) string {

@@ -16,12 +16,12 @@ Fixes go into the latest release only.
   list of metric names gpucost looks for, and no name from your cluster. It never calls the
   Kubernetes API and needs no Kubernetes credentials; the in-cluster CronJob mounts no service account token.
 - **It writes to one place, and only when told to.** `--pushgateway URL` sends the report's metrics to that
-  Prometheus Pushgateway with one PUT, replacing the job's earlier metrics there. The request carries no
-  credentials: the token and headers given for Prometheus are not sent to it. Without the flag gpucost sends
-  nothing anywhere.
+  Prometheus Pushgateway with one PUT, replacing the job's earlier metrics there. The token and headers given for
+  Prometheus are not sent to it: the only credentials the request carries are a `user:password@` written in the
+  Pushgateway's own URL, sent as basic authentication. Without the flag gpucost sends nothing anywhere.
 - **Credentials.** A bearer token comes from `--token-file`, read before each request, or `GPUCOST_PROMETHEUS_TOKEN`.
-  Neither is ever printed, logged or written into a snapshot or report. A password in the Prometheus URL is
-  replaced by `redacted` wherever the URL is shown or stored.
+  Neither is ever printed, logged or written into a snapshot or report. A password in the Prometheus URL or
+  the Pushgateway's is replaced by `redacted` wherever the URL is shown or stored.
 - **TLS.** Certificates are always checked; `--ca-file` adds a CA, nothing turns verification off. TLS 1.2 is the
   minimum.
 - **Snapshots and reports name your namespaces, pods, nodes and models.** Treat them like the metrics they came from.

@@ -82,7 +82,11 @@ func (a *analysis) asleep() {
 			continue
 		}
 		eq, _ := a.f.GPUEquivalents(p)
-		hours := eq * asleep
+		// The restart-loop or not-ready rule may have counted these hours, and named what keeps the engine from work.
+		hours := min(eq*asleep, a.unclaimed(p))
+		if hours <= 0 {
+			continue
+		}
 		ev := []string{
 			fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours),
 			fmt.Sprintf("vLLM engine for %s was asleep %s of that time (vllm:engine_sleep_state)", modelText(e), pct(asleep)),

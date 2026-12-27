@@ -20,6 +20,19 @@
   argument that is not a flag. `record -o FILE --verbose true --redact` stopped reading at `true` and saved the
   snapshot unredacted.
 - A report that `--out` replaces keeps that file's permissions; one kept at 0600 became 0644 on every rewrite.
+- **A limit of 0 is a limit.** `--fail-over-cost`, `--fail-over-gpu-hours`, `--fail-over-increase` and
+  `--fail-over-share` at 0 trip on any waste, as their help says ("more than this"). 0 was read as no gate. A script
+  that passes 0 to turn the gate off must leave the flag out.
+- `--fail-over-cost` is an error, exit 1, when there is waste and none of it has a price: the budget cannot be
+  checked. It always passed.
+- Flags that were dropped without a word are usage errors: `--window`, `--step` and `--end` beside `--snapshot`, and
+  `--pushgateway-job` without `--pushgateway`. So is a `--namespace` that no namespace can have, an empty one or
+  `a,b`: it matched no pod, and a gate passed because a variable was not set.
+- `--out` creates a file as the umask allows, no longer 0644 whatever it is, and writes through a symbolic link
+  instead of replacing the link. For a textfile collector that runs as another user, check the umask gpucost runs
+  under.
+- A prices CSV with two `gpu` or two `price_per_gpu_hour` columns is refused; the last one was used. So is a
+  snapshot with a step it cannot have been recorded at, which read as 0.0 GPU-hours.
 
 ### Fixed
 - `gpucost diff` paired a model by namespace, workload and name. A Deployment rolled from vLLM to SGLang has two
@@ -98,6 +111,20 @@
 - A gateway's refusal in JSON of its own (`{"message": ...}`) was reported as `HTTP 403:` with nothing after it.
 - A pod's not-ready share of a shared GPU, and the KV cache use of three or more vLLM engines, were summed in Go's
   map order and differed in their last digits from run to run.
+- `gpucost diff` and `gpucost trend` take flags after the reports, as `render` does; `trend a.json b.json -o csv`
+  looked for a file called `-o`. `diff - -` says that standard input can be one report.
+- A pod whose hours another rule had counted in full got a second finding of 0 GPU-hours, from GPU003 for a sleeping
+  vLLM engine or from what rounding left over, and `--fail-on low` tripped on it.
+- The Markdown reports show a model's name, an acceptance's reason or a server's error as text. HTML, a link or an
+  image in one was rendered.
+- `--redact` left Helm release, app, chart, cluster, tenant and team labels in clear, and the addresses of stores
+  and DNS servers in a note.
+- A NaN or infinite GPU memory sample read as a known peak of 0%, or as +Inf.
+- `--out /dev/stdout` works when the shell sends standard output to a file, and an error of `--out` names the path
+  given, not a temporary file.
+- `doctor`, `record` and the note on two windows of different length write `1d`, not `24h0m0s`.
+- SECURITY.md and the Pushgateway section said a push carries no credentials. A `user:password@` in the
+  Pushgateway's URL is sent, as basic authentication.
 
 ## [0.4.0] - 2026-12-13
 

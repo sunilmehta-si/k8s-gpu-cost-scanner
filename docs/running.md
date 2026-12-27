@@ -48,10 +48,12 @@ kubectl -n gpucost logs -f job/gpucost-now
 ## In CI, with a budget
 
 `--fail-over-cost`, `--fail-over-gpu-hours` and `--fail-on SEVERITY` exit 3 after printing the report when waste
-passes the limit, apart from errors (1) and usage mistakes (2). `--step-summary` appends the Markdown report to a
-file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
-that does both, keeps each week's report as an artifact, as JSON and as an HTML page, and compares it with the
-week before ([Week over week](#week-over-week)).
+passes the limit, apart from errors (1) and usage mistakes (2). A limit of 0 allows no waste at all; for no gate,
+leave the flag out. A budget in money needs prices: with waste and no price for any of it, `--fail-over-cost` is an
+error, exit 1. `--step-summary` appends the Markdown report to a file such as `$GITHUB_STEP_SUMMARY`.
+[examples/github-actions.yml](../examples/github-actions.yml) is a weekly job that does both, keeps each week's
+report as an artifact, as JSON and as an HTML page, and compares it with the week before
+([Week over week](#week-over-week)).
 
 ## Week over week
 
@@ -316,8 +318,9 @@ gpucost scan --prometheus http://prometheus:9090 --prices prices.csv -o markdown
 ```
 
 The push replaces everything the job `gpucost` pushed before, so a finding that is fixed disappears. It carries
-no credentials. In the cluster, `deploy/gpucost.yaml` has the flag and the Pushgateway's port in the NetworkPolicy's
-egress, which allows only Prometheus and DNS as shipped, both commented out: uncomment the two.
+neither the token nor the headers given for Prometheus; for a Pushgateway behind basic authentication, write
+`user:password@` in its URL. In the cluster, `deploy/gpucost.yaml` has the flag and the Pushgateway's port in the
+NetworkPolicy's egress, which allows only Prometheus and DNS as shipped, both commented out: uncomment the two.
 
 [`examples/alerts.yml`](../examples/alerts.yml) has three rules over these metrics: waste running over a monthly
 budget, a high finding that has stood for three days, and gpucost itself gone quiet, which matters because a

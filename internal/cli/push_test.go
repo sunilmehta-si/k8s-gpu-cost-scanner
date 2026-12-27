@@ -63,3 +63,15 @@ func TestScanPushesMetrics(t *testing.T) {
 		t.Errorf("bad URL: exit %d: %s", code, errOut)
 	}
 }
+
+// --pushgateway-job names the job the metrics are pushed under. Without --pushgateway nothing was pushed, and the
+// scan said nothing of it.
+func TestPushgatewayJobNeedsAPushgateway(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	for _, args := range [][]string{{"--pushgateway-job", "prod"}, {"--pushgateway", "", "--pushgateway-job", "prod"}} {
+		code, out, errOut := run(append([]string{"scan", "--snapshot", demo}, args...)...)
+		if code != exitUsage || out != "" || !strings.Contains(errOut, "--pushgateway-job needs --pushgateway: there is nowhere to push to") {
+			t.Errorf("%q: exit %d, want %d: %s", args, code, exitUsage, errOut)
+		}
+	}
+}

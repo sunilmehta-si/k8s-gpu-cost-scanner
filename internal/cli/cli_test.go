@@ -378,3 +378,21 @@ func TestScanRefusesThresholdsThatAreNotNumbers(t *testing.T) {
 		}
 	}
 }
+
+// A snapshot has the window it was recorded over. --window, --step and --end beside it were read and dropped, and a
+// week's snapshot scanned with --window 24h gave the week's waste for the day's.
+func TestSnapshotRefusesAnotherWindow(t *testing.T) {
+	snap := fixture(t)
+	for _, cmd := range []string{"scan", "doctor"} {
+		for _, args := range [][]string{{"--window", "1h"}, {"--step", "1m"}, {"--end", "2026-11-12T02:00:00Z"}} {
+			code, out, errOut := run(append([]string{cmd, "--snapshot", snap}, args...)...)
+			if code != exitUsage || out != "" || !strings.Contains(errOut, args[0]+" is for a scan of Prometheus: a snapshot has the window it was recorded over") {
+				t.Errorf("%s %v: exit %d, want %d: %s", cmd, args, code, exitUsage, errOut)
+			}
+		}
+		// The flags that say how to reach the server change nothing in the report.
+		if code, _, errOut := run(cmd, "--snapshot", snap, "--timeout", "10s", "--header", "X-Scope-OrgID: ml"); code != 0 {
+			t.Errorf("%s: exit %d: %s", cmd, code, errOut)
+		}
+	}
+}

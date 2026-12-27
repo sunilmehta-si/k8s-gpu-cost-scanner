@@ -109,7 +109,7 @@ func TestCompareSaysWhatMakesReportsHardToCompare(t *testing.T) {
 		t.Fatal(err)
 	}
 	joined := strings.Join(r.Notes, "\n")
-	for _, want := range []string{"differ in length (24h0m0s and 168h0m0s)", "gpucost 0.2.0 and gpucost 0.3.0", "only one of the reports has prices"} {
+	for _, want := range []string{"differ in length (1d and 7d)", "gpucost 0.2.0 and gpucost 0.3.0", "only one of the reports has prices"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("notes lack %q:\n%s", want, joined)
 		}

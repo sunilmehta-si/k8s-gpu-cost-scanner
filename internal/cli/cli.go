@@ -9,9 +9,11 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -209,6 +211,23 @@ func (c *connFlags) collectSnapshot(ctx context.Context, stderr io.Writer, verbo
 	return collect.Collect(ctx, client, w, opts)
 }
 
+// checkOffline refuses the flags that, given beside --snapshot, would be dropped and the report read as if they had
+// not been: a server that is not asked, and a window that is not the snapshot's.
+func checkOffline(fs *flag.FlagSet) error {
+	var err error
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "prometheus":
+			err = usagef("use either --snapshot or --prometheus, not both")
+		case "window", "step", "end":
+			if err == nil {
+				err = usagef("--%s is for a scan of Prometheus: a snapshot has the window it was recorded over", f.Name)
+			}
+		}
+	})
+	return err
+}
+
 func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -264,8 +283,26 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := checkThresholds(th); err != nil {
 		return err
 	}
+	g.costGiven, g.gpuHoursGiven = given(fs, "fail-over-cost"), given(fs, "fail-over-gpu-hours")
 	if err := g.validate(); err != nil {
 		return err
+	}
+	for _, ns := range namespaces {
+		if err := checkNamespace("--namespace", ns); err != nil {
+			return err
+		}
+	}
+	for _, ns := range excluded {
+		// An empty one leaves nothing out, which is what it asks for.
+		if ns == "" {
+			continue
+		}
+		if err := checkNamespace("--exclude-namespace", ns); err != nil {
+			return err
+		}
+	}
+	if given(fs, "pushgateway-job") && *pushURL == "" {
+		return usagef("--pushgateway-job needs --pushgateway: there is nowhere to push to")
 	}
 	table := price.NewTable()
 	if *pricesFile != "" {
@@ -279,13 +316,12 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		}
 	}
 
-	explicitURL := false
-	fs.Visit(func(f *flag.Flag) { explicitURL = explicitURL || f.Name == "prometheus" })
 	var snap *snapshot.Snapshot
 	switch {
-	case *snapPath != "" && explicitURL:
-		return usagef("use either --snapshot or --prometheus, not both")
 	case *snapPath != "":
+		if err := checkOffline(fs); err != nil {
+			return err
+		}
 		snap, err = snapshot.Read(*snapPath)
 	default:
 		snap, err = conn.collectSnapshot(ctx, stderr, *verbose)
@@ -410,7 +446,7 @@ func runRecord(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	fmt.Fprintf(stdout, "saved %s: %d range and %d instant signals over %s, %d notes\n",
-		*out, len(snap.Range), len(snap.Instant), snap.Window.Length(), len(snap.Notes))
+		*out, len(snap.Range), len(snap.Instant), snap.Window.LengthText(), len(snap.Notes))
 	return nil
 }
 
@@ -451,6 +487,21 @@ func checkFinite(flags ...numFlag) error {
 	return nil
 }
 
+// namespaceName is a Kubernetes namespace's name: a DNS label.
+var namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// checkNamespace refuses a name no namespace can have. It matches no pod, so the scan would be of nothing: a report
+// without the pods' waste, and a gate that passes because an unset variable named the namespace.
+func checkNamespace(name, ns string) error {
+	switch {
+	case namespaceName.MatchString(ns):
+		return nil
+	case strings.Contains(ns, ","):
+		return usagef("%s %q is not a namespace: repeat the flag for each", name, ns)
+	}
+	return usagef("%s %q is not a namespace", name, ns)
+}
+
 func checkThresholds(t analyze.Thresholds) error {
 	for name, v := range map[string]float64{"--idle-activity": t.IdleActivity, "--kv-target": t.KVTarget, "--low-duty": t.LowDuty} {
 		if v <= 0 || v > 1 {
@@ -473,14 +524,17 @@ func checkThresholds(t analyze.Thresholds) error {
 // into it, so that a reader, the node exporter's textfile collector for one, sees the old report or the new one and
 // never half of either; a write that fails leaves the old report as it was.
 func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err error) {
-	if path == "" {
+	// /dev/stdout is standard output, also when the shell sent that to a file: it then reads as a regular file, and
+	// renaming over it is no way to write to it.
+	if path == "" || path == "/dev/stdout" {
 		return write(stdout)
 	}
-	// CreateTemp makes the file private to its owner; a report is to be read. One that replaces a report keeps
-	// that report's permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
-	mode := os.FileMode(0o644)
+	// A new report is to be read, as far as the umask lets it be. One that replaces a report keeps that report's
+	// permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
+	replaced := false
+	var mode os.FileMode
 	if info, statErr := os.Stat(path); statErr == nil {
-		// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
+		// A device or a pipe is written in place: there is nothing to rename over.
 		if !info.Mode().IsRegular() {
 			f, err := os.OpenFile(path, os.O_WRONLY, 0)
 			if err != nil {
@@ -493,27 +547,83 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 			}()
 			return write(f)
 		}
-		mode = info.Mode().Perm()
+		replaced, mode = true, info.Mode().Perm()
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
-	if err != nil {
+	// Through a link, the file replaced is the one the link points to: renaming over the link would leave that file
+	// as it was and take the link away.
+	if path, err = resolveLink(path); err != nil {
 		return err
+	}
+	tmp, err := createBeside(path)
+	if err != nil {
+		return about(err, path)
 	}
 	defer func() {
 		if err != nil {
 			os.Remove(tmp.Name())
+			err = about(err, path)
 		}
 	}()
 	if err = write(tmp); err != nil {
 		tmp.Close()
 		return err
 	}
-	if err = tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
+	if replaced {
+		if err = tmp.Chmod(mode); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err = tmp.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// createBeside creates a temporary file in the directory of path. os.CreateTemp would make it private to its owner,
+// and only a chmod, which the umask does not limit, could open it again.
+func createBeside(path string) (*os.File, error) {
+	for {
+		name := fmt.Sprintf(".%s.%d", filepath.Base(path), rand.Uint32())
+		f, err := os.OpenFile(filepath.Join(filepath.Dir(path), name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if !errors.Is(err, os.ErrExist) {
+			return f, err
+		}
+	}
+}
+
+// about makes an error about the temporary file one about the file it was to become: the first is gone by the time
+// the error is read, and its name says nothing to the reader.
+func about(err error, path string) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return &os.PathError{Op: pe.Op, Path: path, Err: pe.Err}
+	}
+	return err
+}
+
+// resolveLink returns the file a path leads to when its last part is a symbolic link, whether that file exists yet
+// or not, and the path itself otherwise.
+func resolveLink(path string) (string, error) {
+	for range 40 {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return path, nil // what is wrong with it, if anything, shows when it is written
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			// From the directory the link is in, which may be reached through a link of its own: ".." in the
+			// target goes up from the real one.
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return "", fmt.Errorf("%s: too many links", path)
 }

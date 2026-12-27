@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -25,14 +24,12 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 	outFile := fs.String("out", "", "write the trend to `FILE` instead of standard output")
 	failOverShare := fs.Float64("fail-over-share", 0, "exit 3 when the latest report wastes more than this share of the GPU-hours offered, such as 0.2")
 	failOnRising := fs.Int("fail-on-rising", 0, "exit 3 when the waste a day rose in each of the last `N` reports")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return err
-		}
-		return usageError{err}
+	paths, err := parseReports(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() < 2 {
-		return usagef("want two reports or more, got %d", fs.NArg())
+	if len(paths) < 2 {
+		return usagef("want two reports or more, got %d", len(paths))
 	}
 	var render func(io.Writer, *trend.Result) error
 	switch *output {
@@ -57,7 +54,7 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 		return usagef("--fail-on-rising must not be negative")
 	}
 	stdin := 0
-	for _, path := range fs.Args() {
+	for _, path := range paths {
 		if path == "-" {
 			stdin++
 		}
@@ -66,7 +63,7 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 		return usagef("standard input can be one report, not two")
 	}
 	var reports []*analyze.Report
-	for _, path := range fs.Args() {
+	for _, path := range paths {
 		r, err := readReport(path)
 		if err != nil {
 			return err
@@ -82,7 +79,7 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 	}
 
 	latest := t.Points[len(t.Points)-1]
-	if *failOverShare > 0 && latest.WasteShare > *failOverShare {
+	if given(fs, "fail-over-share") && over(latest.WasteShare, *failOverShare) {
 		return exitErr{fmt.Errorf("budget gate: the latest report wastes %.1f%% of the GPU-hours offered, over the %.1f%% limit",
 			latest.WasteShare*100, *failOverShare*100), exitGate}
 	}

@@ -96,6 +96,7 @@ func TestTrendGates(t *testing.T) {
 	}{
 		{[]string{"--fail-over-share", "0.4"}, exitGate, "the latest report wastes 44.8% of the GPU-hours offered, over the 40.0% limit"},
 		{[]string{"--fail-over-share", "0.5"}, exitOK, ""},
+		{[]string{"--fail-over-share", "0"}, exitGate, "over the 0.0% limit"},
 		// The waste a day did not rise: it stayed.
 		{[]string{"--fail-on-rising", "1"}, exitOK, ""},
 		// More reports asked for than there are steps between them.
@@ -163,5 +164,30 @@ func TestTrendUsage(t *testing.T) {
 	}
 	if code, out, _ := run("help"); code != 0 || !strings.Contains(out, "gpucost trend   REPORT.json...") {
 		t.Errorf("help does not list trend:\n%s", out)
+	}
+}
+
+// render takes its flags on either side of the report; diff and trend stopped reading them at the first report, and
+// took what followed for reports: "trend a.json b.json -o csv" failed to open a file called -o.
+func TestDiffAndTrendTakeFlagsOnEitherSide(t *testing.T) {
+	first, later := demoReports(t)
+	for cmd, format := range map[string]string{"diff": "json", "trend": "csv"} {
+		_, want, _ := run(cmd, "-o", format, first, later)
+		for _, args := range [][]string{{first, later, "-o", format}, {first, "-o", format, later}} {
+			code, got, errOut := run(append([]string{cmd}, args...)...)
+			if code != 0 || got != want {
+				t.Errorf("%s %v: exit %d: %s\n%.100s", cmd, args, code, errOut, got)
+			}
+		}
+		if code, _, errOut := run(cmd, first, later, "--no-such-flag"); code != exitUsage || !strings.Contains(errOut, "no-such-flag") {
+			t.Errorf("%s: a bad flag after the reports: exit %d: %s", cmd, code, errOut)
+		}
+		// After "--" everything is a report, whatever it starts with.
+		if code, _, errOut := run(cmd, "--", first, "-o"); code != exitError || !strings.Contains(errOut, "open -o") {
+			t.Errorf("%s --: exit %d: %s", cmd, code, errOut)
+		}
+	}
+	if code, _, errOut := run("trend", first, later, "--fail-over-share", "0.4"); code != exitGate {
+		t.Errorf("a gate named after the reports: exit %d: %s", code, errOut)
 	}
 }

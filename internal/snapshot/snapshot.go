@@ -36,6 +36,18 @@ type Window struct {
 // Length is the window's duration.
 func (w Window) Length() time.Duration { return w.End.Sub(w.Start) }
 
+// LengthText is the window's length in days or hours when it is a whole number of them.
+func (w Window) LengthText() string {
+	d := w.Length()
+	if d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return d.String()
+}
+
 // Hours is the window's length in hours.
 func (w Window) Hours() float64 { return w.Length().Hours() }
 
@@ -197,6 +209,12 @@ func Decode(r io.Reader) (*Snapshot, error) {
 		return nil, fmt.Errorf("snapshot version %d is newer than this gpucost reads (%d); upgrade gpucost", s.Version, Version)
 	case !s.Window.End.After(s.Window.Start) || s.Window.Step <= 0:
 		return nil, errors.New("snapshot window is empty or has no step")
+	}
+	// Each point of a range series stands for one step: a step the points were not taken at makes every GPU-hour of
+	// the report wrong. PlanWindow plans none of these.
+	if step := time.Duration(s.Window.Step); step < time.Second || step > s.Window.Length() || s.Window.Points() > MaxPoints+1 {
+		return nil, fmt.Errorf("snapshot step %s cannot be the one a window of %s was recorded at: gpucost records at a second or more, "+
+			"no longer than the window, and at most %d points", step, s.Window.Length(), MaxPoints)
 	}
 	if s.Range == nil {
 		s.Range = map[string][]prom.Series{}

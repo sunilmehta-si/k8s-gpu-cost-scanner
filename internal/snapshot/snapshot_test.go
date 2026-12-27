@@ -113,3 +113,31 @@ func TestDecodeFillsMaps(t *testing.T) {
 		t.Error("maps left nil")
 	}
 }
+
+// A step gpucost never records at: under a second, longer than the window, or so short that a series over the window
+// would have more points than a range query returns. Each point stands for one step, so a snapshot edited to
+// "step":"1ms" read as a fleet that used next to no GPU-hours, and no error.
+func TestDecodeRefusesAnImpossibleStep(t *testing.T) {
+	const day = `{"version":1,"window":{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z","step":"%s"}}`
+	for step, ok := range map[string]bool{"1ms": false, "999ms": false, "1s": false, "8s": false, "9s": true, "5m": true, "24h": true, "25h": false} {
+		_, err := Decode(strings.NewReader(strings.Replace(day, "%s", step, 1)))
+		if (err == nil) != ok {
+			t.Errorf("step %s: %v", step, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "snapshot step "+step) {
+			t.Errorf("step %s: the error does not name it: %v", step, err)
+		}
+	}
+	// Every window gpucost plans is one it reads back.
+	for _, length := range []time.Duration{time.Second, time.Hour, 24*time.Hour + time.Second, 30 * 24 * time.Hour, 365 * 24 * time.Hour} {
+		w, err := PlanWindow(length, time.Second, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		Encode(&buf, New("t", "synthetic", w))
+		if _, err := Decode(&buf); err != nil {
+			t.Errorf("a window of %s at %s: %v", length, w.Step, err)
+		}
+	}
+}

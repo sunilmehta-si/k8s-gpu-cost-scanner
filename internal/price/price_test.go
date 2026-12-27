@@ -259,3 +259,19 @@ func TestOpenCostInfinityIsNoPrice(t *testing.T) {
 		t.Errorf("ok = %+v", p)
 	}
 }
+
+// A header that names a column twice, two clouds' price lists side by side, has no one column to read: the last was
+// taken without a word, and every GPU had the other cloud's price.
+func TestCSVWithAColumnTwiceIsRefused(t *testing.T) {
+	for in, want := range map[string]string{
+		"gpu,price_per_gpu_hour,price_per_gpu_hour\nl4,0.70,1.10\n":           `columns 2 and 3 are both "price_per_gpu_hour"`,
+		"gpu,price_per_gpu_hour,GPU \nl4,0.70,a100\n":                         `columns 1 and 3 are both "gpu"`,
+		"gpu,note,price_per_gpu_hour,note\nl4,ours,0.70,until the contract\n": "",
+	} {
+		tb := NewTable()
+		err := tb.readCSV(strings.NewReader(in), "p.csv")
+		if want == "" && (err != nil || tb.Len() != 1) || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+}

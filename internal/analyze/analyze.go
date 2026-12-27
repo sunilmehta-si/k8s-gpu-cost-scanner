@@ -354,10 +354,11 @@ func (a *analysis) inScope(namespace string) bool {
 	return a.opts.Namespaces == nil || a.opts.Namespaces[namespace]
 }
 
-// unclaimed is the pod's GPU-hours no earlier rule counted as waste.
+// unclaimed is the pod's GPU-hours no earlier rule counted as waste. What the rounding of the rules' shares leaves of
+// a pod they took whole is none.
 func (a *analysis) unclaimed(p *fleet.Pod) float64 {
 	eq, _ := a.f.GPUEquivalents(p)
-	if left := eq - a.claimed[p.Key]; left > 0 {
+	if left := eq - a.claimed[p.Key]; left > rounding {
 		return left
 	}
 	return 0

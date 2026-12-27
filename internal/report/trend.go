@@ -178,21 +178,21 @@ func TrendMarkdown(w io.Writer, t *trend.Result) error {
 	if len(t.Rules) > 0 {
 		b.printf("\n### Waste by rule, GPU-hours a day\n\n| Rule | What | First | Latest | Change |\n|---|---|---|---|---|\n")
 		for _, r := range t.Rules {
-			b.printf("| %s | %s | %s | %s | %s |\n", r.Rule, cell(r.Title), hours(r.First), hours(r.Latest), signed(r.Latest-r.First, hours))
+			b.printf("| %s | %s | %s | %s | %s |\n", r.Rule, plainCell(r.Title), hours(r.First), hours(r.Latest), signed(r.Latest-r.First, hours))
 		}
 	}
 	if len(t.Standing) > 0 {
 		b.printf("\n### Standing findings\n\n%d in the latest report, %d of them in every report.\n\n| Severity | Rule | Finding | Target | Standing |\n|---|---|---|---|---|\n",
 			len(t.Standing), t.StandingAllAlong)
 		for _, s := range t.Standing {
-			b.printf("| %s | %s | %s | `%s` | %s |\n", s.Severity, s.Rule, cell(s.Title), cell(s.Target), standingText(s, t))
+			b.printf("| %s | %s | %s | `%s` | %s |\n", s.Severity, s.Rule, plainCell(s.Title), cell(s.Target), standingText(s, t))
 		}
 	}
 	if t.Resolved > 0 {
 		b.printf("\nResolved since the first report: %s, %s GPU-hours a day then.\n", plural(t.Resolved, "finding"), hours(t.ResolvedPerDay))
 	}
 	for _, n := range t.Notes {
-		b.printf("\n> %s\n", n)
+		b.printf("\n> %s\n", plain(n))
 	}
 	return b.err
 }
