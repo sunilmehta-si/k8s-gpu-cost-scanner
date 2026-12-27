@@ -126,6 +126,8 @@ func TestDiffRefusesWhatIsNotAReport(t *testing.T) {
 	}{
 		{[]string{before}, exitUsage, "want two reports"},
 		{[]string{before, after, after}, exitUsage, "want two reports"},
+		// Standard input was read to its end for the first and was empty for the second: "not a gpucost JSON report: EOF".
+		{[]string{"-", "-"}, exitUsage, "standard input can be one report, not two"},
 		{[]string{before, filepath.Join(t.TempDir(), "missing.json")}, exitError, "no such file"},
 		{[]string{snap, after}, exitError, "not a gpucost JSON report"},
 	} {

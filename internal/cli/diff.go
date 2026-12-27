@@ -35,6 +35,9 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	if len(paths) != 2 {
 		return usagef("want two reports, BEFORE.json and AFTER.json, got %d arguments", len(paths))
 	}
+	if paths[0] == "-" && paths[1] == "-" {
+		return usagef("standard input can be one report, not two")
+	}
 	var render func(io.Writer, *diff.Result) error
 	switch *output {
 	case "table", "text":
