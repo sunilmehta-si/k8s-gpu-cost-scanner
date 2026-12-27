@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -267,6 +268,20 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := g.validate(); err != nil {
 		return err
 	}
+	for _, ns := range namespaces {
+		if err := checkNamespace("--namespace", ns); err != nil {
+			return err
+		}
+	}
+	for _, ns := range excluded {
+		// An empty one leaves nothing out, which is what it asks for.
+		if ns == "" {
+			continue
+		}
+		if err := checkNamespace("--exclude-namespace", ns); err != nil {
+			return err
+		}
+	}
 	table := price.NewTable()
 	if *pricesFile != "" {
 		if err := table.LoadCSV(*pricesFile); err != nil {
@@ -449,6 +464,21 @@ func checkFinite(flags ...numFlag) error {
 		}
 	}
 	return nil
+}
+
+// namespaceName is a Kubernetes namespace's name: a DNS label.
+var namespaceName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
+
+// checkNamespace refuses a name no namespace can have. It matches no pod, so the scan would be of nothing: a report
+// without the pods' waste, and a gate that passes because an unset variable named the namespace.
+func checkNamespace(name, ns string) error {
+	switch {
+	case namespaceName.MatchString(ns):
+		return nil
+	case strings.Contains(ns, ","):
+		return usagef("%s %q is not a namespace: repeat the flag for each", name, ns)
+	}
+	return usagef("%s %q is not a namespace", name, ns)
 }
 
 func checkThresholds(t analyze.Thresholds) error {

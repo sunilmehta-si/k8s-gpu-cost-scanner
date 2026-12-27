@@ -51,3 +51,28 @@ func TestStepSummary(t *testing.T) {
 		t.Errorf("summary file = %q", b)
 	}
 }
+
+// A name no namespace can have matches no pod: the report was of an empty scope, and a gate on it passed. An unset
+// variable in a CI job gives one, and so do two namespaces in one flag.
+func TestScopeThatCanMatchNothingIsRefused(t *testing.T) {
+	snap := fixture(t)
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--namespace", ""}, exitUsage, `--namespace "" is not a namespace`},
+		{[]string{"--namespace", "lab,ml"}, exitUsage, `--namespace "lab,ml" is not a namespace: repeat the flag for each`},
+		{[]string{"--namespace", "lab "}, exitUsage, `--namespace "lab " is not a namespace`},
+		{[]string{"--exclude-namespace", "lab,ml"}, exitUsage, `--exclude-namespace "lab,ml" is not a namespace: repeat the flag for each`},
+		{[]string{"--namespace", "lab"}, exitGate, "budget gate"},
+		// A namespace with no GPU pods is one, and nothing left out is what an empty exclusion asks for.
+		{[]string{"--namespace", "lab", "--namespace", "team-2"}, exitGate, "budget gate"},
+		{[]string{"--exclude-namespace", ""}, exitGate, "budget gate"},
+	} {
+		code, _, errOut := run(append([]string{"scan", "--snapshot", snap, "--fail-over-gpu-hours", "7"}, c.args...)...)
+		if code != c.code || !strings.Contains(errOut, c.want) {
+			t.Errorf("%q: exit %d, want %d: %s", c.args, code, c.code, errOut)
+		}
+	}
+}
