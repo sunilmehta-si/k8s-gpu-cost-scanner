@@ -161,3 +161,15 @@ func TestWriteToDevStdoutIsStandardOutput(t *testing.T) {
 		t.Errorf("standard output has %q", got)
 	}
 }
+
+// A report that cannot be written is an error about the file asked for, not about the temporary one beside it.
+func TestWriteToErrorsNameThePathGiven(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nodir", "report.json")
+	err := writeTo(path, io.Discard, func(io.Writer) error { return nil })
+	if err == nil || err.Error() != "open "+path+": no such file or directory" && runtime.GOOS != "windows" {
+		t.Errorf("err = %v", err)
+	}
+	if err == nil || !errors.Is(err, os.ErrNotExist) || strings.Contains(err.Error(), ".report.json.") {
+		t.Errorf("err = %v", err)
+	}
+}

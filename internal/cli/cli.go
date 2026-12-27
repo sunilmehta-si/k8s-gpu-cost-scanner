@@ -554,11 +554,12 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
-		return err
+		return about(err, path)
 	}
 	defer func() {
 		if err != nil {
 			os.Remove(tmp.Name())
+			err = about(err, path)
 		}
 	}()
 	if err = write(tmp); err != nil {
@@ -573,6 +574,16 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// about makes an error about the temporary file one about the file it was to become: the first is gone by the time
+// the error is read, and its name says nothing to the reader.
+func about(err error, path string) error {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		return &os.PathError{Op: pe.Op, Path: path, Err: pe.Err}
+	}
+	return err
 }
 
 // resolveLink returns the file a path leads to when its last part is a symbolic link, whether that file exists yet
