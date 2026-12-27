@@ -299,6 +299,11 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return err
 		}
 	}
+	jobGiven := false
+	fs.Visit(func(f *flag.Flag) { jobGiven = jobGiven || f.Name == "pushgateway-job" })
+	if jobGiven && *pushURL == "" {
+		return usagef("--pushgateway-job needs --pushgateway: there is nowhere to push to")
+	}
 	table := price.NewTable()
 	if *pricesFile != "" {
 		if err := table.LoadCSV(*pricesFile); err != nil {
