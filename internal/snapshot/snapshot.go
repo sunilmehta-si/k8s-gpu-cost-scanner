@@ -198,6 +198,12 @@ func Decode(r io.Reader) (*Snapshot, error) {
 	case !s.Window.End.After(s.Window.Start) || s.Window.Step <= 0:
 		return nil, errors.New("snapshot window is empty or has no step")
 	}
+	// Each point of a range series stands for one step: a step the points were not taken at makes every GPU-hour of
+	// the report wrong. PlanWindow plans none of these.
+	if step := time.Duration(s.Window.Step); step < time.Second || step > s.Window.Length() || s.Window.Points() > MaxPoints+1 {
+		return nil, fmt.Errorf("snapshot step %s cannot be the one a window of %s was recorded at: gpucost records at a second or more, "+
+			"no longer than the window, and at most %d points", step, s.Window.Length(), MaxPoints)
+	}
 	if s.Range == nil {
 		s.Range = map[string][]prom.Series{}
 	}
