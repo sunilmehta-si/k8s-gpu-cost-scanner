@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -29,14 +28,12 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	minDelta := fs.Float64("min-change", 0.1, "a finding whose GPU-hours moved by less than this is unchanged")
 	failOnNew := fs.String("fail-on-new", "", "exit 3 when a new finding is this severe or worse: high, medium or low")
 	failOverIncrease := fs.Float64("fail-over-increase", 0, "exit 3 when recoverable waste grew by more than this many GPU-hours")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return err
-		}
-		return usageError{err}
+	paths, err := parseReports(fs, args)
+	if err != nil {
+		return err
 	}
-	if fs.NArg() != 2 {
-		return usagef("want two reports, BEFORE.json and AFTER.json, got %d arguments", fs.NArg())
+	if len(paths) != 2 {
+		return usagef("want two reports, BEFORE.json and AFTER.json, got %d arguments", len(paths))
 	}
 	var render func(io.Writer, *diff.Result) error
 	switch *output {
@@ -61,11 +58,11 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 		return usagef("--min-change and --fail-over-increase must not be negative")
 	}
 
-	before, err := readReport(fs.Arg(0))
+	before, err := readReport(paths[0])
 	if err != nil {
 		return err
 	}
-	after, err := readReport(fs.Arg(1))
+	after, err := readReport(paths[1])
 	if err != nil {
 		return err
 	}

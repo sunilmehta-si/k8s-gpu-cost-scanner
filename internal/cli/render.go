@@ -21,23 +21,9 @@ func runRender(args []string, stdout, stderr io.Writer) error {
 	output := fs.String("o", "table", "output format: table, json, markdown, csv, html or prometheus")
 	outFile := fs.String("out", "", "write the report to `FILE` instead of standard output")
 	verbose := fs.Bool("verbose", false, "show advice findings and the PromQL used")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return err
-		}
-		return usageError{err}
-	}
-	// The report may come before the flags, as in "gpucost render report.json -o html": the flag package stops at
-	// the first argument that is not a flag, so carry on past each one.
-	var reports []string
-	for fs.NArg() > 0 {
-		reports = append(reports, fs.Arg(0))
-		if err := fs.Parse(fs.Args()[1:]); err != nil {
-			if errors.Is(err, flag.ErrHelp) {
-				return err
-			}
-			return usageError{err}
-		}
+	reports, err := parseReports(fs, args)
+	if err != nil {
+		return err
 	}
 	if len(reports) != 1 {
 		return usagef("want one report, REPORT.json, got %d", len(reports))
@@ -51,4 +37,27 @@ func runRender(args []string, stdout, stderr io.Writer) error {
 		return err
 	}
 	return writeTo(*outFile, stdout, func(w io.Writer) error { return render(w, rep) })
+}
+
+// parseReports parses the flags of a command that reads reports, and returns the reports' names. They may come
+// before the flags, as in "gpucost render report.json -o html": the flag package stops at the first argument that
+// is not a flag, so carry on past each one, up to a "--", after which everything is a report.
+func parseReports(fs *flag.FlagSet, args []string) ([]string, error) {
+	var reports []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				return nil, err
+			}
+			return nil, usageError{err}
+		}
+		rest := fs.Args()
+		if len(rest) == 0 {
+			return reports, nil
+		}
+		if read := len(args) - len(rest); read > 0 && args[read-1] == "--" {
+			return append(reports, rest...), nil
+		}
+		reports, args = append(reports, rest[0]), rest[1:]
+	}
 }
