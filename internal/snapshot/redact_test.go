@@ -238,3 +238,39 @@ func TestRedactKeysDiffer(t *testing.T) {
 		t.Error("two redactions gave the same pseudonym: the key is not random")
 	}
 }
+
+// The labels Kubernetes recommends for a workload, and those a collector adds for one, hold the name of a Helm
+// release, an app or a cluster. It need not be the name of any pod or controller, and one that no other label
+// repeats stayed in clear.
+func TestRedactLabelsThatNameAWorkload(t *testing.T) {
+	s := sample()
+	s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "scorer-0", "node": "n1", "resource": "nvidia_com_gpu"}}}
+	s.Instant["pod_owner"] = []prom.Sample{{Labels: prom.Labels{"namespace": "payments-ml", "pod": "scorer-0", "owner_kind": "StatefulSet", "owner_name": "scorer"}}}
+	s.Range["vllm_running"] = []prom.Series{{Labels: prom.Labels{
+		"__name__": "vllm:num_requests_running", "namespace": "payments-ml", "pod": "scorer-0", "engine": "0", "endpoint": "http",
+		"app": "scorer", "app_kubernetes_io_instance": "fraud-eu", "app_kubernetes_io_name": "fraud", "app_kubernetes_io_part_of": "fraud-suite",
+		"helm_sh_chart": "fraud-1.4.2", "release": "fraud-eu", "k8s_app": "fraud", "k8s_deployment_name": "fraud-eu-vllm", "k8s_cluster_name": "acme-prod",
+		"serving_kserve_io_inferenceservice": "fraud-isvc", "tenant": "acme",
+		"app_kubernetes_io_component": "server", "app_kubernetes_io_managed_by": "Helm",
+	}}}
+	s.Note(`vllm_waiting: server warning: no series for {app_kubernetes_io_instance="fraud-eu", app_kubernetes_io_name="fraud", app_kubernetes_io_component="server"}`)
+	RedactWithKey(s, []byte("k"))
+
+	var buf bytes.Buffer
+	Encode(&buf, s)
+	for _, secret := range []string{"fraud", "acme", "scorer", "payments"} {
+		if strings.Contains(buf.String(), secret) {
+			t.Errorf("the redacted snapshot still contains %q:\n%s", secret, buf.String())
+		}
+	}
+	l := s.Range["vllm_running"][0].Labels
+	if l["app_kubernetes_io_instance"] != l["release"] || l["app_kubernetes_io_name"] == l["app_kubernetes_io_instance"] || l["app"] != s.Instant["pod_owner"][0].Labels["owner_name"] {
+		t.Errorf("one name got two pseudonyms, or two got one: %v", l)
+	}
+	if !strings.Contains(strings.Join(s.Notes, "\n"), `{app_kubernetes_io_instance="`+l["app_kubernetes_io_instance"]+`"`) {
+		t.Errorf("the note names another: %v", s.Notes)
+	}
+	if l["app_kubernetes_io_component"] != "server" || l["app_kubernetes_io_managed_by"] != "Helm" || l["endpoint"] != "http" || l["engine"] != "0" {
+		t.Errorf("redaction changed labels that name nothing: %v", l)
+	}
+}
