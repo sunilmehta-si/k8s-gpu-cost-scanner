@@ -157,15 +157,19 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	pairPeak, pairKnown := map[pair]float64{}, map[pair]bool{}
 	for _, series := range s.Range["gpu_memory_used_bytes"] {
 		id := gpuID(series.Labels)
+		// A capacity of infinity is none, and would make any use of it 0%.
 		total := memTotal[id]
-		if total <= 0 {
+		if total <= 0 || !finite(total) {
 			continue
 		}
-		memKnown[id] = memKnown[id] || len(series.Points) > 0
 		key, named := podOf(series.Labels)
 		named = named && f.Pods[key] != nil
 		pr := pair{key, id}
 		for _, pt := range series.Points {
+			if !finite(pt.V) {
+				continue
+			}
+			memKnown[id] = true
 			r := pt.V / total
 			if r > memPeak[id] {
 				memPeak[id] = r

@@ -268,3 +268,35 @@ func TestInfinitePowerIsNoPower(t *testing.T) {
 		}
 	}
 }
+
+// A capacity of infinity is no capacity, and NaN is no reading of the memory in use: a pod had a known memory peak of
+// 0% from either, which reads as a GPU nothing was loaded on.
+func TestMemoryThatIsNoNumberIsNotKnown(t *testing.T) {
+	inf := math.Inf(1)
+	for name, c := range map[string]struct {
+		total float64
+		used  []float64
+		known bool
+		peak  float64
+	}{
+		"a capacity of infinity": {inf, []float64{40e9, 72e9}, false, 0},
+		"a capacity of NaN":      {nan, []float64{40e9, 72e9}, false, 0},
+		"no reading":             {80e9, []float64{nan, nan}, false, 0},
+		"one reading of three":   {80e9, []float64{nan, 40e9, inf}, true, 0.5},
+	} {
+		s, ts := newSnap(t)
+		s.Range["pod_gpu_requests"] = []prom.Series{{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1)}}
+		l := prom.Labels{"UUID": "GPU-a", "gpu": "0", "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "a"}
+		s.Range["gpu_activity"] = []prom.Series{{Labels: l, Points: points(ts, 0.1, 0.1, 0.1)}}
+		s.Instant["gpu_memory_total_bytes"] = []prom.Sample{{Labels: l, Value: c.total}}
+		var used []prom.Point
+		for i, v := range c.used {
+			used = append(used, prom.Point{T: ts[i], V: v})
+		}
+		s.Range["gpu_memory_used_bytes"] = []prom.Series{{Labels: l, Points: used}}
+		u := Build(s).Pods[PodKey{"ml", "a"}].Usage
+		if len(u.PerGPU) != 1 || u.PerGPU[0].MemoryKnown != c.known || !close(u.PerGPU[0].MemoryPeak, c.peak) || !close(u.MemoryPeak, c.peak) {
+			t.Errorf("%s: usage = %+v, want known %v and a peak of %v", name, u, c.known, c.peak)
+		}
+	}
+}
