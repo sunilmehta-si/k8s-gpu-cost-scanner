@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -528,9 +529,10 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 	if path == "" || path == "/dev/stdout" {
 		return write(stdout)
 	}
-	// CreateTemp makes the file private to its owner; a report is to be read. One that replaces a report keeps
-	// that report's permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
-	mode := os.FileMode(0o644)
+	// A new report is to be read, as far as the umask lets it be. One that replaces a report keeps that report's
+	// permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
+	replaced := false
+	var mode os.FileMode
 	if info, statErr := os.Stat(path); statErr == nil {
 		// A device or a pipe is written in place: there is nothing to rename over.
 		if !info.Mode().IsRegular() {
@@ -545,14 +547,14 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 			}()
 			return write(f)
 		}
-		mode = info.Mode().Perm()
+		replaced, mode = true, info.Mode().Perm()
 	}
 	// Through a link, the file replaced is the one the link points to: renaming over the link would leave that file
 	// as it was and take the link away.
 	if path, err = resolveLink(path); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	tmp, err := createBeside(path)
 	if err != nil {
 		return about(err, path)
 	}
@@ -566,14 +568,28 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 		tmp.Close()
 		return err
 	}
-	if err = tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
+	if replaced {
+		if err = tmp.Chmod(mode); err != nil {
+			tmp.Close()
+			return err
+		}
 	}
 	if err = tmp.Close(); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// createBeside creates a temporary file in the directory of path. os.CreateTemp would make it private to its owner,
+// and only a chmod, which the umask does not limit, could open it again.
+func createBeside(path string) (*os.File, error) {
+	for {
+		name := fmt.Sprintf(".%s.%d", filepath.Base(path), rand.Uint32())
+		f, err := os.OpenFile(filepath.Join(filepath.Dir(path), name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+		if !errors.Is(err, os.ErrExist) {
+			return f, err
+		}
+	}
 }
 
 // about makes an error about the temporary file one about the file it was to become: the first is gone by the time
