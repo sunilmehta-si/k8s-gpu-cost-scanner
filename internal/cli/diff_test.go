@@ -93,6 +93,8 @@ func TestDiffGate(t *testing.T) {
 		{[]string{"--fail-on-new", "medium"}, exitGate, "1 new finding of severity medium or above"},
 		{[]string{"--fail-over-increase", "4.5"}, exitGate, "recoverable waste grew by 5.0 GPU-hours, over the 4.5 limit"},
 		{[]string{"--fail-over-increase", "5"}, 0, ""},
+		// The strictest gate, no growth at all, was read as no gate.
+		{[]string{"--fail-over-increase", "0"}, exitGate, "recoverable waste grew by 5.0 GPU-hours, over the 0.0 limit"},
 		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},
 		{[]string{"--min-change", "-1"}, exitUsage, "must not be negative"},
 		// NaN compared false with every move, so every finding was "changed"; a NaN limit is not above zero, so the
@@ -113,6 +115,12 @@ func TestDiffGate(t *testing.T) {
 	// A gate on new findings does not trip on waste that was fixed.
 	if code, _, errOut := run("diff", "--fail-on-new", "low", "--fail-over-increase", "1", after, before); code != 0 {
 		t.Errorf("reversed: exit %d: %s", code, errOut)
+	}
+	// Nor does a limit of 0 on a report compared with itself, or on waste that differs by the rounding of its sum.
+	for _, later := range []string{after, moved(t, after, 1e-12)} {
+		if code, _, errOut := run("diff", "--fail-over-increase", "0", after, later); code != 0 {
+			t.Errorf("no growth: exit %d: %s", code, errOut)
+		}
 	}
 }
 
@@ -138,7 +146,7 @@ func TestDiffRefusesWhatIsNotAReport(t *testing.T) {
 	}
 }
 
-// moved writes a copy of a JSON report whose first finding's waste moved by delta GPU-hours.
+// moved writes a copy of a JSON report whose first finding's waste, and so the total, moved by delta GPU-hours.
 func moved(t *testing.T, path string, delta float64) string {
 	t.Helper()
 	b, err := os.ReadFile(path)
@@ -151,6 +159,8 @@ func moved(t *testing.T, path string, delta float64) string {
 	}
 	f := r["findings"].([]any)[0].(map[string]any)
 	f["waste_gpu_hours"] = f["waste_gpu_hours"].(float64) + delta
+	sum := r["summary"].(map[string]any)
+	sum["waste_gpu_hours"] = sum["waste_gpu_hours"].(float64) + delta
 	out, err := json.Marshal(r)
 	if err != nil {
 		t.Fatal(err)

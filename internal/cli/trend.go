@@ -79,7 +79,7 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 	}
 
 	latest := t.Points[len(t.Points)-1]
-	if *failOverShare > 0 && latest.WasteShare > *failOverShare {
+	if given(fs, "fail-over-share") && over(latest.WasteShare, *failOverShare) {
 		return exitErr{fmt.Errorf("budget gate: the latest report wastes %.1f%% of the GPU-hours offered, over the %.1f%% limit",
 			latest.WasteShare*100, *failOverShare*100), exitGate}
 	}

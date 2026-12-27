@@ -96,6 +96,7 @@ func TestTrendGates(t *testing.T) {
 	}{
 		{[]string{"--fail-over-share", "0.4"}, exitGate, "the latest report wastes 44.8% of the GPU-hours offered, over the 40.0% limit"},
 		{[]string{"--fail-over-share", "0.5"}, exitOK, ""},
+		{[]string{"--fail-over-share", "0"}, exitGate, "over the 0.0% limit"},
 		// The waste a day did not rise: it stayed.
 		{[]string{"--fail-on-rising", "1"}, exitOK, ""},
 		// More reports asked for than there are steps between them.

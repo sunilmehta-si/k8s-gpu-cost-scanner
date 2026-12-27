@@ -48,8 +48,8 @@ kubectl -n gpucost logs -f job/gpucost-now
 ## In CI, with a budget
 
 `--fail-over-cost`, `--fail-over-gpu-hours` and `--fail-on SEVERITY` exit 3 after printing the report when waste
-passes the limit, apart from errors (1) and usage mistakes (2). `--step-summary` appends the Markdown report to a
-file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
+passes the limit, apart from errors (1) and usage mistakes (2). A limit of 0 allows no waste at all; for no gate,
+leave the flag out. `--step-summary` appends the Markdown report to a file such as `$GITHUB_STEP_SUMMARY`. [examples/github-actions.yml](../examples/github-actions.yml) is a weekly job
 that does both, keeps each week's report as an artifact, as JSON and as an HTML page, and compares it with the
 week before ([Week over week](#week-over-week)).
 

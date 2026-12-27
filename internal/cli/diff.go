@@ -99,7 +99,7 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 			why = append(why, fmt.Sprintf("%d new %s of severity %s or above", n, noun, *failOnNew))
 		}
 	}
-	if *failOverIncrease > 0 && d.WasteGPUHours.Delta > *failOverIncrease {
+	if given(fs, "fail-over-increase") && over(d.WasteGPUHours.Delta, *failOverIncrease) {
 		why = append(why, fmt.Sprintf("recoverable waste grew by %.1f GPU-hours, over the %.1f limit", d.WasteGPUHours.Delta, *failOverIncrease))
 	}
 	if len(why) > 0 {

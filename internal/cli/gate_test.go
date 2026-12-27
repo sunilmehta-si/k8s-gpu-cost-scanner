@@ -18,6 +18,10 @@ func TestBudgetGate(t *testing.T) {
 		{[]string{"--fail-over-cost", "5"}, exitGate},
 		{[]string{"--fail-over-gpu-hours", "9.5"}, exitGate},
 		{[]string{"--fail-over-gpu-hours", "10"}, 0},
+		// "Exit 3 when waste is more than this": more than nothing, for a limit of 0, which was read as no limit.
+		{[]string{"--fail-over-cost", "0"}, exitGate},
+		{[]string{"--fail-over-gpu-hours", "0"}, exitGate},
+		{[]string{"--fail-over-gpu-hours", "0", "--skip-rule", "GPU001", "--skip-rule", "GPU004"}, 0},
 		{[]string{"--fail-on", "high"}, 0},
 		{[]string{"--fail-on", "medium"}, exitGate},
 		{[]string{"--fail-on", "critical"}, exitUsage},

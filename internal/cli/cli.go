@@ -282,6 +282,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 	if err := checkThresholds(th); err != nil {
 		return err
 	}
+	g.costGiven, g.gpuHoursGiven = given(fs, "fail-over-cost"), given(fs, "fail-over-gpu-hours")
 	if err := g.validate(); err != nil {
 		return err
 	}
@@ -299,9 +300,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return err
 		}
 	}
-	jobGiven := false
-	fs.Visit(func(f *flag.Flag) { jobGiven = jobGiven || f.Name == "pushgateway-job" })
-	if jobGiven && *pushURL == "" {
+	if given(fs, "pushgateway-job") && *pushURL == "" {
 		return usagef("--pushgateway-job needs --pushgateway: there is nowhere to push to")
 	}
 	table := price.NewTable()
