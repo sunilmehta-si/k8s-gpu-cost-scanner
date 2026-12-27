@@ -523,14 +523,16 @@ func checkThresholds(t analyze.Thresholds) error {
 // into it, so that a reader, the node exporter's textfile collector for one, sees the old report or the new one and
 // never half of either; a write that fails leaves the old report as it was.
 func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err error) {
-	if path == "" {
+	// /dev/stdout is standard output, also when the shell sent that to a file: it then reads as a regular file, and
+	// renaming over it is no way to write to it.
+	if path == "" || path == "/dev/stdout" {
 		return write(stdout)
 	}
 	// CreateTemp makes the file private to its owner; a report is to be read. One that replaces a report keeps
 	// that report's permissions: a file its owner keeps at 0600 is not opened to everyone by being rewritten.
 	mode := os.FileMode(0o644)
 	if info, statErr := os.Stat(path); statErr == nil {
-		// A device or a pipe, /dev/stdout among them, is written in place: there is nothing to rename over.
+		// A device or a pipe is written in place: there is nothing to rename over.
 		if !info.Mode().IsRegular() {
 			f, err := os.OpenFile(path, os.O_WRONLY, 0)
 			if err != nil {

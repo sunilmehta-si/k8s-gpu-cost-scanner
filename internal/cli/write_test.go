@@ -141,3 +141,23 @@ func TestWriteToFollowsALink(t *testing.T) {
 		t.Error("a link to itself was written through")
 	}
 }
+
+// /dev/stdout is standard output wherever that goes. Sent to a file by the shell, it reads as a regular file, so the
+// report was to be renamed over /dev/stdout: refused by the system, or done, for root in a container.
+func TestWriteToDevStdoutIsStandardOutput(t *testing.T) {
+	if _, err := os.Stat("/dev/stdout"); err != nil {
+		t.Skip("no /dev/stdout here")
+	}
+	f, err := os.Create(filepath.Join(t.TempDir(), "redirected"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	io.WriteString(f, "before\n")
+	if err := writeTo("/dev/stdout", f, func(w io.Writer) error { _, err := io.WriteString(w, "report\n"); return err }); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(f.Name()); string(got) != "before\nreport\n" {
+		t.Errorf("standard output has %q", got)
+	}
+}
