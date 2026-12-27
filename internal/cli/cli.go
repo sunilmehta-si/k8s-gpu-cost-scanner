@@ -446,7 +446,7 @@ func runRecord(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	fmt.Fprintf(stdout, "saved %s: %d range and %d instant signals over %s, %d notes\n",
-		*out, len(snap.Range), len(snap.Instant), snap.Window.Length(), len(snap.Notes))
+		*out, len(snap.Range), len(snap.Instant), snap.Window.LengthText(), len(snap.Notes))
 	return nil
 }
 

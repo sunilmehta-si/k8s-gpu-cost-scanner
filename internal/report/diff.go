@@ -145,7 +145,7 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 
 // sideText names one report by its window.
 func sideText(w snapshot.Window) string {
-	return fmt.Sprintf("%s window ending %s", lengthText(w), w.End.Format("2006-01-02 15:04 MST"))
+	return fmt.Sprintf("%s window ending %s", w.LengthText(), w.End.Format("2006-01-02 15:04 MST"))
 }
 
 // diffSummary is the fleet-wide rows both formats print: a label and its before and after.

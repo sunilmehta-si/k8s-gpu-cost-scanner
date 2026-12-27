@@ -50,7 +50,7 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 		return err
 	}
 	checks := diagnose(snap, fleet.Build(snap))
-	fmt.Fprintf(stdout, "gpucost doctor · %s · %s window\n\n", snap.Source, snap.Window.Length())
+	fmt.Fprintf(stdout, "gpucost doctor · %s · %s window\n\n", snap.Source, snap.Window.LengthText())
 	failed := 0
 	for _, c := range checks {
 		mark := map[string]string{"ok": "✓", "warn": "!", "fail": "✗", "skip": "-"}[c.status]

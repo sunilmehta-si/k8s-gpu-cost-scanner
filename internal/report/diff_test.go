@@ -81,7 +81,7 @@ func TestDiffTextWithoutPricesOrChanges(t *testing.T) {
 		"The same 3 findings in both reports, none changed.",
 		"unpriced",
 		"3.90 GPU-h → 3.90 GPU-h",
-		"Notes\n  - the windows differ in length (24h0m0s and 72h0m0s)",
+		"Notes\n  - the windows differ in length (1d and 3d)",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("diff lacks %q\n%s", want, got)

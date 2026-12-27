@@ -36,6 +36,18 @@ type Window struct {
 // Length is the window's duration.
 func (w Window) Length() time.Duration { return w.End.Sub(w.Start) }
 
+// LengthText is the window's length in days or hours when it is a whole number of them.
+func (w Window) LengthText() string {
+	d := w.Length()
+	if d%(24*time.Hour) == 0 {
+		return fmt.Sprintf("%dd", int(d.Hours()/24))
+	}
+	if d%time.Hour == 0 {
+		return fmt.Sprintf("%dh", int(d.Hours()))
+	}
+	return d.String()
+}
+
 // Hours is the window's length in hours.
 func (w Window) Hours() float64 { return w.Length().Hours() }
 

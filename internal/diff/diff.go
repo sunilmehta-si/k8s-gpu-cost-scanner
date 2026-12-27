@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"math"
 	"sort"
-	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
@@ -124,8 +123,9 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		WasteCost:         change(before.Summary.WasteCost, after.Summary.WasteCost),
 		New:               []analyze.Finding{}, Resolved: []analyze.Finding{}, Changed: []FindingChange{}, Models: []ModelChange{},
 	}
-	if bl, al := length(before.Window), length(after.Window); bl != al {
-		r.Notes = append(r.Notes, fmt.Sprintf("the windows differ in length (%s and %s): GPU-hours and costs are compared as they are, not per day", bl, al))
+	if before.Window.Length() != after.Window.Length() {
+		r.Notes = append(r.Notes, fmt.Sprintf("the windows differ in length (%s and %s): GPU-hours and costs are compared as they are, not per day",
+			before.Window.LengthText(), after.Window.LengthText()))
 	}
 	if after.Window.End.Before(before.Window.End) {
 		r.Notes = append(r.Notes, "the second report's window ends before the first's: give the earlier report first")
@@ -201,8 +201,6 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	r.Models = models(before, after, r.Priced)
 	return r, nil
 }
-
-func length(w snapshot.Window) time.Duration { return w.End.Sub(w.Start) }
 
 // models pairs the two reports' models by namespace, workload, model name and engine: what a report has one row
 // for.
