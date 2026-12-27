@@ -80,3 +80,23 @@ func TestScopeThatCanMatchNothingIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// A budget in money cannot be checked on a fleet nothing prices: the waste cost 0.00 and was under every budget, so
+// a job whose OpenCost had gone away, or whose --prices was dropped, passed for good.
+func TestCostGateNeedsPrices(t *testing.T) {
+	snap := fixture(t)
+	code, out, errOut := run("scan", "--snapshot", snap, "--fail-over-cost", "5")
+	if code != exitError || !strings.Contains(errOut, "--fail-over-cost: recoverable waste is 10.0 GPU-hours and none of it has a price") || !strings.Contains(out, "GPU001") {
+		t.Errorf("exit %d, want %d after the report: %s", code, exitError, errOut)
+	}
+	// Another gate that trips says so, with its own exit code.
+	if code, _, errOut := run("scan", "--snapshot", snap, "--fail-over-cost", "5", "--fail-on", "medium"); code != exitGate || !strings.Contains(errOut, "budget gate") {
+		t.Errorf("exit %d, want %d: %s", code, exitGate, errOut)
+	}
+	// No waste costs nothing at any price, and a GPU given the price of 0 has one.
+	for _, args := range [][]string{{"--skip-rule", "GPU001", "--skip-rule", "GPU004"}, {"--price", "l4=0"}} {
+		if code, _, errOut := run(append([]string{"scan", "--snapshot", snap, "--fail-over-cost", "5"}, args...)...); code != 0 {
+			t.Errorf("%v: exit %d: %s", args, code, errOut)
+		}
+	}
+}

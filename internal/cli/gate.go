@@ -72,9 +72,27 @@ func (g gate) check(r *analyze.Report) error {
 		}
 	}
 	if len(why) == 0 {
+		if g.costGiven && !wastePriced(r) {
+			return exitErr{fmt.Errorf("--fail-over-cost: recoverable waste is %.1f GPU-hours and none of it has a price, so the budget cannot be checked: "+
+				"give prices with --prices or --price, or limit the GPU-hours with --fail-over-gpu-hours", s.WasteGPUHours), exitError}
+		}
 		return nil
 	}
 	return exitErr{fmt.Errorf("budget gate: %s", strings.Join(why, "; ")), exitGate}
+}
+
+// wastePriced reports whether any of the report's waste has a price. A report with no waste needs none.
+func wastePriced(r *analyze.Report) bool {
+	waste := false
+	for _, f := range r.Findings {
+		if f.WasteGPUHours > 0 {
+			waste = true
+			if f.Priced || f.WasteCost > 0 {
+				return true
+			}
+		}
+	}
+	return !waste
 }
 
 // appendSummary appends the Markdown report to a file, such as GitHub Actions' $GITHUB_STEP_SUMMARY.
