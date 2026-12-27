@@ -545,6 +545,11 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 		}
 		mode = info.Mode().Perm()
 	}
+	// Through a link, the file replaced is the one the link points to: renaming over the link would leave that file
+	// as it was and take the link away.
+	if path, err = resolveLink(path); err != nil {
+		return err
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
@@ -566,4 +571,30 @@ func writeTo(path string, stdout io.Writer, write func(io.Writer) error) (err er
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
+}
+
+// resolveLink returns the file a path leads to when its last part is a symbolic link, whether that file exists yet
+// or not, and the path itself otherwise.
+func resolveLink(path string) (string, error) {
+	for range 40 {
+		info, err := os.Lstat(path)
+		if err != nil || info.Mode()&os.ModeSymlink == 0 {
+			return path, nil // what is wrong with it, if anything, shows when it is written
+		}
+		target, err := os.Readlink(path)
+		if err != nil {
+			return "", err
+		}
+		if !filepath.IsAbs(target) {
+			// From the directory the link is in, which may be reached through a link of its own: ".." in the
+			// target goes up from the real one.
+			dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+			if err != nil {
+				return "", err
+			}
+			target = filepath.Join(dir, target)
+		}
+		path = target
+	}
+	return "", fmt.Errorf("%s: too many links", path)
 }

@@ -94,3 +94,50 @@ func TestWriteToStdoutAndDevices(t *testing.T) {
 		t.Error("a missing directory is no error")
 	}
 }
+
+// A report published under a fixed name through a link, latest.json to the day's file, is written where the link
+// points. The new report was renamed over the link itself: the target kept the old report for whoever reads it, and
+// the link was gone.
+func TestWriteToFollowsALink(t *testing.T) {
+	report := func(w io.Writer) error { _, err := io.WriteString(w, "new report\n"); return err }
+	for name, there := range map[string]bool{"a target that exists": true, "a target not written yet": false} {
+		dir := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(dir, "shared", "data"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(dir, "shared", "data", "report.json")
+		if there {
+			if err := os.WriteFile(target, []byte("old report\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		// Two links, relative to where they stand, the first in a directory that is a link itself.
+		link := filepath.Join(dir, "pub", "latest.json")
+		for from, to := range map[string]string{filepath.Join(dir, "pub"): filepath.Join("shared", "data"), filepath.Join(dir, "shared", "data", "latest.json"): filepath.Join("..", "current.json"),
+			filepath.Join(dir, "shared", "current.json"): filepath.Join("data", "report.json")} {
+			if err := os.Symlink(to, from); err != nil {
+				t.Skip("no symbolic links here:", err)
+			}
+		}
+		if err := writeTo(link, io.Discard, report); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got, _ := os.ReadFile(target); string(got) != "new report\n" {
+			t.Errorf("%s: the target reads %q", name, got)
+		}
+		if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+			t.Errorf("%s: the link was replaced by a file: %v %v", name, info, err)
+		}
+		if info, err := os.Stat(target); there && (err != nil || info.Mode().Perm() != 0o600) && runtime.GOOS != "windows" {
+			t.Errorf("%s: the target's permissions are %v", name, info.Mode().Perm())
+		}
+	}
+	// A link that leads back to itself leads nowhere.
+	loop := filepath.Join(t.TempDir(), "loop")
+	if err := os.Symlink("loop", loop); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeTo(loop, io.Discard, report); err == nil {
+		t.Error("a link to itself was written through")
+	}
+}
