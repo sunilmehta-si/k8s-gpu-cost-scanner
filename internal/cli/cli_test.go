@@ -425,3 +425,15 @@ func TestTokenFromTheEnvironmentIsTrimmed(t *testing.T) {
 		t.Errorf("exit %d, Authorization %q: %s", code, seen, errOut)
 	}
 }
+
+// A --header without its colon is refused, and it is a header with a token in it as often as not: the refusal, which
+// goes to the job's log, quoted it whole.
+func TestARefusedHeaderIsNotPrinted(t *testing.T) {
+	token := "tok" + "en-value"
+	for _, h := range []string{"Authorization=Bearer " + token, "Bearer " + token, ": " + token} {
+		code, _, errOut := run("scan", "--prometheus", "http://prometheus.invalid:9090", "--header", "X-Scope-OrgID: a", "--header", h)
+		if code != exitUsage || strings.Contains(errOut, token) || !strings.Contains(errOut, "--header number 2: want Name: value") {
+			t.Errorf("%q: exit %d: %s", h, code, errOut)
+		}
+	}
+}

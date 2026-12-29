@@ -164,10 +164,11 @@ func (c *connFlags) client() (*prom.Client, error) {
 	if c.tokenFile != "" {
 		opts = append(opts, prom.WithBearerTokenFile(c.tokenFile))
 	}
-	for _, h := range c.headers {
+	for i, h := range c.headers {
 		name, value, ok := strings.Cut(h, ":")
 		if !ok || strings.TrimSpace(name) == "" {
-			return nil, usagef("--header %q: want Name: value", h)
+			// Not quoted: a header is where a token goes.
+			return nil, usagef("--header number %d: want Name: value", i+1)
 		}
 		opts = append(opts, prom.WithHeader(strings.TrimSpace(name), strings.TrimSpace(value)))
 	}
