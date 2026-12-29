@@ -207,6 +207,13 @@ func Decode(r io.Reader) (*Snapshot, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("decode snapshot: %w", err)
 	}
+	// Read on to the end of the file, where gzip checks what it gave against its checksum.
+	var syntax *json.SyntaxError
+	if _, err := dec.Token(); err == nil || errors.As(err, &syntax) {
+		return nil, errors.New("decode snapshot: there is more after the snapshot: a file holds one")
+	} else if err != io.EOF {
+		return nil, fmt.Errorf("decode snapshot: the file is damaged or incomplete: %w", err)
+	}
 	switch {
 	case s.Version == 0:
 		return nil, errors.New("not a gpucost snapshot: no version")
