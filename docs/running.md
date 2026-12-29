@@ -158,7 +158,8 @@ Windows of different lengths compare by the day and as a share of the GPU-hours 
 writes the trend for a job summary, `-o csv` one row for each report for a spreadsheet, and `-o json` everything
 (schema `gpucost.trend/v1`). In CI, `--fail-over-share 0.2` exits 3 when the latest report wastes more than a
 fifth of the GPU-hours offered, and `--fail-on-rising 3` when the waste a day rose in each of the last three
-reports.
+reports. With waste and no GPU-hours offered, because no allocatable GPUs were scraped, `--fail-over-share` is an
+error, exit 1.
 
 ## Offline, and shared
 

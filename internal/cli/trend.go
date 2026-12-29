@@ -93,5 +93,9 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 				n, t.Points[len(t.Points)-n-1].WastePerDay, latest.WastePerDay), exitGate}
 		}
 	}
+	if given(fs, "fail-over-share") && latest.OfferedGPUHours <= 0 && latest.WasteGPUHours > 0 {
+		return exitErr{fmt.Errorf("--fail-over-share: the latest report wastes %.1f GPU-hours and has no GPU-hours offered to take a share of, so the limit cannot be "+
+			"checked: scrape kube_node_status_allocatable", latest.WasteGPUHours), exitError}
+	}
 	return nil
 }

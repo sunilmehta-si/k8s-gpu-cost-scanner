@@ -136,6 +136,24 @@ func TestTrendRoundingIsNoRise(t *testing.T) {
 	}
 }
 
+// Without kube_node_status_allocatable a report has the pods' waste and no GPU-hours offered: its share was 0, under
+// any limit, and the gate passed on a fleet it knew nothing of.
+func TestTrendShareOfNothingOfferedIsNoPass(t *testing.T) {
+	before, after := reports(t)
+	bare := func(waste float64) string {
+		return changeReport(t, shiftWindow(t, after, 24), func(r *analyze.Report) {
+			r.Summary.OfferedGPUHours, r.Summary.WasteGPUHours = 0, waste
+		})
+	}
+	code, out, errOut := run("trend", "--fail-over-share", "0.2", before, bare(5))
+	if code != exitError || !strings.Contains(errOut, "--fail-over-share: the latest report wastes 5.0 GPU-hours and has no GPU-hours offered") || !strings.Contains(out, "→ n/a of the GPU-hours offered") {
+		t.Errorf("exit %d, stderr %q\n%s", code, errOut, out)
+	}
+	if code, _, errOut := run("trend", "--fail-over-share", "0.2", before, bare(0)); code != exitOK {
+		t.Errorf("a report without waste: exit %d, stderr %q", code, errOut)
+	}
+}
+
 // changeReport copies a JSON report with a change made to it.
 func changeReport(t *testing.T, path string, change func(*analyze.Report)) string {
 	t.Helper()
