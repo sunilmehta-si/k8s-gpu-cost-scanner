@@ -21,8 +21,10 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 		return n
 	}
 	for _, p := range f.Pods {
-		if p.Node != "" {
-			node(p.Node)
+		for name := range p.NodeShares() {
+			if name != "" {
+				node(name)
+			}
 		}
 	}
 	for _, g := range f.GPUs {
