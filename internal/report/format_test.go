@@ -58,3 +58,24 @@ func TestWrap(t *testing.T) {
 		t.Errorf("truncate = %q", got)
 	}
 }
+
+// The figures the caller gave are printed as given: electricity is priced to a tenth of a cent and finer, and a clean
+// grid's intensity is a few grams. Rounded to cents, the line did not add up: 1,000 kWh at 0.085 was "$85.00 of
+// electricity at $0.09/kWh".
+func TestEnergyLinesPrintTheRatesAsGiven(t *testing.T) {
+	for _, c := range []struct {
+		price, carbon float64
+		want          string
+	}{
+		{0.085, 385, "385.0 kg CO2e at 385 g CO2e/kWh; $85.00 of electricity at $0.085/kWh"},
+		{0.0042, 0.4, "0.4 kg CO2e at 0.4 g CO2e/kWh; $4.20 of electricity at $0.0042/kWh"},
+		{0.1, 24.5, "24.5 kg CO2e at 24.5 g CO2e/kWh; $100.00 of electricity at $0.10/kWh"},
+	} {
+		r := sampleReport()
+		r.Summary.CarbonIntensity, r.Summary.EmissionsKg = c.carbon, c.carbon
+		r.Summary.EnergyPrice, r.Summary.EnergyCost = c.price, 1000*c.price
+		if got := strings.Join(energyLines(r), "; "); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+}

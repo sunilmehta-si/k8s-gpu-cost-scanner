@@ -22,8 +22,10 @@ Summing per step, not averaging, matters: a pod that ran for one hour of a day c
 worth. The sum is a Riemann sum, so a pod's first and last steps can be off by up to one step each.
 
 A **MIG slice** counts as its share of the physical GPU's compute: `3g.40gb` on an A100 or H100 is 3/7 of a GPU, on
-an A30 a profile's slices are out of 4. When the GPU model is unknown, 7 is assumed and the report says so (blind
-spot B004). These **GPU-equivalent hours** are the unit prices and waste are counted in.
+an A30 or an RTX PRO 6000 a profile's slices are out of 4. When the GPU model is unknown, 7 is assumed and the
+report says so (blind spot B004). A node that hands its slices out as `nvidia.com/gpu` (the device plugin's `single`
+MIG strategy) is told by its `nvidia.com/gpu.product` label, which names the profile, when kube-state-metrics exports
+it. These **GPU-equivalent hours** are the unit prices and waste are counted in.
 
 A node's **offered GPU-hours** are its allocatable GPUs (`kube_node_status_allocatable`) summed the same way.
 
@@ -47,8 +49,8 @@ kube-state-metrics, for the devices of NVIDIA's DRA driver (`driver="gpu.nvidia.
   they are. NVIDIA's driver lists more devices than the node has GPUs when it publishes MIG devices, with dynamic
   MIG on (every GPU and every way to partition it) and with passthrough on (every GPU twice). So the count is
   capped at the physical GPUs the DCGM exporter reports on the node. On a node the exporter reports no GPU of,
-  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004), and the report says
-  so.
+  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004) nor taken for free
+  (GPU009), and the report says so.
 - **Activity.** The DCGM exporter names the pod on a GPU allocated through a claim when it runs with
   `--kubernetes-enable-dra`. It repeats a shared GPU's series for each pod that shares it, and the pods split the
   GPU's power between them.
@@ -120,7 +122,7 @@ The [findings reference](findings.md) has each rule's exact test.
 | 4 | GPU002 no traffic | all the pod's GPU-hours |
 | 5 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
 | 6 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
+| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, less hours already counted, when its other GPUs were busy |
 | 8 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
 | 9 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
 | 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
@@ -189,7 +191,8 @@ reported, and MIG slices are not judged.
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
 need is the most needed at any step; every replica beyond it, at any step, is waste. KV cache use is the capacity
 measure because an LLM server runs out of KV cache before it runs out of compute. A workload that queued a request
-at any replica, or lacks KV data on more than a fifth of its steps, is not judged.
+at any replica, or lacks KV data on more than a fifth of the steps its replicas held GPUs, one that reported nothing
+among them, is not judged.
 
 **Per month.** Under the total the report gives the waste at the window's rate over a month of 730 hours: the
 window's waste times 730 over the window's hours. It is a rate, not a forecast: a day's scan of a fleet with a

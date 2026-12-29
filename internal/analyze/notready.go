@@ -71,10 +71,15 @@ func (a *analysis) notReady() {
 				"that a failed start is restarted instead of waiting. If the pod stops being ready under load, " +
 				"read what its readiness probe checks."
 		}
-		a.claimPod(p, Finding{
+		taken := a.claimPod(p, Finding{
 			Rule: "GPU013", Slug: "not-ready", Title: "Pod held GPUs while not ready",
 			Evidence: ev, Recommendation: fix,
 		}, hours)
+		steps := map[int64]float64{}
+		for _, t := range r.NotReady {
+			steps[t] = 1
+		}
+		a.countSteps(p, steps, taken)
 	}
 }
 

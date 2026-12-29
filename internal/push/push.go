@@ -56,11 +56,30 @@ func Metrics(ctx context.Context, client *http.Client, base, job string, body []
 		return err
 	}
 	req.Header.Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
-	resp, err := client.Do(req)
+	// A 307 or 308 is followed with the same PUT. For a 301, 302 or 303 the client would send a GET without the metrics,
+	// and the answer to that, a login page's 200 for one, says nothing of a push.
+	putting := *client
+	putting.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		if next.Method != http.MethodPut {
+			return http.ErrUseLastResponse
+		}
+		if client.CheckRedirect != nil {
+			return client.CheckRedirect(next, via)
+		}
+		if len(via) >= 10 {
+			return errors.New("stopped after 10 redirects")
+		}
+		return nil
+	}
+	resp, err := putting.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if to, lerr := resp.Location(); lerr == nil && resp.StatusCode/100 == 3 {
+		return fmt.Errorf("%s answered %s: a redirect to %s, and nothing was pushed: give the Pushgateway's own URL",
+			prom.Redact(target), resp.Status, prom.Redact(to.String()))
+	}
 	// 200 is a push taken; 202 one queued, by a Pushgateway run without its consistency check.
 	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusAccepted {
 		return nil

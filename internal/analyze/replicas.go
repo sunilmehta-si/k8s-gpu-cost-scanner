@@ -11,8 +11,17 @@ import (
 // the replicas needed are the KV cache in use across all replicas divided by KVTarget, rounded up; the workload's
 // peak need is the most needed at any step. Replicas beyond that peak, at any time, were never needed. A workload
 // that queued requests at any point is left alone: it may have needed every replica it had.
+//
+// The replicas needed at a step are taken to be those earlier rules counted least of: when the idle-stretch rule has
+// a night's hours of all three replicas, or the no-traffic rule all of one's, what is left of the others is not all
+// excess, for one of them was still needed.
 func (a *analysis) overprovisioned() {
 	stepHours := a.f.Window.StepHours()
+	// The hours the pods of each workload held GPUs, the ones that reported no engine among them.
+	held := map[string]float64{}
+	for _, p := range a.pods() {
+		held[p.Workload.String()] += p.RunningHours
+	}
 	for _, g := range a.servingGroups(false) {
 		name := g.name
 		if len(g.pods) < 2 {
@@ -20,7 +29,7 @@ func (a *analysis) overprovisioned() {
 		}
 		queued, kvKnown := false, true
 		steps := map[int64]bool{}
-		gpusPerPod, heldSteps := 0.0, 0.0
+		gpusPerPod, heldHours, kvSteps := 0.0, 0.0, 0
 		for _, p := range g.pods {
 			if p.Engine.Waiting.Max > 0 {
 				queued = true
@@ -28,20 +37,25 @@ func (a *analysis) overprovisioned() {
 			if !p.Engine.KV.Measured() || float64(p.Engine.KV.N) < 0.8*float64(len(p.Engine.Steps)) {
 				kvKnown = false
 			}
+			kvSteps += p.Engine.KV.N
 			for _, t := range p.Engine.Timeline() {
 				steps[t] = true
 			}
 			eq, _ := a.f.GPUEquivalents(p)
 			gpusPerPod += eq
-			heldSteps += p.RunningHours
+			heldHours += p.RunningHours
 		}
-		if queued || !kvKnown || heldSteps == 0 {
+		// A replica that reported nothing, or for a part of its time, may be the one that needed the others.
+		if under(float64(kvSteps)*stepHours, 0.8*held[name]) {
+			kvKnown = false
+		}
+		if queued || !kvKnown || heldHours == 0 {
 			continue
 		}
-		gpusPerPod /= heldSteps
+		gpusPerPod /= heldHours
 
 		peakNeed, peakKV, maxReplicas := 1, 0.0, 0
-		replicaSteps := map[int64]int{}
+		left := map[int64][]float64{}
 		for t := range steps {
 			sum, n := 0.0, 0
 			for _, p := range g.pods {
@@ -49,11 +63,11 @@ func (a *analysis) overprovisioned() {
 					continue
 				}
 				n++
+				left[t] = append(left[t], a.leftAt(p, t))
 				if l, ok := p.Engine.Steps[t]; ok && l.HasKV {
 					sum += l.KV
 				}
 			}
-			replicaSteps[t] = n
 			if n > maxReplicas {
 				maxReplicas = n
 			}
@@ -66,10 +80,13 @@ func (a *analysis) overprovisioned() {
 		}
 		// Step by step in order: the hours are a sum of floats, and a map is walked in a different order each run.
 		excess := 0.0
-		for _, t := range slices.Sorted(maps.Keys(replicaSteps)) {
-			if n := replicaSteps[t]; n > peakNeed {
-				excess += float64(n-peakNeed) * gpusPerPod * stepHours
+		for _, t := range slices.Sorted(maps.Keys(left)) {
+			slices.Sort(left[t])
+			spare := 0.0
+			for _, share := range left[t][:max(0, len(left[t])-peakNeed)] {
+				spare += share
 			}
+			excess += spare * gpusPerPod * stepHours
 		}
 		// With --min-hours 0 too: no replica too many is no finding.
 		if under(excess, a.t.MinHours) || excess <= 0 {

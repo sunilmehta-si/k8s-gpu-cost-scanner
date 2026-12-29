@@ -25,6 +25,8 @@ func TestBudgetGate(t *testing.T) {
 		{[]string{"--fail-on", "high"}, 0},
 		{[]string{"--fail-on", "medium"}, exitGate},
 		{[]string{"--fail-on", "critical"}, exitUsage},
+		// An unset variable in "--fail-on $SEVERITY": no severity was read as no gate, and the job passed.
+		{[]string{"--fail-on", ""}, exitUsage},
 		// NaN is not above zero, so a NaN limit switched the gate off and the job passed; an infinite one could
 		// never trip.
 		{[]string{"--fail-over-cost", "NaN"}, exitUsage},

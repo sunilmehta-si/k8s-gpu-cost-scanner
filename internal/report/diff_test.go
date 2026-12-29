@@ -9,6 +9,7 @@ import (
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/diff"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/trend"
 )
 
 // sampleDiff compares the sample report with the same fleet a week later: the stranded node smaller, the notebook
@@ -201,5 +202,68 @@ func TestDiffListsAcceptedApart(t *testing.T) {
 	}
 	if !strings.Contains(md.String(), "### Accepted since, not resolved") || !strings.Contains(md.String(), "| until 2027-01-31: launch headroom |") {
 		t.Errorf("markdown:\n%s", md.String())
+	}
+}
+
+// With prices in one report only, the comparison is in GPU-hours and has no currency of its own. The Markdown gave a
+// resolved finding its cost all the same, the euros of the earlier report as the dollars of the later.
+func TestDiffWithoutPricesOnBothSidesShowsNoCost(t *testing.T) {
+	before, after := sampleReport(), sampleReport()
+	before.Currency = "EUR"
+	after.Summary.PricedShare = 0
+	after.Findings = nil
+	after.Accepted = []analyze.AcceptedFinding{{Finding: before.Findings[1]}}
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, write := range map[string]func(*bytes.Buffer) error{
+		"table": func(b *bytes.Buffer) error { return DiffText(b, d) }, "markdown": func(b *bytes.Buffer) error { return DiffMarkdown(b, d) },
+	} {
+		var buf bytes.Buffer
+		if err := write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		if out := buf.String(); strings.ContainsAny(out, "$€") || strings.Contains(out, "EUR") || !strings.Contains(out, "144.0 GPU-h") {
+			t.Errorf("%s: a cost, or no GPU-hours:\n%s", name, out)
+		}
+	}
+}
+
+// A node without a price in a fleet that has prices: the reports call its model and its waste unpriced, and the
+// comparison called them free, "$0.00 → $0.00".
+func TestDiffAndTrendOfWhatHasNoPrice(t *testing.T) {
+	before, after := sampleReport(), sampleReport()
+	after.Window.Start, after.Window.End = after.Window.Start.Add(7*24*time.Hour), after.Window.End.Add(7*24*time.Hour)
+	for i, r := range []*analyze.Report{before, after} {
+		r.Findings = r.Findings[:1]
+		r.Findings[0].WasteGPUHours, r.Findings[0].WasteCost, r.Findings[0].Priced = 48+float64(i)*20, 0, false
+		m := r.Models[0]
+		m.Cost, m.Priced, m.CostPerMillionTokens = 0, false, 0
+		gone := m
+		gone.Model = []string{"left", "came"}[i]
+		r.Models = []analyze.ModelCost{m, gone}
+	}
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var text, md bytes.Buffer
+	DiffText(&text, d)
+	DiffMarkdown(&md, d)
+	for name, out := range map[string]string{"table": text.String(), "markdown": md.String()} {
+		_, body, _ := strings.Cut(out, "Changed")
+		if strings.Contains(body, "$") || strings.Count(body, "unpriced") != 3 || !strings.Contains(body, "48.0 → 68.0 GPU-hours (+20.0)") {
+			t.Errorf("%s: want no money and three unpriced models:\n%s", name, body)
+		}
+	}
+	tr, err := trend.Build([]*analyze.Report{before, after})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tt bytes.Buffer
+	TrendText(&tt, tr)
+	if _, standing, _ := strings.Cut(tt.String(), "Standing findings"); strings.Contains(standing, "$") || !strings.Contains(standing, "68.0 GPU-hours now · 116.0 in all\n") {
+		t.Errorf("trend:\n%s", standing)
 	}
 }

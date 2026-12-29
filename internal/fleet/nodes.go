@@ -21,8 +21,10 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 		return n
 	}
 	for _, p := range f.Pods {
-		if p.Node != "" {
-			node(p.Node)
+		for name := range p.NodeShares() {
+			if name != "" {
+				node(name)
+			}
 		}
 	}
 	for _, g := range f.GPUs {
@@ -53,7 +55,11 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 		if n.InstanceType == "" {
 			n.InstanceType = smp.Labels["label_node_kubernetes_io_instance_type"]
 		}
-		n.SlotShare = slotShare(smp.Labels, n.Offered["nvidia_com_gpu"])
+		// A node whose labels changed in the window has a sample for each set of them: a node that joined in it was
+		// first without the sharing labels GPU Feature Discovery adds. The set that says the GPUs are shared counts.
+		if share := slotShare(smp.Labels, n.Offered["nvidia_com_gpu"]); n.SlotShare <= 0 || share < n.SlotShare {
+			n.SlotShare = share
+		}
 		if n.Pool == "" {
 			n.Pool = poolOf(smp.Labels)
 		}
@@ -79,7 +85,21 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 // slotShare reads GPU Feature Discovery's labels: with time-slicing or MPS, each physical GPU is advertised as
 // several nvidia.com/gpu replicas. The physical count over the allocatable slots is the share of a GPU one slot
 // is; without the count, one over the replicas. Without a sharing strategy, a slot is a whole GPU.
+//
+// Under the device plugin's single MIG strategy a node's slices of one profile are advertised as nvidia.com/gpu too,
+// and only the product label ("NVIDIA-A100-SXM4-40GB-MIG-1g.5gb") says so: a slot is then the slice's share.
 func slotShare(l map[string]string, slots float64) float64 {
+	share := replicaShare(l, slots)
+	product := l["label_nvidia_com_gpu_product"]
+	// With time-slicing on, GPU Feature Discovery adds -SHARED to the product.
+	if m, ok := gpu.ParseMIG(strings.TrimSuffix(product, "-SHARED")); ok {
+		slice, _ := m.Share(gpu.Normalize(product))
+		share *= slice
+	}
+	return share
+}
+
+func replicaShare(l map[string]string, slots float64) float64 {
 	switch l["label_nvidia_com_gpu_sharing_strategy"] {
 	case "time-slicing", "mps":
 	default:

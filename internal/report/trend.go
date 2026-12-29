@@ -80,19 +80,23 @@ func trendHeadline(t *trend.Result) (perDay, share string) {
 		m := func(v float64) string { return money(v, t.Currency) }
 		perDay += fmt.Sprintf(" · %s → %s (%s)", m(first.WasteCostPerDay), m(last.WasteCostPerDay), signed(last.WasteCostPerDay-first.WasteCostPerDay, m))
 	}
-	share = fmt.Sprintf("%s → %s of the GPU-hours offered", pct(first.WasteShare), pct(last.WasteShare))
+	share = fmt.Sprintf("%s → %s of the GPU-hours offered", wastedShare(first), wastedShare(last))
 	return perDay, share
 }
 
+// wastedShare is a report's waste as a share of the GPU-hours offered, or n/a for one that has none to compare with.
+func wastedShare(p trend.Point) string { return share(p.WasteGPUHours, p.OfferedGPUHours) }
+
 // standingText is how long a finding has stood and what it has wasted in that time.
 func standingText(s trend.Standing, t *trend.Result) string {
+	priced := t.Priced && s.Priced
 	out := fmt.Sprintf("%s, since %s · %s GPU-hours now", plural(s.Reports, "report"), s.Since.UTC().Format("2006-01-02"), hours(s.WasteGPUHours))
 	if s.Reports > 1 {
 		out += fmt.Sprintf(" · %s in all", hours(s.TotalGPUHours))
-		if t.Priced {
+		if priced {
 			out += " (" + money(s.TotalCost, t.Currency) + ")"
 		}
-	} else if t.Priced {
+	} else if priced {
 		out += " (" + money(s.WasteCost, t.Currency) + ")"
 	}
 	return out
@@ -115,7 +119,7 @@ func TrendText(w io.Writer, t *trend.Result) error {
 			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
-			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, pct(p.WasteShare), p.Findings)
+			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -173,7 +177,7 @@ func TrendMarkdown(w io.Writer, t *trend.Result) error {
 			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
 		}
 		b.printf("| %s | %s | %s | %s | %s | %s | %s | %s | %d |\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
-			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, pct(p.WasteShare), p.Findings)
+			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
 	}
 	if len(t.Rules) > 0 {
 		b.printf("\n### Waste by rule, GPU-hours a day\n\n| Rule | What | First | Latest | Change |\n|---|---|---|---|---|\n")

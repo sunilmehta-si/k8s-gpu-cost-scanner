@@ -39,21 +39,24 @@ func (a *analysis) nodes() []NodeUse {
 		by[n.Name] = u
 	}
 	measured, active := map[string]float64{}, map[string]float64{}
-	// Every pod counts on its node: a node's GPUs are shared by all namespaces.
+	// Every pod counts on its node: a node's GPUs are shared by all namespaces. One replaced on another node under
+	// the same name counts on each, for the hours it held GPUs there.
 	for _, p := range a.f.SortedPods() {
-		u := by[p.Node]
-		if u == nil {
-			continue
-		}
 		eq, _ := a.f.GPUEquivalents(p)
-		u.Pods++
-		u.RequestedGPUHours += eq
-		if p.Usage.Activity.Measured() {
-			m := eq * p.Usage.Coverage
-			measured[p.Node] += m
-			active[p.Node] += m * p.Usage.Activity.Avg
+		for node, share := range p.NodeShares() {
+			u := by[node]
+			if u == nil {
+				continue
+			}
+			u.Pods++
+			u.RequestedGPUHours += eq * share
+			if p.Usage.Activity.Measured() {
+				m := eq * share * p.Usage.Coverage
+				measured[node] += m
+				active[node] += m * p.Usage.Activity.Avg
+			}
+			u.WasteGPUHours += a.claimed[p.Key] * share
 		}
-		u.WasteGPUHours += a.claimed[p.Key]
 	}
 	for _, fd := range a.findings {
 		if fd.Rule == "GPU004" {

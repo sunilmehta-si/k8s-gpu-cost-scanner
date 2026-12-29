@@ -219,3 +219,44 @@ func TestAcceptedIsNotResolved(t *testing.T) {
 		t.Errorf("resolved = %d findings, %v GPU-hours a day: want the notebook alone, 24", got.Resolved, got.ResolvedPerDay)
 	}
 }
+
+// A report made without prices is in the default currency, dollars, whatever the fleet pays in. As the latest of a
+// trend it made dollars of the euros the earlier reports are priced in.
+func TestCurrencyIsThePricedReports(t *testing.T) {
+	d1, d2 := rep(1, 24, finding("GPU004", "node/gpu-a", 48)), rep(2, 24, finding("GPU004", "node/gpu-a", 48))
+	d1.Currency, d2.Summary.PricedShare = "EUR", 0
+	for _, rs := range [][]*analyze.Report{{d1, d2}, {d2, d1}} {
+		got, err := Build(rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Currency != "EUR" || got.Priced || !got.Points[0].Priced {
+			t.Errorf("currency = %s, priced %v", got.Currency, got.Priced)
+		}
+	}
+}
+
+// A week scanned every day is in seven reports: added up over them, an idle GPU wasted 1,176 GPU-hours in the 312 it
+// was there. The sum is what the reports give, and it was given without a word on what it counts.
+func TestOverlappingWindowsAreNoted(t *testing.T) {
+	var daily []*analyze.Report
+	for day := 10; day < 17; day++ {
+		daily = append(daily, rep(day, 168, finding("GPU001", "dev/Pod/notebook", 168)))
+	}
+	got, err := Build(daily)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Standing[0].TotalGPUHours != 1176 {
+		t.Errorf("total = %g", got.Standing[0].TotalGPUHours)
+	}
+	if len(got.Notes) != 1 || !strings.Contains(got.Notes[0], "the windows overlap") {
+		t.Errorf("notes = %q", got.Notes)
+	}
+	// A job that starts a few minutes earlier or later than the day before is no overlap to speak of.
+	a, b := rep(1, 24, finding("GPU001", "dev/Pod/notebook", 24)), rep(2, 24, finding("GPU001", "dev/Pod/notebook", 24))
+	b.Window.Start, b.Window.End = b.Window.Start.Add(-5*time.Minute), b.Window.End.Add(-5*time.Minute)
+	if got, err := Build([]*analyze.Report{a, b}); err != nil || len(got.Notes) != 0 {
+		t.Errorf("five minutes: notes = %q, err = %v", got.Notes, err)
+	}
+}

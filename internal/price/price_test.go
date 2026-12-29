@@ -275,3 +275,26 @@ func TestCSVWithAColumnTwiceIsRefused(t *testing.T) {
 		}
 	}
 }
+
+// docs/pricing.md says which GPUs divide into 4 compute slices, "the other MIG-capable GPUs into 7": a GPU the code
+// divides by 4 and the page does not name is priced at nearly twice what the page says.
+func TestPricingDocNamesTheGPUsOfFourSlices(t *testing.T) {
+	b, err := os.ReadFile("../../docs/pricing.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, product := range map[string]gpu.Product{"A30": "a30", "RTX PRO 6000": "rtx-pro-6000"} {
+		if share, known := (gpu.MIG{Compute: 1}).Share(product); share != 0.25 || !known {
+			t.Errorf("a slice of a %s is %v of it", name, share)
+		}
+		line := ""
+		for _, l := range strings.Split(string(b), "\n") {
+			if strings.Contains(l, "4 compute slices") {
+				line = l
+			}
+		}
+		if !strings.Contains(line, name) {
+			t.Errorf("docs/pricing.md does not say a %s divides into 4 slices: %q", name, line)
+		}
+	}
+}

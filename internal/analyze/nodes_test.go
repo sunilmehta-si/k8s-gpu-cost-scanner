@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
@@ -203,5 +204,39 @@ func TestNoPoolsWithoutLabels(t *testing.T) {
 		if r := scenarioReport(t, name); len(r.Pools) != 0 {
 			t.Errorf("%s: pools = %+v", name, r.Pools)
 		}
+	}
+}
+
+// A StatefulSet's pod that ran on n1 for six hours and, replaced, on n2 for five: each node had one GPU in use then
+// and free for the rest. All eleven hours on n2 made n1 a node nobody used for six hours it was in use, and n2 one
+// with nothing free.
+func TestPodThatMovedCountsOnEachNode(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.node("n2", "", 1)
+	w.pod("ml", "llama-0", "n1", "", 1, func(i int) bool { return i < 6 })
+	w.pod("ml", "llama-0", "n2", "", 1, func(i int) bool { return i >= 6 })
+	w.activity("ml", "llama-0", "GPU-1", constant(0.8))
+	// Waiting all along for a GPU: n2 has one free until the pod moves there, and n1 one from then on.
+	w.unschedulable("ml", "train-0", "", 1, always)
+	r := w.run()
+	want := map[string]float64{"node/n1": 5, "node/n2": 6}
+	got := findings(r, "GPU004")
+	if len(got) != 2 {
+		t.Fatalf("stranded = %+v", got)
+	}
+	for _, f := range got {
+		if !near(f.WasteGPUHours, want[f.Target]) {
+			t.Errorf("%s: %v GPU-hours no pod requested, want %v", f.Target, f.WasteGPUHours, want[f.Target])
+		}
+	}
+	for _, n := range r.Nodes {
+		if !near(n.RequestedGPUHours+want["node/"+n.Node], 11) || n.Pods != 1 || !near(n.MeasuredGPUHours, n.RequestedGPUHours) {
+			t.Errorf("%s = %+v", n.Node, n)
+		}
+	}
+	un := findings(r, "GPU009")
+	if len(un) != 1 || !strings.Contains(strings.Join(un[0].Evidence, "\n"), "(n2, up to 1)") {
+		t.Errorf("unschedulable = %+v", un)
 	}
 }

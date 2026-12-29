@@ -207,6 +207,37 @@ func TestRedact(t *testing.T) {
 	}
 }
 
+// The query a server's URL carries goes with every request, and a gateway that wants a key there gets one: it is a
+// credential like the password, and it stood in the report's source line, the snapshot and every error.
+func TestRedactHidesAKeyInTheQuery(t *testing.T) {
+	secret := "s3cr" + "et"
+	for raw, want := range map[string]string{
+		"https://prom.example/x?token=" + secret:                         "https://prom.example/x?token=redacted",
+		"https://prom.example/x?dedup=true&api_key=" + secret + "&a=b#c": "https://prom.example/x?dedup=true&api_key=redacted&a=b#c",
+		"https://prom.example/x?key=" + secret:                           "https://prom.example/x?key=redacted",
+		"https://u:p@prom.example/x?X-Amz-Signature=" + secret:           "https://redacted@prom.example/x?X-Amz-Signature=redacted",
+		"prom.example/x?access_token=" + secret:                          "prom.example/x?access_token=redacted",
+		"https://prom.example/x?monkey=banana&dedup=true":                "https://prom.example/x?monkey=banana&dedup=true",
+	} {
+		if got := Redact(raw); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", raw, got, want)
+		}
+	}
+	c := server(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("token") != secret {
+			t.Errorf("the request lost the key: %s", r.URL)
+		}
+		panic(http.ErrAbortHandler)
+	})
+	c.base.RawQuery = "token=" + secret
+	if _, _, err := c.LabelValues(context.Background(), "__name__", nil, time.Unix(0, 0), time.Unix(60, 0)); err == nil || strings.Contains(err.Error(), secret) {
+		t.Errorf("err = %v", err)
+	}
+	if strings.Contains(c.URL(), secret) {
+		t.Errorf("URL() kept the key: %s", c.URL())
+	}
+}
+
 // A URL that cannot be read is refused, and the refusal goes to the terminal and the job's log: it must not carry
 // the password. One read from a secret often ends in a line feed, which net/url refuses with the whole URL in its
 // error; one without its scheme is not read as a URL with a user at all.
@@ -320,5 +351,23 @@ func TestLabelValues(t *testing.T) {
 	}
 	if len(got) != 2 || got[0] != "DCGM_FI_DEV_GPU_UTIL" {
 		t.Errorf("got %v", got)
+	}
+}
+
+// The server behind an ingress, reached through a port-forward or by its address, is found by the Host header. The
+// HTTP client takes the host from the request and drops a header of that name without a word.
+func TestHostHeaderIsSent(t *testing.T) {
+	got := ""
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Host
+		w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+	}))
+	defer ts.Close()
+	c, err := New(ts.URL, WithHeader("host", "prometheus.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Query(context.Background(), "up", time.Now()); err != nil || got != "prometheus.example" {
+		t.Errorf("Host = %q, err = %v", got, err)
 	}
 }

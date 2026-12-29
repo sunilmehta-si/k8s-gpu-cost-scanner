@@ -52,8 +52,8 @@ func (a *analysis) lowDuty() {
 	}
 }
 
-// oversized notes pods doing real work on a GPU much bigger than the work: activity and, for serving pods, KV use
-// both peaked below the Oversized threshold. Advice only: the right size depends on the model's memory, which the
+// oversized notes pods doing real work on a GPU much bigger than the work: activity at the 95th percentile and, for serving
+// pods, KV use at its peak were both below the Oversized threshold. Advice only: the right size depends on the model's memory, which the
 // metrics do not show, since vLLM and SGLang reserve most of the GPU's memory whatever the model needs.
 func (a *analysis) oversized() {
 	for _, p := range a.pods() {

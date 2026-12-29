@@ -65,10 +65,10 @@ func (f *Fleet) Pack(nodes []*Node) (Packing, bool) {
 	// The pods' sizes at each step.
 	sizes := map[int64][]float64{}
 	for _, p := range f.SortedPods() {
-		if !in[p.Node] {
-			continue
-		}
 		for t, held := range p.held {
+			if !in[p.NodeAt(t)] {
+				continue
+			}
 			whole := p.whole[t]
 			if held != whole || whole != math.Trunc(whole) {
 				// A MIG slice, or part of a GPU shared through a claim.

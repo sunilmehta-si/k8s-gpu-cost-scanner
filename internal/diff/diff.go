@@ -39,7 +39,9 @@ type FindingChange struct {
 	Was           analyze.Severity `json:"was,omitempty"`
 	WasteGPUHours Change           `json:"waste_gpu_hours"`
 	WasteCost     Change           `json:"waste_cost"`
-	IdleGPUHours  Change           `json:"idle_gpu_hours"`
+	// Priced is false when either report had no price for part of the waste: WasteCost then says less than it seems.
+	Priced       bool   `json:"priced"`
+	IdleGPUHours Change `json:"idle_gpu_hours"`
 	// BusyGPUHours is, for GPU012, the GPU-hours of work on GPUs no pod requested.
 	BusyGPUHours Change `json:"busy_gpu_hours"`
 }
@@ -60,6 +62,8 @@ type ModelChange struct {
 	Status   string `json:"status,omitempty"`
 	GPUHours Change `json:"gpu_hours"`
 	Cost     Change `json:"cost"`
+	// Priced is false when a report that has the model had no price for part of its GPU-hours.
+	Priced bool `json:"priced"`
 	// PerMillion is the cost per million tokens, in currency when both reports priced the model and otherwise in
 	// GPU-hours; Unit says which, and whether the tokens are output or input. Unit is "" when either report has
 	// no such figure for the model.
@@ -159,6 +163,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		c := FindingChange{
 			Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity,
 			WasteGPUHours: change(b.WasteGPUHours, f.WasteGPUHours), WasteCost: change(b.WasteCost, f.WasteCost),
+			Priced:       b.Priced && f.Priced,
 			IdleGPUHours: change(b.IdleGPUHours, f.IdleGPUHours), BusyGPUHours: change(b.BusyGPUHours, f.BusyGPUHours),
 		}
 		if b.Severity != f.Severity {
@@ -221,7 +226,7 @@ func models(before, after *analyze.Report, priced bool) []ModelChange {
 			c.Status = "new"
 		}
 		seen[key(m)] = true
-		c.GPUHours, c.Cost = change(b.GPUHours, m.GPUHours), change(b.Cost, m.Cost)
+		c.GPUHours, c.Cost, c.Priced = change(b.GPUHours, m.GPUHours), change(b.Cost, m.Cost), m.Priced && (!ok || b.Priced)
 		if ok {
 			c.PerMillion, c.Unit = perMillion(b, m, priced)
 		}
@@ -231,7 +236,7 @@ func models(before, after *analyze.Report, priced bool) []ModelChange {
 		if !seen[key(m)] {
 			out = append(out, ModelChange{
 				Namespace: m.Namespace, Workload: m.Workload, Model: m.Model, Engine: m.Engine, Status: "gone",
-				GPUHours: change(m.GPUHours, 0), Cost: change(m.Cost, 0),
+				GPUHours: change(m.GPUHours, 0), Cost: change(m.Cost, 0), Priced: m.Priced,
 			})
 		}
 	}

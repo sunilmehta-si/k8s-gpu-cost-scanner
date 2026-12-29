@@ -21,6 +21,8 @@ type gate struct {
 	onSeverity   string
 	// costGiven and gpuHoursGiven tell a limit of 0, which any waste is over, from no limit.
 	costGiven, gpuHoursGiven bool
+	// severityGiven tells an empty severity, an unset variable's as a rule, from no gate.
+	severityGiven bool
 }
 
 func (g gate) set() bool { return g.costGiven || g.gpuHoursGiven || g.onSeverity != "" }
@@ -43,11 +45,21 @@ func (g gate) validate() error {
 	if g.overCost < 0 || g.overGPUHours < 0 {
 		return usagef("--fail-over-cost and --fail-over-gpu-hours must not be negative")
 	}
-	switch g.onSeverity {
-	case "", "high", "medium", "low":
+	return checkSeverity("--fail-on", g.onSeverity, g.severityGiven)
+}
+
+// checkSeverity refuses a severity no finding is gated on. An empty one is no gate when the flag was left out; given,
+// it is a gate that was asked for and would pass whatever the report says.
+func checkSeverity(name, severity string, given bool) error {
+	switch severity {
+	case "high", "medium", "low":
 		return nil
+	case "":
+		if !given {
+			return nil
+		}
 	}
-	return usagef("--fail-on %q: want high, medium or low", g.onSeverity)
+	return usagef("%s %q: want high, medium or low", name, severity)
 }
 
 // check returns why the gate trips, or nil.

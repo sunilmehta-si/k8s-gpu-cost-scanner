@@ -13,7 +13,9 @@ func (a *analysis) stranded() {
 	// In a fixed order: a sum of floats depends on it in its last digits, and a report must not vary by run.
 	for _, p := range a.f.SortedPods() {
 		eq, _ := a.f.GPUEquivalents(p)
-		requested[p.Node] += eq
+		for node, share := range p.NodeShares() {
+			requested[node] += eq * share
+		}
 	}
 	// What the exporter saw on each node's GPUs while no pod held them: the steps measured, and their activity.
 	type seen struct{ steps, activity float64 }

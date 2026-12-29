@@ -51,6 +51,8 @@ type Standing struct {
 	WasteCost     float64 `json:"waste_cost"`
 	TotalGPUHours float64 `json:"total_gpu_hours"`
 	TotalCost     float64 `json:"total_cost"`
+	// Priced is false when a report of the run had no price for part of the waste: the costs are then less than it was.
+	Priced bool `json:"priced"`
 }
 
 // RuleTrend is one rule's waste in the first report and in the latest.
@@ -122,7 +124,9 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		out.Points = append(out.Points, p)
 		out.Priced = out.Priced && p.Priced
 		if p.Priced {
+			// An unpriced report's currency is a default and says nothing.
 			currencies[r.Currency] = true
+			out.Currency = r.Currency
 		}
 		sources[r.Source], tools[r.Tool], thresholds[r.Thresholds], lengths[p.WindowHours] = true, true, true, true
 	}
@@ -146,6 +150,13 @@ func Build(reports []*analyze.Report) (*Result, error) {
 	if len(lengths) > 1 {
 		out.Notes = append(out.Notes, "the windows differ in length: waste is compared by the day and as a share of the GPU-hours offered")
 	}
+	for i := 1; i < len(rs); i++ {
+		// A tenth of a window leaves room for a job that does not start at the same minute every time.
+		if shared := rs[i-1].Window.End.Sub(rs[i].Window.Start); shared > rs[i].Window.Length()/10 {
+			out.Notes = append(out.Notes, "the windows overlap: the hours two reports share are counted in both, so what a finding wasted in all is less than the sum given")
+			break
+		}
+	}
 	switch {
 	case len(tools) > 1:
 		out.Notes = append(out.Notes, "the reports were made by different versions of gpucost: a rule only the later ones have finds waste the earlier could not")
@@ -168,7 +179,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		if f.WasteGPUHours <= 0 {
 			continue
 		}
-		st := Standing{Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity, WasteGPUHours: f.WasteGPUHours, WasteCost: f.WasteCost}
+		st := Standing{Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity, WasteGPUHours: f.WasteGPUHours, WasteCost: f.WasteCost, Priced: true}
 		for i := len(rs) - 1; i >= 0; i-- {
 			was, ok := has[i][key(f)]
 			if !ok {
@@ -178,6 +189,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 			st.Since = rs[i].Window.End
 			st.TotalGPUHours += was.WasteGPUHours
 			st.TotalCost += was.WasteCost
+			st.Priced = st.Priced && was.Priced
 		}
 		if st.Reports == len(rs) {
 			out.StandingAllAlong++

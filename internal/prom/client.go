@@ -13,6 +13,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -377,6 +378,10 @@ func (c *Client) once(ctx context.Context, method, path string, form url.Values,
 			req.Header.Add(name, v)
 		}
 	}
+	// net/http sends the request's own host and leaves a header of that name out.
+	if host := c.headers.Get("Host"); host != "" {
+		req.Host = host
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("prometheus: %w", scrubURLError(err))
@@ -412,9 +417,18 @@ func (c *Client) once(ctx context.Context, method, path string, form url.Values,
 	return r.Warnings, nil
 }
 
-// Redact removes a password or token from a URL so it can be printed or stored. A URL that cannot be read as one
-// is redacted by hand, since it is printed too, in the error that refuses it.
+// Redact removes a password or token from a URL so it can be printed or stored: its user and password, and the value
+// of a query parameter named like a credential.
 func Redact(raw string) string {
+	return credentialParam.ReplaceAllString(redactUser(raw), "${1}redacted")
+}
+
+// credentialParam is a query parameter whose name says that its value is a credential.
+var credentialParam = regexp.MustCompile(`(?i)([?&](?:key|sig|[^=&#]*(?:token|secret|passw|pwd|api[-_]?key|access[-_]?key|auth|signature|credential)[^=&#]*)=)[^&#]*`)
+
+// redactUser takes the user and password out of a URL. A URL that cannot be read as one is redacted by hand, since it
+// is printed too, in the error that refuses it.
+func redactUser(raw string) string {
 	u, err := url.Parse(raw)
 	switch {
 	case err == nil && u.User != nil:

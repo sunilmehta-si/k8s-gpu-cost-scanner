@@ -396,3 +396,44 @@ func TestSnapshotRefusesAnotherWindow(t *testing.T) {
 		}
 	}
 }
+
+// The flag package prints a flag's default in the help, and the help under every flag it cannot read. The server's
+// default is the environment's URL, whose password was printed whole, into a CI job's log for one mistyped flag.
+func TestHelpDoesNotPrintTheServersPassword(t *testing.T) {
+	password := "hunter" + "22"
+	t.Setenv("GPUCOST_PROMETHEUS_URL", "http://ci:"+password+"@prometheus.invalid:9090")
+	for _, args := range [][]string{{"scan", "-h"}, {"record", "--no-such-flag"}, {"doctor", "-h"}} {
+		_, out, errOut := run(args...)
+		if strings.Contains(out+errOut, password) || !strings.Contains(errOut, "redacted@prometheus.invalid:9090") {
+			t.Errorf("%v: the help has the password, or does not name the server:\n%s%s", args, out, errOut)
+		}
+	}
+}
+
+// A token from a mounted secret or a command's output ends in a line feed as a rule. In a token file it was cut off; in
+// the environment it made the Authorization header one the HTTP client refuses, and every request failed.
+func TestTokenFromTheEnvironmentIsTrimmed(t *testing.T) {
+	seen := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Get("Authorization")
+		io.WriteString(w, `{"status":"success","data":[]}`)
+	}))
+	defer srv.Close()
+	t.Setenv("GPUCOST_PROMETHEUS_TOKEN", "abc\n")
+	path := filepath.Join(t.TempDir(), "s.json")
+	if code, _, errOut := run("record", "--prometheus", srv.URL, "-o", path); code != 0 || seen != "Bearer abc" {
+		t.Errorf("exit %d, Authorization %q: %s", code, seen, errOut)
+	}
+}
+
+// A --header without its colon is refused, and it is a header with a token in it as often as not: the refusal, which
+// goes to the job's log, quoted it whole.
+func TestARefusedHeaderIsNotPrinted(t *testing.T) {
+	token := "tok" + "en-value"
+	for _, h := range []string{"Authorization=Bearer " + token, "Bearer " + token, ": " + token} {
+		code, _, errOut := run("scan", "--prometheus", "http://prometheus.invalid:9090", "--header", "X-Scope-OrgID: a", "--header", h)
+		if code != exitUsage || strings.Contains(errOut, token) || !strings.Contains(errOut, "--header number 2: want Name: value") {
+			t.Errorf("%q: exit %d: %s", h, code, errOut)
+		}
+	}
+}

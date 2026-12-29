@@ -77,7 +77,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "doctor":
 		err = runDoctor(ctx, rest, stdout, stderr)
 	case "explain":
-		err = runExplain(rest, stdout)
+		err = runExplain(rest, stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintln(stdout, toolName())
 		return exitOK
@@ -137,6 +137,9 @@ type connFlags struct {
 
 func (c *connFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.url, "prometheus", os.Getenv("GPUCOST_PROMETHEUS_URL"), "Prometheus-compatible server `URL` (or $GPUCOST_PROMETHEUS_URL)")
+	// The help prints the default, and it is printed for every flag that cannot be read: without the password.
+	server := fs.Lookup("prometheus")
+	server.DefValue = prom.Redact(server.DefValue)
 	fs.StringVar(&c.tokenFile, "token-file", "", "read a bearer token from `FILE` before each request")
 	fs.Var(&c.headers, "header", "extra request header `Name: value`, repeatable (for example X-Scope-OrgID: team)")
 	fs.StringVar(&c.caFile, "ca-file", "", "trust the CA certificates in `FILE` as well as the system's")
@@ -155,16 +158,17 @@ func (c *connFlags) client() (*prom.Client, error) {
 		return nil, err
 	}
 	opts := []prom.Option{prom.WithHTTPClient(hc)}
-	if token := os.Getenv("GPUCOST_PROMETHEUS_TOKEN"); token != "" && c.tokenFile == "" {
+	if token := strings.TrimSpace(os.Getenv("GPUCOST_PROMETHEUS_TOKEN")); token != "" && c.tokenFile == "" {
 		opts = append(opts, prom.WithBearerToken(token))
 	}
 	if c.tokenFile != "" {
 		opts = append(opts, prom.WithBearerTokenFile(c.tokenFile))
 	}
-	for _, h := range c.headers {
+	for i, h := range c.headers {
 		name, value, ok := strings.Cut(h, ":")
 		if !ok || strings.TrimSpace(name) == "" {
-			return nil, usagef("--header %q: want Name: value", h)
+			// Not quoted: a header is where a token goes.
+			return nil, usagef("--header number %d: want Name: value", i+1)
 		}
 		opts = append(opts, prom.WithHeader(strings.TrimSpace(name), strings.TrimSpace(value)))
 	}
@@ -284,6 +288,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	g.costGiven, g.gpuHoursGiven = given(fs, "fail-over-cost"), given(fs, "fail-over-gpu-hours")
+	g.severityGiven = given(fs, "fail-on")
 	if err := g.validate(); err != nil {
 		return err
 	}

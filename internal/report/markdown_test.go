@@ -35,6 +35,30 @@ func TestMarkdown(t *testing.T) {
 	}
 }
 
+// The guide's own pattern for a namespace, research/*/*, came out of a stale acceptance's note as "research//" with the
+// slash in italics, and __name__ in a server's error as "name" in bold.
+func TestMarkdownKeepsStarsAndUnderscores(t *testing.T) {
+	for in, want := range map[string]string{
+		"on research/*/* covers no finding": `on research/\*/\* covers no finding`,
+		`{__name__=~"x"} of my_model_v2`:    `{\_\_name\_\_=~"x"} of my_model_v2`,
+		"parse `a*b` at \\*":                "parse \\`a\\*b\\` at \\\\\\*",
+		"gpu_util_":                         `gpu_util\_`,
+	} {
+		if got := plain(in); got != want {
+			t.Errorf("plain(%q) = %q, want %q", in, got, want)
+		}
+	}
+	r := sampleReport()
+	r.AcceptNotes = []string{"line 1: the acceptance of GPU001 on research/*/* covers no finding of this report and can go"}
+	var buf bytes.Buffer
+	if err := Markdown(&buf, r); err != nil {
+		t.Fatal(err)
+	}
+	if want := `on research/\*/\* covers`; !strings.Contains(buf.String(), want) {
+		t.Errorf("the Markdown lacks %q", want)
+	}
+}
+
 // Text that is not gpucost's own, a model's name, the reason of an acceptance, a gateway's error page in a
 // collection note, is text in the Markdown too. Outside a code span it was taken for HTML and for links: the
 // "</details>" of a model's name ended the finding it stood in, and an error page became part of the comment.

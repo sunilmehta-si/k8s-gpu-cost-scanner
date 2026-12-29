@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"math"
 	"strings"
 	"testing"
 )
@@ -58,5 +59,72 @@ func TestExcessReplicasNeedKV(t *testing.T) {
 	}
 	if got := findings(w.run(), "GPU005"); len(got) != 0 {
 		t.Errorf("judged replicas without KV cache data: %+v", got)
+	}
+}
+
+// Three replicas of a model busy for four hours of eleven, one of which would have done. The idle-stretch rule has
+// the seven idle hours of all three; the replica that was needed in the busy hours is no waste under any rule.
+func TestExcessReplicasLeaveTheNeededReplicaAfterAnIdleStretch(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, name := range []string{"day-a", "day-b", "day-c"} {
+		w.pod("ml", name, "n1", "day", 1, always)
+		w.vllm("ml", name, "m", during(0, 3), constant(0.1), 1000, 50)
+	}
+	r := w.run()
+	if got := findings(r, "GPU008"); len(got) != 1 || !near(got[0].WasteGPUHours, 19.5) {
+		t.Fatalf("idle stretch = %+v", got)
+	}
+	// Two replicas too many for the four busy hours, and for the half hour of the stretch the other rule left.
+	if got := findings(r, "GPU005"); len(got) != 1 || !near(got[0].WasteGPUHours, 9) {
+		t.Fatalf("excess replicas = %+v", got)
+	}
+	if !near(r.Summary.WasteGPUHours, 28.5) {
+		t.Errorf("waste = %v of 33 GPU-hours, want 28.5", r.Summary.WasteGPUHours)
+	}
+}
+
+// Of three replicas one is needed and one, which no request reaches, is GPU002's: one is left over, not two.
+func TestExcessReplicasLeaveTheNeededReplicaBesideASilentOne(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, name := range []string{"llm-a", "llm-b"} {
+		w.pod("ml", name, "n1", "llm", 1, always)
+		w.vllm("ml", name, "m", constant(1), constant(0.1), 1000, 50)
+	}
+	w.pod("ml", "llm-c", "n1", "llm", 1, always)
+	w.vllm("ml", "llm-c", "m", constant(0), constant(0), 0, 0)
+	r := w.run()
+	if got := findings(r, "GPU002"); len(got) != 1 || !near(got[0].WasteGPUHours, 11) {
+		t.Fatalf("no traffic = %+v", got)
+	}
+	if got := findings(r, "GPU005"); len(got) != 1 || !near(got[0].WasteGPUHours, 11) {
+		t.Fatalf("excess replicas = %+v", got)
+	}
+}
+
+// A replica whose KV cache nobody read may be the busy one: three replicas of which one reported nothing, or for
+// two steps of eleven, are not sized on what the other two say.
+func TestExcessReplicasNeedKVFromTheWholeWorkload(t *testing.T) {
+	for name, reported := range map[string]int{"never": 0, "for two steps": 2} {
+		w := newWorld(t)
+		w.node("n1", "", 3)
+		for _, pod := range []string{"llm-a", "llm-b", "llm-c"} {
+			w.pod("ml", pod, "n1", "llm", 1, always)
+		}
+		w.vllm("ml", "llm-a", "m", constant(1), constant(0.1), 1000, 50)
+		w.vllm("ml", "llm-b", "m", constant(1), constant(0.1), 1000, 50)
+		if reported > 0 {
+			until := func(i int) float64 {
+				if i < reported {
+					return 0.1
+				}
+				return math.NaN()
+			}
+			w.vllm("ml", "llm-c", "m", until, until, 1000, 50)
+		}
+		if got := findings(w.run(), "GPU005"); len(got) != 0 {
+			t.Errorf("%s: judged replicas without a third of their KV cache data: %+v", name, got)
+		}
 	}
 }

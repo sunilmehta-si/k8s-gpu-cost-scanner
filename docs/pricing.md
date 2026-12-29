@@ -71,7 +71,7 @@ model.
 ## MIG slices
 
 A MIG slice costs its share of the physical GPU's price: a `3g.40gb` slice of an H100 at 4.00 per hour costs
-3/7 × 4.00 per hour. An A30 divides into 4 compute slices, the other MIG-capable GPUs into 7.
+3/7 × 4.00 per hour. An A30 or an RTX PRO 6000 divides into 4 compute slices, the other MIG-capable GPUs into 7.
 
 ## Which price to use
 

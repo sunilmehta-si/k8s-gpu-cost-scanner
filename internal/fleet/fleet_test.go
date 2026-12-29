@@ -146,3 +146,20 @@ func TestUnscheduledPodsAndFreeGPUs(t *testing.T) {
 		}
 	}
 }
+
+// A StatefulSet's pod keeps its name when it is replaced, and its replacement may run on another node: two series
+// of requests, one pod that held one GPU at a time. It is on the node it was last on, whichever name sorts last.
+func TestPodThatMovedToAnotherNodeHoldsOneGPU(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, nan, nan, nan, 1, 1)},
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "node": "n2", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, nan, nan)},
+	}
+	p := Build(s).Pods[PodKey{"ml", "llama-0"}]
+	if p.GPUs() != 1 || len(p.Allocations) != 1 || p.Allocations[0].Hours != 1.25 || p.RunningHours != 1.25 {
+		t.Errorf("GPUs = %v, allocations = %+v: want one of 1 GPU for 1.25 hours", p.GPUs(), p.Allocations)
+	}
+	if p.Node != "n1" {
+		t.Errorf("node = %s, want n1, the one it was last on", p.Node)
+	}
+}

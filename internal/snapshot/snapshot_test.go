@@ -2,7 +2,9 @@ package snapshot
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -87,6 +89,35 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+// SECURITY.md: snapshots name the cluster's namespaces, pods, nodes and models, and are written readable by their owner
+// only. One written over a file that others could read stayed readable by them.
+func TestWriteIsReadableByItsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	dir := t.TempDir()
+	open := filepath.Join(dir, "open.json")
+	if err := os.WriteFile(open, []byte("an earlier file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(dir, "new.json"), open} {
+		if err := Write(path, sample()); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, want 0600", filepath.Base(path), info.Mode().Perm())
+		}
+	}
+	// A device is written to and left as it is.
+	if err := Write(os.DevNull, sample()); err != nil {
+		t.Error(err)
+	}
+}
+
 func TestDecodeRejects(t *testing.T) {
 	for name, in := range map[string]string{
 		"no version": `{"window":{}}`,
@@ -97,6 +128,39 @@ func TestDecodeRejects(t *testing.T) {
 		if _, err := Decode(strings.NewReader(in)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+// The JSON ends before the file does: gzip's checksum comes after it, and nothing read that far. A snapshot damaged on
+// its way was analysed as if it were whole, with a digit changed here and there, and one with another behind it as if
+// it were the first alone.
+func TestReadChecksTheWholeFile(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.json.gz")
+	if err := Write(path, sample()); err != nil {
+		t.Fatal(err)
+	}
+	whole, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The last eight bytes are the checksum and the length of what was compressed.
+	damaged := bytes.Clone(whole)
+	damaged[len(damaged)-8] ^= 1
+	for name, content := range map[string][]byte{"another checksum": damaged, "cut short": whole[:len(whole)-3]} {
+		os.WriteFile(path, content, 0o600)
+		if _, err := Read(path); err == nil || !strings.Contains(err.Error(), "s.json.gz: ") {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+	var two bytes.Buffer
+	Encode(&two, sample())
+	Encode(&two, sample())
+	if _, err := Decode(&two); err == nil || !strings.Contains(err.Error(), "more after the snapshot") {
+		t.Errorf("two snapshots in one file: err = %v", err)
+	}
+	if _, err := Decode(strings.NewReader(`{"version":1,"window":{"start":"2026-01-01T00:00:00Z","end":"2026-01-02T00:00:00Z","step":"5m"}}` + "\r\n\n ")); err != nil {
+		t.Errorf("white space at the end: %v", err)
 	}
 }
 

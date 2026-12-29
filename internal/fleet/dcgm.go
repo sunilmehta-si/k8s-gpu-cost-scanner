@@ -36,12 +36,13 @@ type Usage struct {
 	Activity Stats `json:"activity"`
 	// Coverage is the share of the steps the pod held GPUs that had an activity value.
 	Coverage float64 `json:"coverage"`
-	// MemoryPeak is the highest memory use of any of the pod's GPUs, as a share of capacity.
+	// MemoryPeak is the highest memory use of any of the pod's GPUs while the pod held it, as a share of capacity.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
-	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it. Zero
-	// when the exporter reported none, and for MIG slices, whose share of the GPU's power is not known.
+	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it, and for
+	// a pod that had one GPU after another weighted by that time. Zero when the exporter reported none, and for MIG
+	// slices, whose share of the GPU's power is not known.
 	PowerWatts float64 `json:"power_watts,omitempty"`
-	// GPUs is how many GPU series the exporter mapped to the pod.
+	// GPUs is how many GPUs the exporter mapped to the pod.
 	GPUs int `json:"gpus"`
 	// Steps is the pod's activity at each step it held GPUs, keyed by Unix milliseconds.
 	Steps map[int64]float64 `json:"-"`
@@ -187,6 +188,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	perPod := map[PodKey]map[int64][]float64{}
 	perGPU := map[PodKey]map[string][]float64{}
 	gpus := map[string]*GPU{}
+	// read marks the steps a pod has a reading of a GPU for: an exporter scraped twice (two jobs, two Prometheus
+	// replicas) has two series for the pair, which are one reading.
+	read := map[pair]map[int64]bool{}
 	mapped := 0
 	// For the steps no requesting pod held a GPU: the series that name no such pod, the points of a pod's series
 	// outside its time, and the steps a pod did hold it.
@@ -229,13 +233,22 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if heldAt[id] == nil {
 			heldAt[id] = map[int64]bool{}
 		}
+		done := read[pair{key, id}]
+		if done == nil {
+			done = make(map[int64]bool, len(series.Points))
+			read[pair{key, id}] = done
+		}
 		for _, pt := range series.Points {
 			// NaN is a step the exporter gave no reading for, and an infinity is no activity: neither is a step
 			// measured.
 			if !finite(pt.V) {
 				continue
 			}
+			if done[pt.T] {
+				continue
+			}
 			if pod.Held(pt.T) {
+				done[pt.T] = true
 				steps[pt.T] = append(steps[pt.T], pt.V)
 				perGPU[key][id] = append(perGPU[key][id], pt.V)
 				heldAt[id][pt.T] = true
@@ -258,13 +271,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			byGPU[id] = append(byGPU[id], pt.V)
 		}
 	}
-	gpusOf := map[PodKey][]*GPU{}
 	for id, g := range gpus {
 		g.Activity = Summarize(byGPU[id])
 		f.GPUs = append(f.GPUs, g)
-		if g.Pod != nil {
-			gpusOf[*g.Pod] = append(gpusOf[*g.Pod], g)
-		}
 	}
 	sort.Slice(f.GPUs, func(i, j int) bool {
 		if f.GPUs[i].Node != f.GPUs[j].Node {
@@ -290,7 +299,13 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			u.Coverage = float64(len(steps)) / float64(held)
 		}
 		for _, id := range sortedKeys(pairPower[key]) {
-			u.PowerWatts += pairPower[key][id] / float64(f.sharers(pod, id, pairPower))
+			watts := pairPower[key][id] / float64(f.sharers(pod, id, pairPower))
+			// More GPUs than the pod held at once are GPUs it held one after another: each drew its power for the
+			// part of the time the pod had it.
+			if n := len(perGPU[key][id]); n > 0 && float64(len(pairPower[key])) > max(1, pod.GPUs()) {
+				watts *= float64(n) / float64(len(steps))
+			}
+			u.PowerWatts += watts
 		}
 		for id, vs := range perGPU[key] {
 			g := gpus[id]
@@ -313,11 +328,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			}
 			return a.UUID < b.UUID
 		})
-		for _, g := range gpusOf[key] {
-			u.GPUs++
-			if g.MemoryPeak > u.MemoryPeak {
-				u.MemoryPeak = g.MemoryPeak
-			}
+		u.GPUs = len(u.PerGPU)
+		for _, use := range u.PerGPU {
+			u.MemoryPeak = max(u.MemoryPeak, use.MemoryPeak)
 		}
 		pod.Usage = u
 	}

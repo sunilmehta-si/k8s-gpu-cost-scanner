@@ -73,7 +73,7 @@ A pod held GPUs for at least --min-hours and their activity stayed under --idle-
 
 A pod held two or more GPUs for at least --min-hours, drove some of them and left the others under --idle-activity (5%) at the 95th percentile.
 
-**How it is found.** Reads the DCGM exporter's activity for each of the pod's GPUs on its own, over the steps the pod held it. A GPU counts as idle or busy only when at least half of that time was measured; MIG slices are left out. Waste is the idle GPUs times the hours the pod ran, at the pod's part of each GPU where it holds a time-sliced slot or shares a ResourceClaim. A pod with no busy GPU at all is left to GPU001 and the serving rules.
+**How it is found.** Reads the DCGM exporter's activity for each of the pod's GPUs on its own, over the steps the pod held it. A GPU counts as idle or busy only when at least half of that time was measured; MIG slices are left out. Waste is the idle GPUs times the hours the pod ran, less those an earlier rule counted, at the pod's part of each GPU where it holds a time-sliced slot or shares a ResourceClaim. A pod with no busy GPU at all is left to GPU001 and the serving rules.
 
 **Fix.** Request the GPUs the workload uses, or make it use the ones it has: check a model server's tensor-parallel size or device list, the number of processes a training job launches, and CUDA_VISIBLE_DEVICES in the container.
 
@@ -81,7 +81,7 @@ A pod held two or more GPUs for at least --min-hours, drove some of them and lef
 
 A serving workload ran more replicas than its busiest step needed.
 
-**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or lack KV cache data, are skipped.
+**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.
 
 **Fix.** Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest.
 
@@ -127,7 +127,7 @@ A serving pod with traffic had a request running in fewer than --low-duty (25%) 
 
 ## GPU007 oversized-gpu
 
-A pod did real work, but its GPU activity and, for servers that report it, its KV cache use both peaked under 30%.
+A pod did real work, but its GPU activity stayed under 30% at the 95th percentile and, for servers that report it, its KV cache use peaked under 30%.
 
 **How it is found.** Advice only. GPU memory is not used to size the GPU, since vLLM and SGLang reserve most of it whatever the model needs.
 

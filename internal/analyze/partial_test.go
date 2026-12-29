@@ -166,3 +166,25 @@ func TestPartlyIdleOnASharedClaimCountsThePodsPart(t *testing.T) {
 		t.Errorf("waste = %v GPU-hours, want the one idle GPU's 11", r.Summary.WasteGPUHours)
 	}
 }
+
+// A model server on two GPUs uses one, for the four hours it has traffic. The idle-stretch rule has both GPUs for
+// the seven idle hours less its half hour of grace; the unused GPU is this rule's for the rest, 4.5 hours. It took
+// all the pod's hours, the busy GPU's busy ones too.
+func TestPartlyIdleDoesNotCountAnIdleStretchAgain(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("ml", "tp-0", "n1", "tp", 2, always)
+	w.gpu("ml", "tp-0", "0", during(0, 3))
+	w.gpu("ml", "tp-0", "1", constant(0))
+	w.vllm("ml", "tp-0", "m", during(0, 3), nil, 9000, 40)
+	r := w.run()
+	if got := findings(r, "GPU008"); len(got) != 1 || !near(got[0].WasteGPUHours, 13) {
+		t.Fatalf("idle stretch = %+v", got)
+	}
+	if got := findings(r, "GPU010"); len(got) != 1 || !near(got[0].WasteGPUHours, 4.5) {
+		t.Errorf("partly idle = %+v", got)
+	}
+	if !near(r.Summary.WasteGPUHours, 17.5) {
+		t.Errorf("waste = %v of 22 GPU-hours, want 17.5", r.Summary.WasteGPUHours)
+	}
+}

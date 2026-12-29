@@ -33,6 +33,12 @@
   under.
 - A prices CSV with two `gpu` or two `price_per_gpu_hour` columns is refused; the last one was used. So is a
   snapshot with a step it cannot have been recorded at, which read as 0.0 GPU-hours.
+- New exits, for scripts: an empty `--fail-on` or `--fail-on-new` (an unset variable) is a usage error, exit 2,
+  where it meant no gate. `trend --fail-over-share` is an error, exit 1, when there is waste and no GPU-hours
+  offered are known. `doctor` fails when a required query failed; it said "Ready". A Pushgateway that answers 301,
+  302 or 303 is an error: a login page's 200 read as a push. A file with two reports in it, or a damaged `.json.gz`,
+  is refused.
+- `diff` and `trend` JSON: `priced` on changed findings, models and standing findings.
 
 ### Fixed
 - `gpucost diff` paired a model by namespace, workload and name. A Deployment rolled from vLLM to SGLang has two
@@ -125,6 +131,31 @@
 - `doctor`, `record` and the note on two windows of different length write `1d`, not `24h0m0s`.
 - SECURITY.md and the Pushgateway section said a push carries no credentials. A `user:password@` in the
   Pushgateway's URL is sent, as basic authentication.
+- Hours counted as waste twice, or that did work: GPU005 took the one replica that was needed after GPU008 or GPU002
+  had taken its idle hours, so a workload could read as 100% waste; GPU008, GPU003 and GPU010 took hours an earlier
+  rule had counted from the hours the pod worked.
+- A StatefulSet's pod replaced on another node held 1 GPU, not 2, and counts on each node for its time there; the
+  node it left was reported as unrequested. One that got another GPU has that GPU's memory peak, and not the power
+  of both.
+- Slices advertised as `nvidia.com/gpu` (the `single` MIG strategy) count as slices; an A100 cut in seven was seven
+  GPUs. A time-sliced node that joined within the window counts its slots, whichever of its label sets comes last.
+- A DCGM exporter scraped twice no longer doubles a GPU's measured time. GPU002 does not call a server that read
+  prompt tokens one with no traffic. GPU005 does not judge a workload with a replica that reported nothing. GPU009
+  does not take unconfirmed ResourceSlice devices for free GPUs.
+- `trend --fail-on-rising` does not trip on a rise in the last digits, the currency is the priced reports', and
+  overlapping windows are noted. `diff` and `trend` show no cost where a report has no price.
+- A line feed at the end of `GPUCOST_PROMETHEUS_TOKEN`, which failed every request, is cut off. `--header 'Host:
+  name'` reaches the server. A server's warning on metric discovery is noted.
+- Markdown: stars and underscores in names are not emphasis. `--energy-price 0.085` is printed as given. `gpucost
+  explain -h` prints its help.
+- Docs: an RTX PRO 6000 divides into 4 MIG slices, and GPU007 reads activity at the 95th percentile, both as the
+  code does.
+
+### Security
+- `gpucost -h`, or any mistyped flag, no longer prints the password held in `GPUCOST_PROMETHEUS_URL`. A key in the
+  URL's query (`?token=`, `?api_key=`) stays out of reports, snapshots and errors, and a refused `--header` is not
+  printed.
+- A snapshot written over an existing file is readable by its owner only, as a new one is.
 
 ## [0.4.0] - 2026-12-13
 

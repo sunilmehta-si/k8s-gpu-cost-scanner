@@ -5,6 +5,7 @@ package fleet
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -40,7 +41,8 @@ type Allocation struct {
 	Hours float64 `json:"hours"`
 }
 
-// Pod is a running pod that requested GPUs at some time in the window.
+// Pod is a running pod that requested GPUs at some time in the window. Node is the last it was on: a pod replaced
+// on another node under the same name was on others before, which NodeAt and NodeShares know.
 type Pod struct {
 	Key         PodKey       `json:"key"`
 	Node        string       `json:"node"`
@@ -68,6 +70,8 @@ type Pod struct {
 	held map[int64]float64
 	// whole is the whole GPUs (nvidia.com/gpu) the pod requested at each step.
 	whole map[int64]float64
+	// before is the node the pod was on at the steps it was not yet on Node; nil for a pod that never moved.
+	before map[int64]string
 	// ready is the pod's Ready condition at each step it held GPUs and kube-state-metrics reported it.
 	ready map[int64]bool
 }
@@ -86,6 +90,34 @@ func (p *Pod) GPUs() float64 {
 // Held reports whether the pod held GPUs at time t (Unix milliseconds), and how many allocations' worth.
 func (p *Pod) Held(t int64) bool { return p.held[t] > 0 }
 
+// NodeAt returns the node the pod was on at a step it held GPUs (Unix milliseconds).
+func (p *Pod) NodeAt(t int64) string {
+	if n, ok := p.before[t]; ok {
+		return n
+	}
+	return p.Node
+}
+
+// NodeShares splits the pod's GPU-hours between the nodes it held GPUs on, as shares that add up to 1: all on its
+// one node, for a pod that never moved.
+func (p *Pod) NodeShares() map[string]float64 {
+	if len(p.before) == 0 {
+		return map[string]float64{p.Node: 1}
+	}
+	total, on := 0.0, map[string]float64{}
+	for _, t := range sortedKeys(p.held) {
+		total += p.held[t]
+		on[p.NodeAt(t)] += p.held[t]
+	}
+	for n := range on {
+		on[n] /= total
+	}
+	return on
+}
+
+// HeldSteps returns the steps the pod held GPUs at (Unix milliseconds), in time order.
+func (p *Pod) HeldSteps() []int64 { return sortedKeys(p.held) }
+
 // Node is a node that offered GPUs to pods at some time in the window.
 type Node struct {
 	Name string `json:"name"`
@@ -102,7 +134,8 @@ type Node struct {
 	Pool     string `json:"pool,omitempty"`
 	Capacity string `json:"capacity,omitempty"`
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
-	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
+	// or MPS-shares its GPUs, or hands out MIG slices as nvidia.com/gpu, and says so through GPU Feature Discovery's
+	// labels.
 	SlotShare float64 `json:"slot_share"`
 	// DRA is true for a node that offered GPUs through ResourceSlices, by Dynamic Resource Allocation.
 	DRA bool `json:"dra,omitempty"`
@@ -151,6 +184,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	requests := s.Range["pod_gpu_requests"]
 	claimed, claimNames := draRequests(s)
 	requests = append(requests[:len(requests):len(requests)], withoutRequested(claimed, requests)...)
+	// What each pod held of each resource at each step. A pod has two series of one resource when it moved: a
+	// StatefulSet's pod keeps its name when it is replaced, and its replacement may run on another node.
+	steps := map[PodKey]map[string]map[int64]float64{}
 	for _, series := range requests {
 		key := PodKey{series.Labels["namespace"], series.Labels["pod"]}
 		if key.Namespace == "" || key.Name == "" {
@@ -158,45 +194,66 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		p := f.Pods[key]
 		if p == nil {
-			p = &Pod{Key: key, held: map[int64]float64{}, whole: map[int64]float64{}}
+			p = &Pod{Key: key, held: map[int64]float64{}}
 			f.Pods[key] = p
-		}
-		if n := series.Labels["node"]; n != "" {
-			p.Node = n
+			steps[key] = map[string]map[int64]float64{}
 		}
 		res := series.Labels["resource"]
-		a := Allocation{Resource: res}
-		if m, ok := gpu.ParseMIG(res); ok {
-			a.MIG = &m
+		at := steps[key][res]
+		if at == nil {
+			at = map[int64]float64{}
+			steps[key][res] = at
+			p.Allocations = append(p.Allocations, Allocation{Resource: res})
+			if m, ok := gpu.ParseMIG(res); ok {
+				p.Allocations[len(p.Allocations)-1].MIG = &m
+			}
 		}
+		i := slices.IndexFunc(p.Allocations, func(a Allocation) bool { return a.Resource == res })
+		a := &p.Allocations[i]
 		for _, pt := range series.Points {
 			if pt.V <= 0 || isNaN(pt.V) {
 				continue
 			}
 			a.Hours += pt.V * stepHours
-			if pt.V > a.Count {
-				a.Count = pt.V
+			at[pt.T] += pt.V
+			if at[pt.T] > a.Count {
+				a.Count = at[pt.T]
 			}
 			if _, seen := p.held[pt.T]; !seen {
 				p.RunningHours += stepHours
 			}
 			p.held[pt.T] += pt.V
-			if res == wholeGPU {
-				p.whole[pt.T] += pt.V
-			}
 			ts := time.UnixMilli(pt.T).UTC()
 			if p.FirstSeen.IsZero() || ts.Before(p.FirstSeen) {
 				p.FirstSeen = ts
+			}
+			// The pod is on the node it was last seen on.
+			if n := series.Labels["node"]; n != "" && (p.Node == "" || ts.After(p.LastSeen)) {
+				p.Node = n
 			}
 			if ts.After(p.LastSeen) {
 				p.LastSeen = ts
 			}
 		}
-		if a.Hours > 0 {
-			p.Allocations = append(p.Allocations, a)
+	}
+	for _, series := range requests {
+		p := f.Pods[PodKey{series.Labels["namespace"], series.Labels["pod"]}]
+		n := series.Labels["node"]
+		if p == nil || n == "" || n == p.Node {
+			continue
+		}
+		for _, pt := range series.Points {
+			if pt.V > 0 && !isNaN(pt.V) {
+				if p.before == nil {
+					p.before = map[int64]string{}
+				}
+				p.before[pt.T] = n
+			}
 		}
 	}
 	for key, p := range f.Pods {
+		p.whole = steps[key][wholeGPU]
+		p.Allocations = slices.DeleteFunc(p.Allocations, func(a Allocation) bool { return a.Hours <= 0 })
 		if len(p.Allocations) == 0 {
 			delete(f.Pods, key)
 			continue
@@ -322,8 +379,8 @@ func (f *Fleet) FreeGPUs(t int64) map[string]float64 {
 	}
 	for _, p := range f.Pods {
 		if v := p.whole[t]; v > 0 {
-			if _, ok := free[p.Node]; ok {
-				free[p.Node] -= v
+			if _, ok := free[p.NodeAt(t)]; ok {
+				free[p.NodeAt(t)] -= v
 			}
 		}
 	}

@@ -72,6 +72,9 @@ func runDoctor(ctx context.Context, args []string, stdout, stderr io.Writer) err
 	return nil
 }
 
+// askAgain goes with a query that failed; the server's own error is among the notes at the end.
+const askAgain = "Its error is below. A query over too many samples passes with a shorter --window or a longer --step."
+
 // diagnose says, source by source, what the snapshot has and what is missing, and how to fix it.
 func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	var out []check
@@ -79,6 +82,8 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 
 	// kube-state-metrics.
 	switch {
+	case failedQuery(s, "pod_gpu_requests"):
+		add("fail", "kube-state-metrics: the pods' GPU requests could not be read: the query failed", askAgain)
 	case len(f.Pods) > 0:
 		add("ok", fmt.Sprintf("kube-state-metrics: GPU requests for %s on %s", count(len(f.Pods), "pod"), count(len(f.Nodes), "node")), "")
 	case s.Has("kube_pod_container_resource_requests"):
@@ -113,7 +118,9 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 	if len(f.Pods) > 0 {
-		if _, ok := s.Queries["pod_restarts"]; ok {
+		if failedQuery(s, "pod_restarts") {
+			add("warn", "kube-state-metrics: container restarts could not be read: the query failed", askAgain)
+		} else if _, ok := s.Queries["pod_restarts"]; ok {
 			looping := 0
 			for _, p := range f.Pods {
 				if p.Restarts >= analyze.Defaults().RestartLoop {
@@ -132,7 +139,9 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	}
 
 	if len(f.Pods) > 0 {
-		if _, ok := s.Queries["pod_ready"]; ok {
+		if failedQuery(s, "pod_ready") {
+			add("warn", "kube-state-metrics: pod readiness could not be read: the query failed", askAgain)
+		} else if _, ok := s.Queries["pod_ready"]; ok {
 			waiting := 0
 			for _, p := range f.Pods {
 				if r := p.Readiness; r != nil && r.NotReadyHours >= analyze.Defaults().MinHours && r.NotReadyHours > 0 {
@@ -156,7 +165,12 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	activity := s.Queries["gpu_activity"]
 	hasActivity := len(s.Range["gpu_activity"]) > 0
 	switch {
-	case !hasActivity && activity == "":
+	case failedQuery(s, "gpu_activity"):
+		add("fail", "DCGM exporter: its GPU activity could not be read: the query failed", askAgain)
+	case !hasActivity && activity != "":
+		add("fail", "DCGM exporter: no GPU activity in the window, though its metrics exist",
+			"Check that dcgm-exporter ran and was scraped over the window. Without its activity no idle GPU can be found.")
+	case !hasActivity:
 		add("fail", "DCGM exporter: no GPU activity metrics",
 			"Install NVIDIA's dcgm-exporter (the GPU Operator runs it) and scrape it. Without it no idle GPU can be found.")
 	case strings.Contains(activity, "UTIL_RATIO") && strings.Contains(activity, "GR_ENGINE"):
@@ -254,7 +268,9 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 			out = append(out, c)
 		}
 	}
-	if s.Has("node_gpu_hourly_cost") {
+	if failedQuery(s, "opencost_gpu_hourly") {
+		add("warn", "OpenCost: GPU prices could not be read: the query failed", askAgain)
+	} else if s.Has("node_gpu_hourly_cost") {
 		add("ok", "OpenCost: GPU prices per node", "")
 	} else {
 		add("skip", "OpenCost: not found; give prices with --prices or --price, or costs are in GPU-hours", "")
@@ -265,6 +281,17 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 	return out
+}
+
+// failedQuery reports whether the signal's query was sent and the server failed it. The snapshot then has the query's
+// PromQL and no result, as it has for a metric with no series.
+func failedQuery(s *snapshot.Snapshot, signal string) bool {
+	for _, n := range s.Notes {
+		if strings.HasPrefix(n, signal+": query failed") {
+			return true
+		}
+	}
+	return false
 }
 
 func wrapText(s string, width int) []string {
@@ -335,6 +362,9 @@ func diagnoseDRA(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	}
 	_, read := s.Queries["dra_claim_devices"]
 	switch {
+	case failedQuery(s, "dra_claim_devices"):
+		add("warn", "kube-state-metrics: ResourceClaims could not be read: the query failed", askAgain)
+		return out
 	case holders > 0:
 		add("ok", fmt.Sprintf("kube-state-metrics: ResourceClaims exported; %s GPUs through %s", holdText(holders), count(len(claims), "claim")), "")
 	case read:

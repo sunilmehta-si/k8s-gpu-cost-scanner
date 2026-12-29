@@ -148,6 +148,13 @@ func TestPerGPUMemoryFollowsThePod(t *testing.T) {
 	if len(b) != 1 || !close(b[0].MemoryPeak, 0.005) || !b[0].MemoryKnown {
 		t.Errorf("pod b = %+v", b)
 	}
+	// And so do the pod's own peak and its count of GPUs, whichever pod had the GPU last.
+	if u := f.Pods[PodKey{"ml", "a"}].Usage; !close(u.MemoryPeak, 0.9) || u.GPUs != 1 {
+		t.Errorf("pod a: peak %v on %d GPUs, want 0.9 on 1", u.MemoryPeak, u.GPUs)
+	}
+	if u := f.Pods[PodKey{"ml", "b"}].Usage; !close(u.MemoryPeak, 0.005) || u.GPUs != 1 {
+		t.Errorf("pod b: peak %v on %d GPUs, want 0.005 on 1", u.MemoryPeak, u.GPUs)
+	}
 	// The GPU's own peak still covers the whole window.
 	if !close(f.GPUs[0].MemoryPeak, 0.9) {
 		t.Errorf("GPU peak = %v", f.GPUs[0].MemoryPeak)
@@ -298,5 +305,57 @@ func TestMemoryThatIsNoNumberIsNotKnown(t *testing.T) {
 		if len(u.PerGPU) != 1 || u.PerGPU[0].MemoryKnown != c.known || !close(u.PerGPU[0].MemoryPeak, c.peak) || !close(u.MemoryPeak, c.peak) {
 			t.Errorf("%s: usage = %+v, want known %v and a peak of %v", name, u, c.known, c.peak)
 		}
+	}
+}
+
+// The exporter scraped by two Prometheus jobs gives each GPU two series. They are one GPU's readings: a GPU
+// measured at two of five steps is not measured for 80% of the pod's time, and one of the pod's two GPUs does not
+// count twice in its average.
+func TestAGPUScrapedTwiceIsMeasuredOnce(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2, 2)},
+	}
+	on := func(uuid, idx, job string) prom.Labels {
+		return prom.Labels{"UUID": uuid, "gpu": idx, "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "a", "job": job}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("GPU-a", "0", "dcgm"), Points: points(ts, 0.9, 0.9, 0.9, 0.9, 0.9)},
+		{Labels: on("GPU-b", "1", "dcgm"), Points: points(ts, 0, 0, nan, nan, nan)},
+		{Labels: on("GPU-b", "1", "dcgm-2"), Points: points(ts, 0, 0, nan, nan, nan)},
+	}
+	u := Build(s).Pods[PodKey{"ml", "a"}].Usage
+	if len(u.PerGPU) != 2 || !close(u.PerGPU[1].Coverage, 0.4) || u.PerGPU[1].Activity.N != 2 {
+		t.Errorf("per GPU = %+v, want the second measured for 0.4 of the time", u.PerGPU)
+	}
+	if !close(u.Steps[ts[0]], 0.45) {
+		t.Errorf("activity at the first step = %v, want the two GPUs' average, 0.45", u.Steps[ts[0]])
+	}
+}
+
+// A StatefulSet's pod replaced under the same name may get another of the node's GPUs: one GPU at a time, 300 W for
+// two steps and 100 W for three. Its draw is 180 W, not the two GPUs' 400.
+func TestPowerOfAPodThatChangedGPUs(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1, 1)},
+	}
+	on := func(uuid, idx string) prom.Labels {
+		return prom.Labels{"UUID": uuid, "gpu": idx, "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "llama-0"}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("GPU-a", "0"), Points: points(ts, 0.9, 0.9, nan, nan, nan)},
+		{Labels: on("GPU-b", "1"), Points: points(ts, nan, nan, 0.2, 0.2, 0.2)},
+	}
+	s.Instant["gpu_power_watts"] = []prom.Sample{{Labels: on("GPU-a", "0"), Value: 300}, {Labels: on("GPU-b", "1"), Value: 100}}
+	if got := Build(s).Pods[PodKey{"ml", "llama-0"}].Usage.PowerWatts; !close(got, 180) {
+		t.Errorf("power = %v W, want 180", got)
+	}
+	// A pod that holds both GPUs all along, one of them measured less often, draws both GPUs' power.
+	for i := range s.Range["pod_gpu_requests"][0].Points {
+		s.Range["pod_gpu_requests"][0].Points[i].V = 2
+	}
+	if got := Build(s).Pods[PodKey{"ml", "llama-0"}].Usage.PowerWatts; !close(got, 400) {
+		t.Errorf("power of two GPUs = %v W, want 400", got)
 	}
 }

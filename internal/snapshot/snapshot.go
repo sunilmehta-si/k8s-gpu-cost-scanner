@@ -141,7 +141,8 @@ func (s *Snapshot) Note(format string, args ...any) {
 	sort.Strings(s.Notes)
 }
 
-// Write saves the snapshot as JSON, gzipped when the path ends in .gz.
+// Write saves the snapshot as JSON, gzipped when the path ends in .gz. The file is readable by its owner only, whatever
+// stood there before: a snapshot names the cluster's namespaces, pods, nodes and models.
 func Write(path string, s *Snapshot) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -152,6 +153,10 @@ func Write(path string, s *Snapshot) (err error) {
 			err = cerr
 		}
 	}()
+	// The mode above is a new file's. A file system without permissions refuses the change, and has none to narrow.
+	if info, serr := f.Stat(); serr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
+		_ = f.Chmod(0o600)
+	}
 	var w io.Writer = f
 	if strings.HasSuffix(path, ".gz") {
 		gz := gzip.NewWriter(f)
@@ -201,6 +206,13 @@ func Decode(r io.Reader) (*Snapshot, error) {
 	dec := json.NewDecoder(r)
 	if err := dec.Decode(&s); err != nil {
 		return nil, fmt.Errorf("decode snapshot: %w", err)
+	}
+	// Read on to the end of the file, where gzip checks what it gave against its checksum.
+	var syntax *json.SyntaxError
+	if _, err := dec.Token(); err == nil || errors.As(err, &syntax) {
+		return nil, errors.New("decode snapshot: there is more after the snapshot: a file holds one")
+	} else if err != io.EOF {
+		return nil, fmt.Errorf("decode snapshot: the file is damaged or incomplete: %w", err)
 	}
 	switch {
 	case s.Version == 0:

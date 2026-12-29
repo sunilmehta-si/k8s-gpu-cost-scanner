@@ -27,9 +27,9 @@ func sampleTrend() *trend.Result {
 		Points: []trend.Point{point(1, 96, 2), point(2, 24, 1), point(3, 48, 2)},
 		Standing: []trend.Standing{
 			{Rule: "GPU001", Title: "GPUs held but never used", Target: "dev/Pod/notebook|x", Severity: analyze.High, Since: day(1), Reports: 3,
-				WasteGPUHours: 24, WasteCost: 48, TotalGPUHours: 72, TotalCost: 144},
+				WasteGPUHours: 24, WasteCost: 48, TotalGPUHours: 72, TotalCost: 144, Priced: true},
 			{Rule: "GPU011", Title: "Pod kept restarting while holding GPUs", Target: "ml/Deployment/crash", Severity: analyze.Medium, Since: day(3), Reports: 1,
-				WasteGPUHours: 24, WasteCost: 48, TotalGPUHours: 24, TotalCost: 48},
+				WasteGPUHours: 24, WasteCost: 48, TotalGPUHours: 24, TotalCost: 48, Priced: true},
 		},
 		StandingAllAlong: 1,
 		Rules: []trend.RuleTrend{

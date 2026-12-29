@@ -49,10 +49,8 @@ func runDiff(args []string, stdout, stderr io.Writer) error {
 	default:
 		return usagef("-o %q: want table, markdown or json", *output)
 	}
-	switch *failOnNew {
-	case "", "high", "medium", "low":
-	default:
-		return usagef("--fail-on-new %q: want high, medium or low", *failOnNew)
+	if err := checkSeverity("--fail-on-new", *failOnNew, given(fs, "fail-on-new")); err != nil {
+		return err
 	}
 	if err := checkFinite(numFlag{"--min-change", *minDelta}, numFlag{"--fail-over-increase", *failOverIncrease}); err != nil {
 		return err

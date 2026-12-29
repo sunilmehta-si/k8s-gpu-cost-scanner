@@ -2,6 +2,8 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 )
@@ -18,7 +20,9 @@ func (a *analysis) noTraffic() {
 		var ev []string
 		switch {
 		case e.HasCounts && e.CountsRequests:
-			silent = e.Requests == 0 && e.GenerationTokens == 0
+			// A counter whose query failed reads 0 like one that counted nothing: the prompt tokens and the requests
+			// finished step by step have to agree.
+			silent = e.Requests == 0 && e.GenerationTokens == 0 && e.PromptTokens == 0 && !finishedAny(e)
 			ev = append(ev, fmt.Sprintf("%s finished 0 requests and generated 0 tokens in the window", engineName(e)))
 			if !e.Generates() {
 				ev[len(ev)-1] = fmt.Sprintf("%s answered 0 requests in the window", engineName(e))
@@ -72,7 +76,11 @@ func (a *analysis) asleep() {
 		// Another engine in the same pod may use the GPU while this one sleeps; then the GPU is busy. Judge the
 		// GPU only on the steps this engine was asleep.
 		sleepingActivity, measured := 0.0, 0
+		slept := map[int64]float64{}
 		for t, l := range e.Steps {
+			if l.Asleep {
+				slept[t] = 1
+			}
 			if v, ok := p.Usage.Steps[t]; ok && l.Asleep {
 				sleepingActivity += v
 				measured++
@@ -83,8 +91,12 @@ func (a *analysis) asleep() {
 		}
 		eq, _ := a.f.GPUEquivalents(p)
 		// The restart-loop or not-ready rule may have counted these hours, and named what keeps the engine from work.
-		hours := min(eq*asleep, a.unclaimed(p))
-		if hours <= 0 {
+		counted := 0.0
+		for _, t := range slices.Sorted(maps.Keys(slept)) {
+			counted += (1 - a.leftAt(p, t)) * eq / p.RunningHours * a.f.Window.StepHours()
+		}
+		hours := min(eq*asleep-counted, a.unclaimed(p))
+		if hours <= rounding {
 			continue
 		}
 		ev := []string{
@@ -94,12 +106,13 @@ func (a *analysis) asleep() {
 		if measured > 0 {
 			ev = append(ev, fmt.Sprintf("GPU activity averaged %s while the engine slept", pct(sleepingActivity/float64(measured))))
 		}
-		a.claimPod(p, Finding{
+		taken := a.claimPod(p, Finding{
 			Rule: "GPU003", Slug: "engine-asleep", Title: "Engine asleep while holding GPUs",
 			Evidence: ev,
 			Recommendation: "Sleep mode releases GPU memory, not the GPU. If the model sleeps this much, scale the pod " +
 				"to zero and back instead, or run the models that take turns sleeping in one pod so they share the GPU.",
 		}, hours)
+		a.countSteps(p, slept, taken)
 	}
 }
 
@@ -112,6 +125,16 @@ func answered(e *fleet.Engine) bool {
 	}
 	for _, l := range e.Steps {
 		if !l.Idle() {
+			return true
+		}
+	}
+	return false
+}
+
+// finishedAny reports whether the server finished a request in any step.
+func finishedAny(e *fleet.Engine) bool {
+	for _, l := range e.Steps {
+		if l.Finished > 0 {
 			return true
 		}
 	}
