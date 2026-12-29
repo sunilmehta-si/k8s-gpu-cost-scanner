@@ -129,3 +129,29 @@ func TestIdleStretchSkipsAModelWithNoTraffic(t *testing.T) {
 		t.Fatalf("findings = %+v", r.Findings)
 	}
 }
+
+// A pod not ready for the first six hours, idle in them, and busy in the last five: the not-ready rule has the six
+// hours, and the idle stretch they also are is the same hours, not six of the pod's others.
+func TestIdleStretchDoesNotCountNotReadyHoursAgain(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("ml", "probe-0", "n1", "probe", 1, always)
+	w.vllm("ml", "probe-0", "m", during(6, 10), nil, 9000, 40)
+	w.activity("ml", "probe-0", "GPU-1", during(6, 10))
+	w.ready("ml", "probe-0", readyFrom(6))
+	r := w.run()
+	if got := findings(r, "GPU013"); len(got) != 1 || !near(got[0].WasteGPUHours, 6) {
+		t.Fatalf("not ready = %+v", got)
+	}
+	if got := findings(r, "GPU008"); len(got) != 0 || !near(r.Summary.WasteGPUHours, 6) {
+		t.Errorf("waste = %v GPU-hours, want the 6 not ready; idle stretch = %+v", r.Summary.WasteGPUHours, got)
+	}
+	// Not ready for the first three of the six only: the other three are the stretch's; its half hour of
+	// grace is the first, which the not-ready rule has.
+	w.s.Range["pod_ready"] = nil
+	w.ready("ml", "probe-0", readyFrom(3))
+	r = w.run()
+	if got := findings(r, "GPU008"); len(got) != 1 || !near(got[0].WasteGPUHours, 3) || !near(r.Summary.WasteGPUHours, 6) {
+		t.Errorf("waste = %v GPU-hours, want 6; idle stretch = %+v", r.Summary.WasteGPUHours, got)
+	}
+}

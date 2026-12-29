@@ -292,3 +292,24 @@ func TestRoundingLeftByEarlierRulesIsNoFinding(t *testing.T) {
 		}
 	}
 }
+
+// A readiness probe that fails while the engine sleeps: the eight hours asleep are the eight not ready, counted by
+// the not-ready rule, and the three hours the engine was awake and ready are no waste.
+func TestAsleepDoesNotCountNotReadyHoursAgain(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("rl", "policy-0", "n1", "", 1, always)
+	w.vllm("rl", "policy-0", "policy", during(0, 2), nil, 100, 2)
+	w.activity("rl", "policy-0", "GPU-1", during(0, 2))
+	w.s.Range["vllm_awake"] = append(w.s.Range["vllm_awake"], prom.Series{
+		Labels: prom.Labels{"namespace": "rl", "pod": "policy-0", "engine": "0"}, Points: w.series(during(0, 2)),
+	})
+	w.ready("rl", "policy-0", during(0, 2))
+	r := w.run()
+	if got := findings(r, "GPU013"); len(got) != 1 || !near(got[0].WasteGPUHours, 8) {
+		t.Fatalf("not ready = %+v", got)
+	}
+	if got := findings(r, "GPU003"); len(got) != 0 || !near(r.Summary.WasteGPUHours, 8) {
+		t.Errorf("waste = %v GPU-hours, want 8; asleep = %+v", r.Summary.WasteGPUHours, got)
+	}
+}

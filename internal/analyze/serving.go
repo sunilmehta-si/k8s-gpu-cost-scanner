@@ -2,6 +2,8 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 )
@@ -87,8 +89,12 @@ func (a *analysis) asleep() {
 		}
 		eq, _ := a.f.GPUEquivalents(p)
 		// The restart-loop or not-ready rule may have counted these hours, and named what keeps the engine from work.
-		hours := min(eq*asleep, a.unclaimed(p))
-		if hours <= 0 {
+		counted := 0.0
+		for _, t := range slices.Sorted(maps.Keys(slept)) {
+			counted += (1 - a.leftAt(p, t)) * eq / p.RunningHours * a.f.Window.StepHours()
+		}
+		hours := min(eq*asleep-counted, a.unclaimed(p))
+		if hours <= rounding {
 			continue
 		}
 		ev := []string{

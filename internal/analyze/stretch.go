@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 	"time"
 
@@ -65,34 +66,38 @@ func (a *analysis) idleStretch() {
 			continue
 		}
 		waste := map[fleet.PodKey]float64{}
-		// at is the same waste step by step: a stretch's hours, less its grace, spread over it.
+		// at is the same waste step by step, as shares of the pod's GPUs.
 		at := map[fleet.PodKey]map[int64]float64{}
 		idleTime, activity, measured := 0.0, 0.0, 0
 		for _, s := range stretches {
 			idleTime += s.hours()
 			for _, p := range g.pods {
-				held := 0
+				// The stretch is this rule's from the end of its grace, less what an earlier rule counted of it: the
+				// hours the pod was not ready in are that rule's.
+				held, counted, grace := 0, 0.0, a.t.StretchGrace
+				shares := map[int64]float64{}
 				for _, t := range s.steps {
 					if !p.Held(t) {
 						continue
 					}
 					held++
+					past := stepHours - min(grace, stepHours)
+					grace -= stepHours - past
+					left := a.leftAt(p, t)
+					shares[t] = past / stepHours * left
+					counted += past * (1 - left)
 					if v, ok := p.Usage.Steps[t]; ok {
 						activity += v
 						measured++
 					}
 				}
-				if h := float64(held)*stepHours - a.t.StretchGrace; h > 0 && p.RunningHours > 0 {
+				if h := float64(held)*stepHours - a.t.StretchGrace - counted; h > rounding && p.RunningHours > 0 {
 					eq, _ := a.f.GPUEquivalents(p)
 					waste[p.Key] += eq / p.RunningHours * h
 					if at[p.Key] == nil {
 						at[p.Key] = map[int64]float64{}
 					}
-					for _, t := range s.steps {
-						if p.Held(t) {
-							at[p.Key][t] = h / (float64(held) * stepHours)
-						}
-					}
+					maps.Copy(at[p.Key], shares)
 				}
 			}
 		}
