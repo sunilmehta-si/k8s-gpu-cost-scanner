@@ -150,6 +150,13 @@ func Build(reports []*analyze.Report) (*Result, error) {
 	if len(lengths) > 1 {
 		out.Notes = append(out.Notes, "the windows differ in length: waste is compared by the day and as a share of the GPU-hours offered")
 	}
+	for i := 1; i < len(rs); i++ {
+		// A tenth of a window leaves room for a job that does not start at the same minute every time.
+		if shared := rs[i-1].Window.End.Sub(rs[i].Window.Start); shared > rs[i].Window.Length()/10 {
+			out.Notes = append(out.Notes, "the windows overlap: the hours two reports share are counted in both, so what a finding wasted in all is less than the sum given")
+			break
+		}
+	}
 	switch {
 	case len(tools) > 1:
 		out.Notes = append(out.Notes, "the reports were made by different versions of gpucost: a rule only the later ones have finds waste the earlier could not")
