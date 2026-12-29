@@ -307,3 +307,28 @@ func TestMemoryThatIsNoNumberIsNotKnown(t *testing.T) {
 		}
 	}
 }
+
+// The exporter scraped by two Prometheus jobs gives each GPU two series. They are one GPU's readings: a GPU
+// measured at two of five steps is not measured for 80% of the pod's time, and one of the pod's two GPUs does not
+// count twice in its average.
+func TestAGPUScrapedTwiceIsMeasuredOnce(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "a", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 2, 2, 2, 2, 2)},
+	}
+	on := func(uuid, idx, job string) prom.Labels {
+		return prom.Labels{"UUID": uuid, "gpu": idx, "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "a", "job": job}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("GPU-a", "0", "dcgm"), Points: points(ts, 0.9, 0.9, 0.9, 0.9, 0.9)},
+		{Labels: on("GPU-b", "1", "dcgm"), Points: points(ts, 0, 0, nan, nan, nan)},
+		{Labels: on("GPU-b", "1", "dcgm-2"), Points: points(ts, 0, 0, nan, nan, nan)},
+	}
+	u := Build(s).Pods[PodKey{"ml", "a"}].Usage
+	if len(u.PerGPU) != 2 || !close(u.PerGPU[1].Coverage, 0.4) || u.PerGPU[1].Activity.N != 2 {
+		t.Errorf("per GPU = %+v, want the second measured for 0.4 of the time", u.PerGPU)
+	}
+	if !close(u.Steps[ts[0]], 0.45) {
+		t.Errorf("activity at the first step = %v, want the two GPUs' average, 0.45", u.Steps[ts[0]])
+	}
+}

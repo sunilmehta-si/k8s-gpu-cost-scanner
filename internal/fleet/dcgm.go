@@ -187,6 +187,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 	perPod := map[PodKey]map[int64][]float64{}
 	perGPU := map[PodKey]map[string][]float64{}
 	gpus := map[string]*GPU{}
+	// read marks the steps a pod has a reading of a GPU for: an exporter scraped twice (two jobs, two Prometheus
+	// replicas) has two series for the pair, which are one reading.
+	read := map[pair]map[int64]bool{}
 	mapped := 0
 	// For the steps no requesting pod held a GPU: the series that name no such pod, the points of a pod's series
 	// outside its time, and the steps a pod did hold it.
@@ -229,13 +232,22 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 		if heldAt[id] == nil {
 			heldAt[id] = map[int64]bool{}
 		}
+		done := read[pair{key, id}]
+		if done == nil {
+			done = make(map[int64]bool, len(series.Points))
+			read[pair{key, id}] = done
+		}
 		for _, pt := range series.Points {
 			// NaN is a step the exporter gave no reading for, and an infinity is no activity: neither is a step
 			// measured.
 			if !finite(pt.V) {
 				continue
 			}
+			if done[pt.T] {
+				continue
+			}
 			if pod.Held(pt.T) {
+				done[pt.T] = true
 				steps[pt.T] = append(steps[pt.T], pt.V)
 				perGPU[key][id] = append(perGPU[key][id], pt.V)
 				heldAt[id][pt.T] = true
