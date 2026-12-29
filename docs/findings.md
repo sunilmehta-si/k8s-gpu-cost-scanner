@@ -81,7 +81,7 @@ A pod held two or more GPUs for at least --min-hours, drove some of them and lef
 
 A serving workload ran more replicas than its busiest step needed.
 
-**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or lack KV cache data, are skipped.
+**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.
 
 **Fix.** Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest.
 
