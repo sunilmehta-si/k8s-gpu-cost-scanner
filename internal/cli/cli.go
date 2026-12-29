@@ -77,7 +77,7 @@ func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	case "doctor":
 		err = runDoctor(ctx, rest, stdout, stderr)
 	case "explain":
-		err = runExplain(rest, stdout)
+		err = runExplain(rest, stdout, stderr)
 	case "version", "--version", "-version":
 		fmt.Fprintln(stdout, toolName())
 		return exitOK

@@ -165,6 +165,15 @@ func TestExplain(t *testing.T) {
 	if code != 0 || !strings.HasPrefix(out, "GPU001 idle-gpu: GPUs held but never used") || !strings.Contains(out, "ttlSecondsAfterFinished") {
 		t.Errorf("explain idle-gpu: %d\n%s", code, out)
 	}
+	// The help says to run any command with -h.
+	for _, h := range []string{"-h", "--help"} {
+		if code, _, errOut := run("explain", h); code != 0 || !strings.Contains(errOut, "Usage: gpucost explain [RULE]") {
+			t.Errorf("explain %s: exit %d: %s", h, code, errOut)
+		}
+	}
+	if code, _, errOut := run("explain", "--no-such-flag"); code != exitUsage || !strings.Contains(errOut, "no-such-flag") {
+		t.Errorf("explain --no-such-flag: exit %d: %s", code, errOut)
+	}
 	if code, _, _ := run("explain", "GPU999"); code != exitUsage {
 		t.Errorf("unknown rule: exit %d", code)
 	}

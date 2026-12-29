@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"flag"
 	"fmt"
 	"io"
 	"strings"
@@ -8,7 +9,18 @@ import (
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
 
-func runExplain(args []string, stdout io.Writer) error {
+func runExplain(args []string, stdout, stderr io.Writer) error {
+	fs := flag.NewFlagSet("explain", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() {
+		fmt.Fprint(stderr, "Usage: gpucost explain [RULE]\n\n"+
+			"Says what a rule finds, how, and how to fix it. RULE is an ID or a name, such as GPU007 or oversized-gpu;\n"+
+			"without one it lists the rules. It has no flags.\n")
+	}
+	args, err := parseReports(fs, args)
+	if err != nil {
+		return err
+	}
 	if len(args) == 0 {
 		fmt.Fprintln(stdout, "Rules, in the order they run (gpucost explain RULE for one):")
 		fmt.Fprintln(stdout)
