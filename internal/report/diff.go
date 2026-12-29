@@ -109,7 +109,7 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 		}
 		b.printf("### %s\n\n| Severity | Rule | Finding | Target | Waste |\n|---|---|---|---|---|\n", title)
 		for _, f := range fs {
-			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, plainCell(f.Title), cell(f.Target), wasteCell(f, d.Currency))
+			b.printf("| %s | %s | %s | `%s` | %s |\n", f.Severity, f.Rule, plainCell(f.Title), cell(f.Target), diffWasteCell(f, d))
 		}
 		b.printf("\n")
 	}
@@ -118,7 +118,7 @@ func DiffMarkdown(w io.Writer, d *diff.Result) error {
 	if len(d.Accepted) > 0 {
 		b.printf("### Accepted since, not resolved\n\n| Severity | Rule | Finding | Target | Waste | Accepted |\n|---|---|---|---|---|---|\n")
 		for _, af := range d.Accepted {
-			b.printf("| %s | %s | %s | `%s` | %s | %s |\n", af.Severity, af.Rule, plainCell(af.Title), cell(af.Target), wasteCell(af.Finding, d.Currency),
+			b.printf("| %s | %s | %s | `%s` | %s | %s |\n", af.Severity, af.Rule, plainCell(af.Title), cell(af.Target), diffWasteCell(af.Finding, d),
 				plainCell(strings.TrimPrefix(acceptedWhy(af), "accepted ")))
 		}
 		b.printf("\n")
@@ -190,6 +190,12 @@ func findingSize(f analyze.Finding, d *diff.Result) string {
 		return fmt.Sprintf(" · %s GPU-hours in use", hours(f.BusyGPUHours))
 	}
 	return ""
+}
+
+// diffWasteCell is wasteCell for a comparison, which has costs only when both reports do.
+func diffWasteCell(f analyze.Finding, d *diff.Result) string {
+	f.Priced = f.Priced && d.Priced
+	return wasteCell(f, d.Currency)
 }
 
 // changeSize is how a finding both reports have moved.

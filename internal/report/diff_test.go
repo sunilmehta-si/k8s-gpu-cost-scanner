@@ -203,3 +203,28 @@ func TestDiffListsAcceptedApart(t *testing.T) {
 		t.Errorf("markdown:\n%s", md.String())
 	}
 }
+
+// With prices in one report only, the comparison is in GPU-hours and has no currency of its own. The Markdown gave a
+// resolved finding its cost all the same, the euros of the earlier report as the dollars of the later.
+func TestDiffWithoutPricesOnBothSidesShowsNoCost(t *testing.T) {
+	before, after := sampleReport(), sampleReport()
+	before.Currency = "EUR"
+	after.Summary.PricedShare = 0
+	after.Findings = nil
+	after.Accepted = []analyze.AcceptedFinding{{Finding: before.Findings[1]}}
+	d, err := diff.Compare(before, after, diff.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, write := range map[string]func(*bytes.Buffer) error{
+		"table": func(b *bytes.Buffer) error { return DiffText(b, d) }, "markdown": func(b *bytes.Buffer) error { return DiffMarkdown(b, d) },
+	} {
+		var buf bytes.Buffer
+		if err := write(&buf); err != nil {
+			t.Fatal(err)
+		}
+		if out := buf.String(); strings.ContainsAny(out, "$€") || strings.Contains(out, "EUR") || !strings.Contains(out, "144.0 GPU-h") {
+			t.Errorf("%s: a cost, or no GPU-hours:\n%s", name, out)
+		}
+	}
+}
