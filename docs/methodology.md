@@ -22,7 +22,7 @@ Summing per step, not averaging, matters: a pod that ran for one hour of a day c
 worth. The sum is a Riemann sum, so a pod's first and last steps can be off by up to one step each.
 
 A **MIG slice** counts as its share of the physical GPU's compute: `3g.40gb` on an A100 or H100 is 3/7 of a GPU, on
-an A30 a profile's slices are out of 4. When the GPU model is unknown, 7 is assumed and the
+an A30 or an RTX PRO 6000 a profile's slices are out of 4. When the GPU model is unknown, 7 is assumed and the
 report says so (blind spot B004). A node that hands its slices out as `nvidia.com/gpu` (the device plugin's `single`
 MIG strategy) is told by its `nvidia.com/gpu.product` label, which names the profile, when kube-state-metrics exports
 it. These **GPU-equivalent hours** are the unit prices and waste are counted in.
