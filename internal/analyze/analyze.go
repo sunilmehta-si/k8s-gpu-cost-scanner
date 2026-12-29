@@ -53,7 +53,7 @@ type Thresholds struct {
 	LowDuty float64 `json:"low_duty"`
 	// KVTarget: the KV cache share one replica may fill at peak; replicas are sized to keep each below it.
 	KVTarget float64 `json:"kv_target"`
-	// Oversized: a pod whose GPU activity and KV use both peak below this could use a smaller GPU or a slice.
+	// Oversized: a pod whose 95th-percentile GPU activity and peak KV use are both below this could use a smaller GPU or a slice.
 	Oversized float64 `json:"oversized"`
 	// MinStrandedHours: a node's unrequested GPU-hours below this are not reported.
 	MinStrandedHours float64 `json:"min_stranded_hours"`

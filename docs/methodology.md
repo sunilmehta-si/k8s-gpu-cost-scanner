@@ -122,7 +122,7 @@ The [findings reference](findings.md) has each rule's exact test.
 | 4 | GPU002 no traffic | all the pod's GPU-hours |
 | 5 | GPU008 idle stretch | each stretch of `--idle-stretch` hours or more with no request on any replica, less its first 30 minutes |
 | 6 | GPU001 idle GPU | all the pod's GPU-hours not yet counted |
-| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, when its other GPUs were busy |
+| 7 | GPU010 partly idle | the pod's idle GPUs × the hours it ran, less hours already counted, when its other GPUs were busy |
 | 8 | GPU005 excess replicas | replicas beyond the peak need, at every step, less hours already counted |
 | 9 | GPU012 unrequested use | none: the GPU-hours were in use; GPU004 leaves them out |
 | 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
