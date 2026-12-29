@@ -396,3 +396,16 @@ func TestSnapshotRefusesAnotherWindow(t *testing.T) {
 		}
 	}
 }
+
+// The flag package prints a flag's default in the help, and the help under every flag it cannot read. The server's
+// default is the environment's URL, whose password was printed whole, into a CI job's log for one mistyped flag.
+func TestHelpDoesNotPrintTheServersPassword(t *testing.T) {
+	password := "hunter" + "22"
+	t.Setenv("GPUCOST_PROMETHEUS_URL", "http://ci:"+password+"@prometheus.invalid:9090")
+	for _, args := range [][]string{{"scan", "-h"}, {"record", "--no-such-flag"}, {"doctor", "-h"}} {
+		_, out, errOut := run(args...)
+		if strings.Contains(out+errOut, password) || !strings.Contains(errOut, "redacted@prometheus.invalid:9090") {
+			t.Errorf("%v: the help has the password, or does not name the server:\n%s%s", args, out, errOut)
+		}
+	}
+}

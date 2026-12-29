@@ -137,6 +137,9 @@ type connFlags struct {
 
 func (c *connFlags) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.url, "prometheus", os.Getenv("GPUCOST_PROMETHEUS_URL"), "Prometheus-compatible server `URL` (or $GPUCOST_PROMETHEUS_URL)")
+	// The help prints the default, and it is printed for every flag that cannot be read: without the password.
+	server := fs.Lookup("prometheus")
+	server.DefValue = prom.Redact(server.DefValue)
 	fs.StringVar(&c.tokenFile, "token-file", "", "read a bearer token from `FILE` before each request")
 	fs.Var(&c.headers, "header", "extra request header `Name: value`, repeatable (for example X-Scope-OrgID: team)")
 	fs.StringVar(&c.caFile, "ca-file", "", "trust the CA certificates in `FILE` as well as the system's")
