@@ -227,6 +227,9 @@ type analysis struct {
 	opts   Options
 	// claimed holds, per pod, the GPU-hours a rule already counted as waste.
 	claimed map[fleet.PodKey]float64
+	// counted holds, per pod and step, the share of the pod's GPUs a rule counted as waste, for the rules that
+	// take some of a pod's hours: see countSteps.
+	counted map[fleet.PodKey]map[int64]float64
 	// stretched holds, per pod, the GPU-hours the idle-stretch rule counted, so the low-duty advice does not
 	// report the same idle hours again.
 	stretched map[fleet.PodKey]float64
@@ -249,7 +252,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	if opts.Now.IsZero() {
 		opts.Now = time.Now().UTC()
 	}
-	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}, looping: map[fleet.PodKey]bool{}}
+	a := &analysis{f: f, s: s, prices: prices, t: opts.Thresholds, opts: opts, claimed: map[fleet.PodKey]float64{}, counted: map[fleet.PodKey]map[int64]float64{}, stretched: map[fleet.PodKey]float64{}, offBooksHours: map[string]float64{}, looping: map[fleet.PodKey]bool{}}
 	var skipped []string
 	for i, rule := range rules {
 		if id := Rules[i].Rule; opts.SkipRules[id] {
@@ -395,8 +398,9 @@ func (a *analysis) severity(hours float64) Severity {
 	return Info
 }
 
-// claimPod records a finding about one pod that wastes the given GPU-hours of it.
-func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
+// claimPod records a finding about one pod that wastes the given GPU-hours of it, and returns those no earlier
+// rule had counted, which are the ones the finding gets.
+func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) float64 {
 	if left := a.unclaimed(p); hours > left {
 		hours = left
 	}
@@ -413,6 +417,7 @@ func (a *analysis) claimPod(p *fleet.Pod, fd Finding, hours float64) {
 	}
 	fd.throughClaims(p)
 	a.findings = append(a.findings, fd)
+	return hours
 }
 
 // throughClaims says, on a finding about pods that hold their GPUs through ResourceClaims, which claims: the GPUs

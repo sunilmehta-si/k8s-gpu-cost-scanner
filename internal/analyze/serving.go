@@ -72,7 +72,11 @@ func (a *analysis) asleep() {
 		// Another engine in the same pod may use the GPU while this one sleeps; then the GPU is busy. Judge the
 		// GPU only on the steps this engine was asleep.
 		sleepingActivity, measured := 0.0, 0
+		slept := map[int64]float64{}
 		for t, l := range e.Steps {
+			if l.Asleep {
+				slept[t] = 1
+			}
 			if v, ok := p.Usage.Steps[t]; ok && l.Asleep {
 				sleepingActivity += v
 				measured++
@@ -94,12 +98,13 @@ func (a *analysis) asleep() {
 		if measured > 0 {
 			ev = append(ev, fmt.Sprintf("GPU activity averaged %s while the engine slept", pct(sleepingActivity/float64(measured))))
 		}
-		a.claimPod(p, Finding{
+		taken := a.claimPod(p, Finding{
 			Rule: "GPU003", Slug: "engine-asleep", Title: "Engine asleep while holding GPUs",
 			Evidence: ev,
 			Recommendation: "Sleep mode releases GPU memory, not the GPU. If the model sleeps this much, scale the pod " +
 				"to zero and back instead, or run the models that take turns sleeping in one pod so they share the GPU.",
 		}, hours)
+		a.countSteps(p, slept, taken)
 	}
 }
 

@@ -86,6 +86,9 @@ func (p *Pod) GPUs() float64 {
 // Held reports whether the pod held GPUs at time t (Unix milliseconds), and how many allocations' worth.
 func (p *Pod) Held(t int64) bool { return p.held[t] > 0 }
 
+// HeldSteps returns the steps the pod held GPUs at (Unix milliseconds), in time order.
+func (p *Pod) HeldSteps() []int64 { return sortedKeys(p.held) }
+
 // Node is a node that offered GPUs to pods at some time in the window.
 type Node struct {
 	Name string `json:"name"`

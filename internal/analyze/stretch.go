@@ -65,6 +65,8 @@ func (a *analysis) idleStretch() {
 			continue
 		}
 		waste := map[fleet.PodKey]float64{}
+		// at is the same waste step by step: a stretch's hours, less its grace, spread over it.
+		at := map[fleet.PodKey]map[int64]float64{}
 		idleTime, activity, measured := 0.0, 0.0, 0
 		for _, s := range stretches {
 			idleTime += s.hours()
@@ -83,6 +85,14 @@ func (a *analysis) idleStretch() {
 				if h := float64(held)*stepHours - a.t.StretchGrace; h > 0 && p.RunningHours > 0 {
 					eq, _ := a.f.GPUEquivalents(p)
 					waste[p.Key] += eq / p.RunningHours * h
+					if at[p.Key] == nil {
+						at[p.Key] = map[int64]float64{}
+					}
+					for _, t := range s.steps {
+						if p.Held(t) {
+							at[p.Key][t] = h / (float64(held) * stepHours)
+						}
+					}
 				}
 			}
 		}
@@ -117,6 +127,7 @@ func (a *analysis) idleStretch() {
 		if len(a.findings) > before {
 			for _, p := range g.pods {
 				a.stretched[p.Key] = waste[p.Key]
+				a.countSteps(p, at[p.Key], a.findings[before].claims[p.Key])
 			}
 		}
 	}

@@ -91,13 +91,18 @@ func (a *analysis) partlyIdle() {
 		case empty == len(idle):
 			ev = append(ev, the+" had next to no memory in use: the workload never touched "+it)
 		}
-		a.claimPod(p, Finding{
+		taken := a.claimPod(p, Finding{
 			Rule: "GPU010", Slug: "partly-idle", Title: "Pod used only some of its GPUs",
 			Evidence: ev,
 			Recommendation: "Request the GPUs the workload uses, or make it use the ones it has: check the tensor-parallel " +
 				"size or device list a model server was started with, the number of processes a training job launches " +
 				"(one per GPU for DDP), and CUDA_VISIBLE_DEVICES in the container.",
 		}, hours)
+		steps := map[int64]float64{}
+		for _, t := range p.HeldSteps() {
+			steps[t] = a.leftAt(p, t) * float64(len(idle)) / float64(whole)
+		}
+		a.countSteps(p, steps, taken)
 	}
 }
 

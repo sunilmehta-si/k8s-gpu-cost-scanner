@@ -11,6 +11,10 @@ import (
 // the replicas needed are the KV cache in use across all replicas divided by KVTarget, rounded up; the workload's
 // peak need is the most needed at any step. Replicas beyond that peak, at any time, were never needed. A workload
 // that queued requests at any point is left alone: it may have needed every replica it had.
+//
+// The replicas needed at a step are taken to be those earlier rules counted least of: when the idle-stretch rule has
+// a night's hours of all three replicas, or the no-traffic rule all of one's, what is left of the others is not all
+// excess, for one of them was still needed.
 func (a *analysis) overprovisioned() {
 	stepHours := a.f.Window.StepHours()
 	for _, g := range a.servingGroups(false) {
@@ -41,7 +45,7 @@ func (a *analysis) overprovisioned() {
 		gpusPerPod /= heldSteps
 
 		peakNeed, peakKV, maxReplicas := 1, 0.0, 0
-		replicaSteps := map[int64]int{}
+		left := map[int64][]float64{}
 		for t := range steps {
 			sum, n := 0.0, 0
 			for _, p := range g.pods {
@@ -49,11 +53,11 @@ func (a *analysis) overprovisioned() {
 					continue
 				}
 				n++
+				left[t] = append(left[t], a.leftAt(p, t))
 				if l, ok := p.Engine.Steps[t]; ok && l.HasKV {
 					sum += l.KV
 				}
 			}
-			replicaSteps[t] = n
 			if n > maxReplicas {
 				maxReplicas = n
 			}
@@ -66,10 +70,13 @@ func (a *analysis) overprovisioned() {
 		}
 		// Step by step in order: the hours are a sum of floats, and a map is walked in a different order each run.
 		excess := 0.0
-		for _, t := range slices.Sorted(maps.Keys(replicaSteps)) {
-			if n := replicaSteps[t]; n > peakNeed {
-				excess += float64(n-peakNeed) * gpusPerPod * stepHours
+		for _, t := range slices.Sorted(maps.Keys(left)) {
+			slices.Sort(left[t])
+			spare := 0.0
+			for _, share := range left[t][:max(0, len(left[t])-peakNeed)] {
+				spare += share
 			}
+			excess += spare * gpusPerPod * stepHours
 		}
 		// With --min-hours 0 too: no replica too many is no finding.
 		if under(excess, a.t.MinHours) || excess <= 0 {

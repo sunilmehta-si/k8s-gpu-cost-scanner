@@ -60,3 +60,44 @@ func TestExcessReplicasNeedKV(t *testing.T) {
 		t.Errorf("judged replicas without KV cache data: %+v", got)
 	}
 }
+
+// Three replicas of a model busy for four hours of eleven, one of which would have done. The idle-stretch rule has
+// the seven idle hours of all three; the replica that was needed in the busy hours is no waste under any rule.
+func TestExcessReplicasLeaveTheNeededReplicaAfterAnIdleStretch(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, name := range []string{"day-a", "day-b", "day-c"} {
+		w.pod("ml", name, "n1", "day", 1, always)
+		w.vllm("ml", name, "m", during(0, 3), constant(0.1), 1000, 50)
+	}
+	r := w.run()
+	if got := findings(r, "GPU008"); len(got) != 1 || !near(got[0].WasteGPUHours, 19.5) {
+		t.Fatalf("idle stretch = %+v", got)
+	}
+	// Two replicas too many for the four busy hours, and for the half hour of the stretch the other rule left.
+	if got := findings(r, "GPU005"); len(got) != 1 || !near(got[0].WasteGPUHours, 9) {
+		t.Fatalf("excess replicas = %+v", got)
+	}
+	if !near(r.Summary.WasteGPUHours, 28.5) {
+		t.Errorf("waste = %v of 33 GPU-hours, want 28.5", r.Summary.WasteGPUHours)
+	}
+}
+
+// Of three replicas one is needed and one, which no request reaches, is GPU002's: one is left over, not two.
+func TestExcessReplicasLeaveTheNeededReplicaBesideASilentOne(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, name := range []string{"llm-a", "llm-b"} {
+		w.pod("ml", name, "n1", "llm", 1, always)
+		w.vllm("ml", name, "m", constant(1), constant(0.1), 1000, 50)
+	}
+	w.pod("ml", "llm-c", "n1", "llm", 1, always)
+	w.vllm("ml", "llm-c", "m", constant(0), constant(0), 0, 0)
+	r := w.run()
+	if got := findings(r, "GPU002"); len(got) != 1 || !near(got[0].WasteGPUHours, 11) {
+		t.Fatalf("no traffic = %+v", got)
+	}
+	if got := findings(r, "GPU005"); len(got) != 1 || !near(got[0].WasteGPUHours, 11) {
+		t.Fatalf("excess replicas = %+v", got)
+	}
+}
