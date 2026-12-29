@@ -313,3 +313,21 @@ func TestAsleepDoesNotCountNotReadyHoursAgain(t *testing.T) {
 		t.Errorf("waste = %v GPU-hours, want 8; asleep = %+v", r.Summary.WasteGPUHours, got)
 	}
 }
+
+// One of a server's two window counters failed to load, and the other says it worked: an embeddings server that read
+// 90,000 tokens, in requests every step, is no model without traffic because its count of requests is missing.
+func TestNoTrafficNeedsEveryCounterToSaySo(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("search", "embed-0", "n1", "embed", 1, always)
+	w.tei("search", "embed-0", constant(30), 0, 90000)
+	delete(w.s.Instant, "tei_requests")
+	if got := findings(w.run(), "GPU002"); len(got) != 0 {
+		t.Errorf("no traffic = %+v", got)
+	}
+	// The steps alone say it too, when the tokens are missing and the count of requests is not this pod's.
+	w.s.Instant["tei_prompt_tokens"][0].Value = 0
+	if got := findings(w.run(), "GPU002"); len(got) != 0 {
+		t.Errorf("no traffic = %+v", got)
+	}
+}

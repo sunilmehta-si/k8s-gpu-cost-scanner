@@ -20,7 +20,9 @@ func (a *analysis) noTraffic() {
 		var ev []string
 		switch {
 		case e.HasCounts && e.CountsRequests:
-			silent = e.Requests == 0 && e.GenerationTokens == 0
+			// A counter whose query failed reads 0 like one that counted nothing: the prompt tokens and the requests
+			// finished step by step have to agree.
+			silent = e.Requests == 0 && e.GenerationTokens == 0 && e.PromptTokens == 0 && !finishedAny(e)
 			ev = append(ev, fmt.Sprintf("%s finished 0 requests and generated 0 tokens in the window", engineName(e)))
 			if !e.Generates() {
 				ev[len(ev)-1] = fmt.Sprintf("%s answered 0 requests in the window", engineName(e))
@@ -123,6 +125,16 @@ func answered(e *fleet.Engine) bool {
 	}
 	for _, l := range e.Steps {
 		if !l.Idle() {
+			return true
+		}
+	}
+	return false
+}
+
+// finishedAny reports whether the server finished a request in any step.
+func finishedAny(e *fleet.Engine) bool {
+	for _, l := range e.Steps {
+		if l.Finished > 0 {
 			return true
 		}
 	}
