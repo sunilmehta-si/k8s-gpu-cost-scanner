@@ -54,7 +54,8 @@ func Discover(ctx context.Context, q Querier, w snapshot.Window) ([]string, []st
 	}
 	// Some Prometheus-compatible servers do not filter label values by match[]. Fall back to asking at the end
 	// of the window, which misses a metric that stopped before it.
-	samples, warnings, qerr := q.Query(ctx, fmt.Sprintf(`group by (__name__) (%s)`, matcher), w.End)
+	// PromQL, not SQL, and the matcher holds only the names in the signals package.
+	samples, warnings, qerr := q.Query(ctx, fmt.Sprintf(`group by (__name__) (%s)`, matcher), w.End) // acr:ignore[ACR-APP-001]
 	if qerr != nil {
 		return nil, nil, fmt.Errorf("discover metrics: %w (label values: %v)", qerr, err)
 	}
