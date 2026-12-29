@@ -73,6 +73,46 @@ func TestMetrics(t *testing.T) {
 	}
 }
 
+// An ingress that sends http to https, or to a login page, answers with a redirect. The HTTP client follows one for a
+// PUT with a GET and no body, and the page it got was taken for a push that went through.
+func TestMetricsRefusesARedirectThatDropsThem(t *testing.T) {
+	var got []string
+	password := "hunter" + "22"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		if r.URL.Path != "/login" {
+			http.Redirect(w, r, "/login?token="+password, http.StatusFound)
+		}
+	}))
+	defer srv.Close()
+	client := srv.Client()
+	err := Metrics(context.Background(), client, srv.URL, "gpucost", []byte("gpucost_nodes 4\n"))
+	if err == nil || !strings.Contains(err.Error(), "302 Found: a redirect to ") || !strings.Contains(err.Error(), "/login") || strings.Contains(err.Error(), password) {
+		t.Errorf("err = %v", err)
+	}
+	if len(got) != 1 || got[0] != "PUT /metrics/job/gpucost" {
+		t.Errorf("requests = %v", got)
+	}
+	if client.CheckRedirect != nil {
+		t.Error("the caller's client was changed")
+	}
+
+	// A 308, the redirect of ingress-nginx to https, repeats the PUT with its body: the push arrives.
+	body := ""
+	moved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/there/") {
+			http.Redirect(w, r, "/there"+r.URL.Path, http.StatusPermanentRedirect)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		body = r.Method + " " + string(b)
+	}))
+	defer moved.Close()
+	if err := Metrics(context.Background(), moved.Client(), moved.URL, "gpucost", []byte("gpucost_nodes 4\n")); err != nil || body != "PUT gpucost_nodes 4\n" {
+		t.Errorf("308: %v, received %q", err, body)
+	}
+}
+
 // A Pushgateway behind basic authentication is named with the user and password in its URL, and they go in the
 // request. They do not go in what is printed: a refused push is an error on the terminal and in the job's log.
 func TestMetricsErrorsDoNotCarryThePassword(t *testing.T) {
