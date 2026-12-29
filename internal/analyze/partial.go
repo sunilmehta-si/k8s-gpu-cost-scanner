@@ -44,11 +44,16 @@ func (a *analysis) partlyIdle() {
 		if held := p.GPUs(); held < float64(whole) {
 			part *= held / float64(whole)
 		}
-		hours := float64(len(idle)) * p.RunningHours * part
+		// Hours an earlier rule counted, a night's idle stretch, took the idle GPUs' with the others'.
+		counted := 0.0
+		for _, t := range p.HeldSteps() {
+			counted += (1 - a.leftAt(p, t)) * a.f.Window.StepHours()
+		}
+		hours := float64(len(idle)) * (p.RunningHours - counted) * part
 		if left := a.unclaimed(p); hours > left {
 			hours = left
 		}
-		if hours <= 0 {
+		if hours <= rounding {
 			continue
 		}
 		peak, loaded, empty := 0.0, 0, 0
