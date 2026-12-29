@@ -55,7 +55,11 @@ func (f *Fleet) describeNodes(s *snapshot.Snapshot) {
 		if n.InstanceType == "" {
 			n.InstanceType = smp.Labels["label_node_kubernetes_io_instance_type"]
 		}
-		n.SlotShare = slotShare(smp.Labels, n.Offered["nvidia_com_gpu"])
+		// A node whose labels changed in the window has a sample for each set of them: a node that joined in it was
+		// first without the sharing labels GPU Feature Discovery adds. The set that says the GPUs are shared counts.
+		if share := slotShare(smp.Labels, n.Offered["nvidia_com_gpu"]); n.SlotShare <= 0 || share < n.SlotShare {
+			n.SlotShare = share
+		}
 		if n.Pool == "" {
 			n.Pool = poolOf(smp.Labels)
 		}

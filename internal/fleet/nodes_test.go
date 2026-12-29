@@ -172,3 +172,22 @@ func TestPoolAndCapacityFromNodeLabels(t *testing.T) {
 		t.Errorf("n2 = %+v", n)
 	}
 }
+
+// A node that joined in the window has two sets of labels in it: those it registered with, and those GPU Feature
+// Discovery added a minute later. Its GPUs are time-sliced whichever of the two the server returns last.
+func TestSlotShareOfANodeLabelledWithinTheWindow(t *testing.T) {
+	first := prom.Sample{Labels: prom.Labels{"node": "n1", "label_node_kubernetes_io_instance_type": "g5.xlarge"}, Value: 1}
+	then := prom.Sample{Labels: prom.Labels{"node": "n1", "label_node_kubernetes_io_instance_type": "g5.xlarge",
+		"label_nvidia_com_gpu_sharing_strategy": "time-slicing", "label_nvidia_com_gpu_count": "1", "label_nvidia_com_gpu_replicas": "4"}, Value: 1}
+	for name, labels := range map[string][]prom.Sample{"labelled last": {first, then}, "labelled first": {then, first}} {
+		s, ts := newSnap(t)
+		s.Range["node_gpu_allocatable"] = []prom.Series{
+			{Labels: prom.Labels{"node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 4, 4, 4, 4, 4)},
+		}
+		s.Instant["node_labels"] = labels
+		f := Build(s)
+		if n := f.Nodes["n1"]; n.SlotShare != 0.25 || !close(f.OfferedGPUHours(n), 1.25) {
+			t.Errorf("%s: a slot is %v of a GPU and the node offered %v GPU-hours, want 0.25 and 1.25", name, n.SlotShare, f.OfferedGPUHours(n))
+		}
+	}
+}
