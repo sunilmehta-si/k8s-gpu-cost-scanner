@@ -35,8 +35,12 @@ func ReadJSON(r io.Reader) (*analyze.Report, error) {
 		Schema string `json:"schema"`
 		analyze.Report
 	}
-	if err := json.NewDecoder(io.LimitReader(r, 256<<20)).Decode(&in); err != nil {
+	dec := json.NewDecoder(io.LimitReader(r, 256<<20))
+	if err := dec.Decode(&in); err != nil {
 		return nil, fmt.Errorf("not a gpucost JSON report: %w", err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return nil, fmt.Errorf("there is more after the report: a file holds one, so write each scan to its own")
 	}
 	switch {
 	case in.Schema == "":

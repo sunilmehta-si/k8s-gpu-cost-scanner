@@ -68,6 +68,20 @@ func TestReadJSONRoundTrips(t *testing.T) {
 	}
 }
 
+// A second scan appended to the first's file, with >> for >, was not read: diff and trend compared the older report
+// and said nothing.
+func TestReadJSONRefusesTwoReportsInOneFile(t *testing.T) {
+	var buf bytes.Buffer
+	JSON(&buf, sampleReport())
+	one := buf.String()
+	if _, err := ReadJSON(strings.NewReader(one + one)); err == nil || !strings.Contains(err.Error(), "more after the report") {
+		t.Errorf("two reports: err = %v", err)
+	}
+	if _, err := ReadJSON(strings.NewReader(one + "\r\n")); err != nil {
+		t.Errorf("a line break at the end: %v", err)
+	}
+}
+
 func TestReadJSONRefusesOtherFiles(t *testing.T) {
 	for in, want := range map[string]string{
 		`{"summary": {}}`:                      "no schema field",
