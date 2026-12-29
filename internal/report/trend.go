@@ -89,13 +89,14 @@ func wastedShare(p trend.Point) string { return share(p.WasteGPUHours, p.Offered
 
 // standingText is how long a finding has stood and what it has wasted in that time.
 func standingText(s trend.Standing, t *trend.Result) string {
+	priced := t.Priced && s.Priced
 	out := fmt.Sprintf("%s, since %s · %s GPU-hours now", plural(s.Reports, "report"), s.Since.UTC().Format("2006-01-02"), hours(s.WasteGPUHours))
 	if s.Reports > 1 {
 		out += fmt.Sprintf(" · %s in all", hours(s.TotalGPUHours))
-		if t.Priced {
+		if priced {
 			out += " (" + money(s.TotalCost, t.Currency) + ")"
 		}
-	} else if t.Priced {
+	} else if priced {
 		out += " (" + money(s.WasteCost, t.Currency) + ")"
 	}
 	return out

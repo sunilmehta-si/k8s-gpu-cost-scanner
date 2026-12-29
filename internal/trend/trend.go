@@ -51,6 +51,8 @@ type Standing struct {
 	WasteCost     float64 `json:"waste_cost"`
 	TotalGPUHours float64 `json:"total_gpu_hours"`
 	TotalCost     float64 `json:"total_cost"`
+	// Priced is false when a report of the run had no price for part of the waste: the costs are then less than it was.
+	Priced bool `json:"priced"`
 }
 
 // RuleTrend is one rule's waste in the first report and in the latest.
@@ -170,7 +172,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		if f.WasteGPUHours <= 0 {
 			continue
 		}
-		st := Standing{Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity, WasteGPUHours: f.WasteGPUHours, WasteCost: f.WasteCost}
+		st := Standing{Rule: f.Rule, Title: f.Title, Target: f.Target, Severity: f.Severity, WasteGPUHours: f.WasteGPUHours, WasteCost: f.WasteCost, Priced: true}
 		for i := len(rs) - 1; i >= 0; i-- {
 			was, ok := has[i][key(f)]
 			if !ok {
@@ -180,6 +182,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 			st.Since = rs[i].Window.End
 			st.TotalGPUHours += was.WasteGPUHours
 			st.TotalCost += was.WasteCost
+			st.Priced = st.Priced && was.Priced
 		}
 		if st.Reports == len(rs) {
 			out.StandingAllAlong++

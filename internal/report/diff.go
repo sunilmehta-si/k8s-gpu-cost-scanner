@@ -204,7 +204,7 @@ func changeSize(c diff.FindingChange, d *diff.Result) string {
 	switch {
 	case c.WasteGPUHours.Before > 0 || c.WasteGPUHours.After > 0:
 		parts = append(parts, fmt.Sprintf("%s → %s GPU-hours (%s)", hours(c.WasteGPUHours.Before), hours(c.WasteGPUHours.After), signed(c.WasteGPUHours.Delta, hours)))
-		if d.Priced {
+		if d.Priced && c.Priced {
 			parts = append(parts, signed(c.WasteCost.Delta, func(v float64) string { return money(v, d.Currency) }))
 		}
 	case c.IdleGPUHours.Before > 0 || c.IdleGPUHours.After > 0:
@@ -229,7 +229,7 @@ func modelHours(m diff.ModelChange) string {
 }
 
 func modelCost(m diff.ModelChange, d *diff.Result) string {
-	if !d.Priced {
+	if !d.Priced || !m.Priced {
 		return "unpriced"
 	}
 	switch m.Status {
