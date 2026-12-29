@@ -5,6 +5,7 @@ package fleet
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -154,6 +155,9 @@ func Build(s *snapshot.Snapshot) *Fleet {
 	requests := s.Range["pod_gpu_requests"]
 	claimed, claimNames := draRequests(s)
 	requests = append(requests[:len(requests):len(requests)], withoutRequested(claimed, requests)...)
+	// What each pod held of each resource at each step. A pod has two series of one resource when it moved: a
+	// StatefulSet's pod keeps its name when it is replaced, and its replacement may run on another node.
+	steps := map[PodKey]map[string]map[int64]float64{}
 	for _, series := range requests {
 		key := PodKey{series.Labels["namespace"], series.Labels["pod"]}
 		if key.Namespace == "" || key.Name == "" {
@@ -161,45 +165,51 @@ func Build(s *snapshot.Snapshot) *Fleet {
 		}
 		p := f.Pods[key]
 		if p == nil {
-			p = &Pod{Key: key, held: map[int64]float64{}, whole: map[int64]float64{}}
+			p = &Pod{Key: key, held: map[int64]float64{}}
 			f.Pods[key] = p
-		}
-		if n := series.Labels["node"]; n != "" {
-			p.Node = n
+			steps[key] = map[string]map[int64]float64{}
 		}
 		res := series.Labels["resource"]
-		a := Allocation{Resource: res}
-		if m, ok := gpu.ParseMIG(res); ok {
-			a.MIG = &m
+		at := steps[key][res]
+		if at == nil {
+			at = map[int64]float64{}
+			steps[key][res] = at
+			p.Allocations = append(p.Allocations, Allocation{Resource: res})
+			if m, ok := gpu.ParseMIG(res); ok {
+				p.Allocations[len(p.Allocations)-1].MIG = &m
+			}
 		}
+		i := slices.IndexFunc(p.Allocations, func(a Allocation) bool { return a.Resource == res })
+		a := &p.Allocations[i]
 		for _, pt := range series.Points {
 			if pt.V <= 0 || isNaN(pt.V) {
 				continue
 			}
 			a.Hours += pt.V * stepHours
-			if pt.V > a.Count {
-				a.Count = pt.V
+			at[pt.T] += pt.V
+			if at[pt.T] > a.Count {
+				a.Count = at[pt.T]
 			}
 			if _, seen := p.held[pt.T]; !seen {
 				p.RunningHours += stepHours
 			}
 			p.held[pt.T] += pt.V
-			if res == wholeGPU {
-				p.whole[pt.T] += pt.V
-			}
 			ts := time.UnixMilli(pt.T).UTC()
 			if p.FirstSeen.IsZero() || ts.Before(p.FirstSeen) {
 				p.FirstSeen = ts
+			}
+			// The pod is on the node it was last seen on.
+			if n := series.Labels["node"]; n != "" && (p.Node == "" || ts.After(p.LastSeen)) {
+				p.Node = n
 			}
 			if ts.After(p.LastSeen) {
 				p.LastSeen = ts
 			}
 		}
-		if a.Hours > 0 {
-			p.Allocations = append(p.Allocations, a)
-		}
 	}
 	for key, p := range f.Pods {
+		p.whole = steps[key][wholeGPU]
+		p.Allocations = slices.DeleteFunc(p.Allocations, func(a Allocation) bool { return a.Hours <= 0 })
 		if len(p.Allocations) == 0 {
 			delete(f.Pods, key)
 			continue
