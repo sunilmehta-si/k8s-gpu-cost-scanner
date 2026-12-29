@@ -49,8 +49,8 @@ kube-state-metrics, for the devices of NVIDIA's DRA driver (`driver="gpu.nvidia.
   they are. NVIDIA's driver lists more devices than the node has GPUs when it publishes MIG devices, with dynamic
   MIG on (every GPU and every way to partition it) and with passthrough on (every GPU twice). So the count is
   capped at the physical GPUs the DCGM exporter reports on the node. On a node the exporter reports no GPU of,
-  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004), and the report says
-  so.
+  the count cannot be checked: the node's GPUs no pod claimed are then not reported (GPU004) nor taken for free
+  (GPU009), and the report says so.
 - **Activity.** The DCGM exporter names the pod on a GPU allocated through a claim when it runs with
   `--kubernetes-enable-dra`. It repeats a shared GPU's series for each pod that shares it, and the pods split the
   GPU's power between them.

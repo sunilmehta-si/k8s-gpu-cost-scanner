@@ -181,3 +181,21 @@ func TestWorkloadAndAdviceFindingsNameTheClaims(t *testing.T) {
 		}
 	}
 }
+
+// A node whose ResourceSlices list 14 devices, with no GPU of it reported to check them against: they may be two
+// GPUs cut into seven. A pod that waits for four GPUs is not told the node had them free.
+func TestUncheckedSlicesAreNoFreeGPUs(t *testing.T) {
+	w := newWorld(t)
+	w.s.Range["node_dra_devices"] = []prom.Series{{Labels: prom.Labels{"node": "n1", "pool": "n1"}, Points: w.series(constant(14))}}
+	w.unschedulable("ml", "train-0", "train", 4, always)
+	if got := findings(w.run(), "GPU009"); len(got) != 0 {
+		t.Errorf("unschedulable while free = %+v", got)
+	}
+	// Reported by the exporter, the same node's GPUs are known, and free.
+	for _, index := range []string{"0", "1", "2", "3"} {
+		w.loose("n1", index, "", "", constant(0))
+	}
+	if got := findings(w.run(), "GPU009"); len(got) != 1 {
+		t.Errorf("unschedulable while free = %+v", got)
+	}
+}

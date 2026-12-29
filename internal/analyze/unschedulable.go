@@ -2,6 +2,7 @@ package analyze
 
 import (
 	"fmt"
+	"maps"
 	"sort"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
@@ -55,6 +56,9 @@ func (a *analysis) unschedulable() {
 			f, ok := free[t]
 			if !ok {
 				f = a.f.FreeGPUs(t)
+				// What is left of a count of devices that could not be checked against the node's GPUs is not
+				// known to be GPUs, as for GPU004.
+				maps.DeleteFunc(f, func(node string, _ float64) bool { return a.f.Nodes[node].SlicesUnchecked })
 				free[t] = f
 			}
 			total, block := 0.0, 0.0
