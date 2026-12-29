@@ -148,6 +148,13 @@ func TestPerGPUMemoryFollowsThePod(t *testing.T) {
 	if len(b) != 1 || !close(b[0].MemoryPeak, 0.005) || !b[0].MemoryKnown {
 		t.Errorf("pod b = %+v", b)
 	}
+	// And so do the pod's own peak and its count of GPUs, whichever pod had the GPU last.
+	if u := f.Pods[PodKey{"ml", "a"}].Usage; !close(u.MemoryPeak, 0.9) || u.GPUs != 1 {
+		t.Errorf("pod a: peak %v on %d GPUs, want 0.9 on 1", u.MemoryPeak, u.GPUs)
+	}
+	if u := f.Pods[PodKey{"ml", "b"}].Usage; !close(u.MemoryPeak, 0.005) || u.GPUs != 1 {
+		t.Errorf("pod b: peak %v on %d GPUs, want 0.005 on 1", u.MemoryPeak, u.GPUs)
+	}
 	// The GPU's own peak still covers the whole window.
 	if !close(f.GPUs[0].MemoryPeak, 0.9) {
 		t.Errorf("GPU peak = %v", f.GPUs[0].MemoryPeak)

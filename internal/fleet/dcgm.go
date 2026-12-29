@@ -36,12 +36,12 @@ type Usage struct {
 	Activity Stats `json:"activity"`
 	// Coverage is the share of the steps the pod held GPUs that had an activity value.
 	Coverage float64 `json:"coverage"`
-	// MemoryPeak is the highest memory use of any of the pod's GPUs, as a share of capacity.
+	// MemoryPeak is the highest memory use of any of the pod's GPUs while the pod held it, as a share of capacity.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
 	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it. Zero
 	// when the exporter reported none, and for MIG slices, whose share of the GPU's power is not known.
 	PowerWatts float64 `json:"power_watts,omitempty"`
-	// GPUs is how many GPU series the exporter mapped to the pod.
+	// GPUs is how many GPUs the exporter mapped to the pod.
 	GPUs int `json:"gpus"`
 	// Steps is the pod's activity at each step it held GPUs, keyed by Unix milliseconds.
 	Steps map[int64]float64 `json:"-"`
@@ -258,13 +258,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			byGPU[id] = append(byGPU[id], pt.V)
 		}
 	}
-	gpusOf := map[PodKey][]*GPU{}
 	for id, g := range gpus {
 		g.Activity = Summarize(byGPU[id])
 		f.GPUs = append(f.GPUs, g)
-		if g.Pod != nil {
-			gpusOf[*g.Pod] = append(gpusOf[*g.Pod], g)
-		}
 	}
 	sort.Slice(f.GPUs, func(i, j int) bool {
 		if f.GPUs[i].Node != f.GPUs[j].Node {
@@ -313,11 +309,9 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			}
 			return a.UUID < b.UUID
 		})
-		for _, g := range gpusOf[key] {
-			u.GPUs++
-			if g.MemoryPeak > u.MemoryPeak {
-				u.MemoryPeak = g.MemoryPeak
-			}
+		u.GPUs = len(u.PerGPU)
+		for _, use := range u.PerGPU {
+			u.MemoryPeak = max(u.MemoryPeak, use.MemoryPeak)
 		}
 		pod.Usage = u
 	}
