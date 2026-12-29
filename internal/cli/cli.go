@@ -284,6 +284,7 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		return err
 	}
 	g.costGiven, g.gpuHoursGiven = given(fs, "fail-over-cost"), given(fs, "fail-over-gpu-hours")
+	g.severityGiven = given(fs, "fail-on")
 	if err := g.validate(); err != nil {
 		return err
 	}

@@ -96,6 +96,7 @@ func TestDiffGate(t *testing.T) {
 		// The strictest gate, no growth at all, was read as no gate.
 		{[]string{"--fail-over-increase", "0"}, exitGate, "recoverable waste grew by 5.0 GPU-hours, over the 0.0 limit"},
 		{[]string{"--fail-on-new", "critical"}, exitUsage, "want high, medium or low"},
+		{[]string{"--fail-on-new", ""}, exitUsage, "want high, medium or low"},
 		{[]string{"--min-change", "-1"}, exitUsage, "must not be negative"},
 		// NaN compared false with every move, so every finding was "changed"; a NaN limit is not above zero, so the
 		// gate was off; an infinite one could never trip.
