@@ -404,10 +404,10 @@ func energyLines(r *analyze.Report) []string {
 	s := r.Summary
 	var out []string
 	if s.EmissionsKg > 0 {
-		out = append(out, fmt.Sprintf("%s kg CO2e at %s g CO2e/kWh", grouped(s.EmissionsKg, 1), grouped(s.CarbonIntensity, 0)))
+		out = append(out, fmt.Sprintf("%s kg CO2e at %s g CO2e/kWh", grouped(s.EmissionsKg, 1), grouped(s.CarbonIntensity, decimalsOf(s.CarbonIntensity))))
 	}
 	if s.EnergyCost > 0 {
-		out = append(out, fmt.Sprintf("%s of electricity at %s/kWh", money(s.EnergyCost, r.Currency), money(s.EnergyPrice, r.Currency)))
+		out = append(out, fmt.Sprintf("%s of electricity at %s/kWh", money(s.EnergyCost, r.Currency), rate(s.EnergyPrice, r.Currency)))
 	}
 	return out
 }

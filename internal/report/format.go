@@ -5,13 +5,25 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
 
 // money formats an amount in the report's currency: $1,234.56 for USD, 1,234.56 EUR otherwise.
-func money(v float64, currency string) string {
-	n := grouped(v, 2)
+func money(v float64, currency string) string { return moneyTo(v, currency, 2) }
+
+// rate formats a price per unit the caller gave: with the decimals it was given with, and two at least.
+func rate(v float64, currency string) string { return moneyTo(v, currency, max(2, decimalsOf(v))) }
+
+// decimalsOf is how many decimals it takes to write a number as it was given: 0 for 385, 3 for 0.085.
+func decimalsOf(v float64) int {
+	_, frac, _ := strings.Cut(strconv.FormatFloat(v, 'f', -1, 64), ".")
+	return len(frac)
+}
+
+func moneyTo(v float64, currency string, decimals int) string {
+	n := grouped(v, decimals)
 	switch strings.ToUpper(currency) {
 	case "USD", "":
 		if strings.HasPrefix(n, "-") {
