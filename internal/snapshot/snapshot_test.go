@@ -2,7 +2,9 @@ package snapshot
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -84,6 +86,35 @@ func TestRoundTrip(t *testing.T) {
 		if len(got.Notes) != 1 || time.Duration(got.Window.Step) != time.Minute {
 			t.Errorf("%s: notes %v, step %s", name, got.Notes, got.Window.Step)
 		}
+	}
+}
+
+// SECURITY.md: snapshots name the cluster's namespaces, pods, nodes and models, and are written readable by their owner
+// only. One written over a file that others could read stayed readable by them.
+func TestWriteIsReadableByItsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	dir := t.TempDir()
+	open := filepath.Join(dir, "open.json")
+	if err := os.WriteFile(open, []byte("an earlier file"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{filepath.Join(dir, "new.json"), open} {
+		if err := Write(path, sample()); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if info.Mode().Perm() != 0o600 {
+			t.Errorf("%s: mode %v, want 0600", filepath.Base(path), info.Mode().Perm())
+		}
+	}
+	// A device is written to and left as it is.
+	if err := Write(os.DevNull, sample()); err != nil {
+		t.Error(err)
 	}
 }
 

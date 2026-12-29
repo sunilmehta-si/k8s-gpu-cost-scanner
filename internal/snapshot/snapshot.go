@@ -141,7 +141,8 @@ func (s *Snapshot) Note(format string, args ...any) {
 	sort.Strings(s.Notes)
 }
 
-// Write saves the snapshot as JSON, gzipped when the path ends in .gz.
+// Write saves the snapshot as JSON, gzipped when the path ends in .gz. The file is readable by its owner only, whatever
+// stood there before: a snapshot names the cluster's namespaces, pods, nodes and models.
 func Write(path string, s *Snapshot) (err error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
@@ -152,6 +153,10 @@ func Write(path string, s *Snapshot) (err error) {
 			err = cerr
 		}
 	}()
+	// The mode above is a new file's. A file system without permissions refuses the change, and has none to narrow.
+	if info, serr := f.Stat(); serr == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o077 != 0 {
+		_ = f.Chmod(0o600)
+	}
 	var w io.Writer = f
 	if strings.HasSuffix(path, ".gz") {
 		gz := gzip.NewWriter(f)
