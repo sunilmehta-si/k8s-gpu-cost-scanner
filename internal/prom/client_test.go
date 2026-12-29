@@ -353,3 +353,21 @@ func TestLabelValues(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+// The server behind an ingress, reached through a port-forward or by its address, is found by the Host header. The
+// HTTP client takes the host from the request and drops a header of that name without a word.
+func TestHostHeaderIsSent(t *testing.T) {
+	got := ""
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Host
+		w.Write([]byte(`{"status":"success","data":{"resultType":"vector","result":[]}}`))
+	}))
+	defer ts.Close()
+	c, err := New(ts.URL, WithHeader("host", "prometheus.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := c.Query(context.Background(), "up", time.Now()); err != nil || got != "prometheus.example" {
+		t.Errorf("Host = %q, err = %v", got, err)
+	}
+}

@@ -378,6 +378,10 @@ func (c *Client) once(ctx context.Context, method, path string, form url.Values,
 			req.Header.Add(name, v)
 		}
 	}
+	// net/http sends the request's own host and leaves a header of that name out.
+	if host := c.headers.Get("Host"); host != "" {
+		req.Host = host
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("prometheus: %w", scrubURLError(err))
