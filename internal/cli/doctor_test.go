@@ -98,27 +98,53 @@ func TestDoctorFailsWithoutDCGM(t *testing.T) {
 	}
 }
 
+// withFailedQuery is a recording as it would be had the server failed one of its queries.
+func withFailedQuery(t *testing.T, file, signal string) string {
+	t.Helper()
+	s, err := snapshot.Read(filepath.Join("..", "..", "testdata", file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	delete(s.Range, signal)
+	delete(s.Instant, signal)
+	s.Note("%s: query failed: prometheus: execution: query processing would load too many samples", signal)
+	path := filepath.Join(t.TempDir(), "failed.json")
+	if err := snapshot.Write(path, s); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The same for what is optional: a failed query counted no restarts and saw no pod's readiness, so doctor cannot say
+// that no pod restarted and none was held back.
+func TestDoctorDoesNotVouchForAFailedQuery(t *testing.T) {
+	for _, c := range []struct{ file, signal, want, not string }{
+		{"faults.snapshot.json.gz", "pod_restarts", "! kube-state-metrics: container restarts could not be read", "no GPU pod is in a restart loop"},
+		{"faults.snapshot.json.gz", "pod_ready", "! kube-state-metrics: pod readiness could not be read", "no GPU pod stayed not Ready"},
+		{"dra.snapshot.json.gz", "dra_claim_devices", "! kube-state-metrics: ResourceClaims could not be read", "no running pod holds a GPU through one"},
+		{"demo.snapshot.json.gz", "opencost_gpu_hourly", "! OpenCost: GPU prices could not be read", "OpenCost: GPU prices per node"},
+	} {
+		path := withFailedQuery(t, c.file, c.signal)
+		if c.signal == "opencost_gpu_hourly" {
+			s, _ := snapshot.Read(path)
+			s.Present = append(s.Present, "node_gpu_hourly_cost")
+			snapshot.Write(path, s)
+		}
+		code, out, _ := run("doctor", "--snapshot", path)
+		if code != exitOK || !strings.Contains(out, c.want) || strings.Contains(out, c.not) {
+			t.Errorf("%s: exit %d, want %q and not %q:\n%s", c.signal, code, c.want, c.not, out)
+		}
+	}
+}
+
 // A query the server failed leaves its PromQL in the snapshot and no result. The PromQL alone was read as the metric
 // being there: doctor named the exporter's version, checked nothing further and said the scan was ready.
 func TestDoctorFailsWhenARequiredQueryDid(t *testing.T) {
-	failed := func(signal string) string {
-		s, err := snapshot.Read(filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		delete(s.Range, signal)
-		s.Note("%s: query failed: prometheus: execution: query processing would load too many samples", signal)
-		path := filepath.Join(t.TempDir(), "failed.json")
-		if err := snapshot.Write(path, s); err != nil {
-			t.Fatal(err)
-		}
-		return path
-	}
 	for signal, c := range map[string]struct{ want, not string }{
 		"gpu_activity":     {"✗ DCGM exporter: its GPU activity could not be read", "graphics-engine activity"},
 		"pod_gpu_requests": {"✗ kube-state-metrics: the pods' GPU requests could not be read", "no pod requested nvidia.com/gpu"},
 	} {
-		code, out, _ := run("doctor", "--snapshot", failed(signal))
+		code, out, _ := run("doctor", "--snapshot", withFailedQuery(t, "demo.snapshot.json.gz", signal))
 		if code != exitError || !strings.Contains(out, c.want) || strings.Contains(out, c.not) || strings.Contains(out, "Ready:") {
 			t.Errorf("%s: exit %d, want %q and not %q:\n%s", signal, code, c.want, c.not, out)
 		}
