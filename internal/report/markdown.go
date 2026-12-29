@@ -177,10 +177,24 @@ func wasteCell(f analyze.Finding, currency string) string {
 }
 
 // plain makes text that is not gpucost's own, a model's name or a server's error, read as text where Markdown would
-// take it for HTML, a link or an image. It is not for a code span, which shows its text as it is.
+// take it for HTML, a link, an image or emphasis. It is not for a code span, which shows its text as it is.
 func plain(s string) string {
-	return strings.NewReplacer("[", `\[`, "\n", " ").Replace(html(s))
+	s = markdownEscape.Replace(html(s))
+	// An underscore inside a word, as in a metric's name, is no emphasis and stays as it is; one at a word's edge may be.
+	wordAt := func(i int) bool {
+		return i >= 0 && i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] >= 'a' && s[i] <= 'z' || s[i] >= 'A' && s[i] <= 'Z' || s[i] >= 0x80)
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] == '_' && !(wordAt(i-1) && wordAt(i+1)) {
+			b.WriteByte('\\')
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
 }
+
+var markdownEscape = strings.NewReplacer(`\`, `\\`, "[", `\[`, "*", `\*`, "`", "\\`", "\n", " ")
 
 // plainCell is plain for a table cell.
 func plainCell(s string) string { return cell(plain(s)) }
