@@ -86,7 +86,7 @@ func runTrend(args []string, stdout, stderr io.Writer) error {
 	if n := *failOnRising; n > 0 && len(t.Points) > n {
 		rising := true
 		for i := len(t.Points) - n; i < len(t.Points); i++ {
-			rising = rising && t.Points[i].WastePerDay > t.Points[i-1].WastePerDay
+			rising = rising && over(t.Points[i].WastePerDay, t.Points[i-1].WastePerDay)
 		}
 		if rising {
 			return exitErr{fmt.Errorf("budget gate: the waste a day rose in each of the last %d reports, from %.1f to %.1f GPU-hours",

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/report"
 )
 
@@ -119,16 +120,31 @@ func TestTrendGates(t *testing.T) {
 	}
 }
 
-// shiftWindow copies a JSON report with its window moved later by the given hours.
-func shiftWindow(t *testing.T, path string, hours int) string {
+// The same waste in two windows of different steps or lengths differs in its last digits, and a rise of nothing is no
+// rise: the gate failed the job over "from 24.0 to 24.0 GPU-hours".
+func TestTrendRoundingIsNoRise(t *testing.T) {
+	_, saved := reports(t)
+	write := func(hours int, waste float64) string {
+		return changeReport(t, shiftWindow(t, saved, hours), func(r *analyze.Report) { r.Summary.WasteGPUHours = waste })
+	}
+	a, b, c := write(0, 3.9999999999999907), write(24, 3.9999999999999996), write(48, 4)
+	if code, _, errOut := run("trend", "--fail-on-rising", "2", a, b, c); code != exitOK {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+	if code, _, _ := run("trend", "--fail-on-rising", "2", a, b, write(72, 4.1)); code != exitOK {
+		t.Errorf("one rise of the two asked for: exit %d", code)
+	}
+}
+
+// changeReport copies a JSON report with a change made to it.
+func changeReport(t *testing.T, path string, change func(*analyze.Report)) string {
 	t.Helper()
 	r, err := readReport(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Window.Start = r.Window.Start.Add(time.Duration(hours) * time.Hour)
-	r.Window.End = r.Window.End.Add(time.Duration(hours) * time.Hour)
-	out := filepath.Join(t.TempDir(), "shifted.json")
+	change(r)
+	out := filepath.Join(t.TempDir(), "changed.json")
 	f, err := os.Create(out)
 	if err != nil {
 		t.Fatal(err)
@@ -138,6 +154,15 @@ func shiftWindow(t *testing.T, path string, hours int) string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// shiftWindow copies a JSON report with its window moved later by the given hours.
+func shiftWindow(t *testing.T, path string, hours int) string {
+	t.Helper()
+	return changeReport(t, path, func(r *analyze.Report) {
+		r.Window.Start = r.Window.Start.Add(time.Duration(hours) * time.Hour)
+		r.Window.End = r.Window.End.Add(time.Duration(hours) * time.Hour)
+	})
 }
 
 func TestTrendUsage(t *testing.T) {
