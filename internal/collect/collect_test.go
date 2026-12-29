@@ -3,6 +3,7 @@ package collect
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -14,15 +15,16 @@ import (
 )
 
 type fake struct {
-	mu        sync.Mutex
-	names     []string
-	namesErr  error
-	queries   []string
-	failQuery string
+	mu            sync.Mutex
+	names         []string
+	namesErr      error
+	namesWarnings []string
+	queries       []string
+	failQuery     string
 }
 
 func (f *fake) LabelValues(ctx context.Context, label string, m []string, s, e time.Time) ([]string, []string, error) {
-	return f.names, nil, f.namesErr
+	return f.names, f.namesWarnings, f.namesErr
 }
 
 func (f *fake) Query(ctx context.Context, q string, t time.Time) ([]prom.Sample, []string, error) {
@@ -81,7 +83,7 @@ func TestCollectPicksVariantsAndNotesGaps(t *testing.T) {
 
 func TestDiscoverFallsBackToInstantQuery(t *testing.T) {
 	f := &fake{namesErr: errors.New("match[] unsupported")}
-	names, note, err := Discover(context.Background(), f, window(t))
+	names, discovery, err := Discover(context.Background(), f, window(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +91,7 @@ func TestDiscoverFallsBackToInstantQuery(t *testing.T) {
 		t.Errorf("names = %v", names)
 	}
 	// The fallback can miss a metric that stopped before the window's end: the snapshot says it was used.
-	if !strings.Contains(note, "match[] unsupported") || !strings.Contains(note, "stopped before then") {
+	if note := strings.Join(discovery, "\n"); !strings.Contains(note, "match[] unsupported") || !strings.Contains(note, "stopped before then") {
 		t.Errorf("note = %q", note)
 	}
 	snap, err := Collect(context.Background(), f, window(t), Options{})
@@ -105,7 +107,7 @@ func TestDiscoverFallsBackToInstantQuery(t *testing.T) {
 	}
 
 	// A server that lists its names needs no note.
-	if _, note, err := Discover(context.Background(), &fake{names: []string{"kube_pod_owner"}}, window(t)); err != nil || note != "" {
+	if _, note, err := Discover(context.Background(), &fake{names: []string{"kube_pod_owner"}}, window(t)); err != nil || len(note) != 0 {
 		t.Errorf("note = %q, err = %v", note, err)
 	}
 }
@@ -134,5 +136,23 @@ func TestSkippedNoteNamesTheLeastASignalNeeds(t *testing.T) {
 		if got := needsList(sig); got != want {
 			t.Errorf("%s: %s", name, got)
 		}
+	}
+}
+
+// Thanos answers for the stores it reached and warns of the rest. For the list of metric names that warning was
+// dropped, and every signal of the store that was down was "skipped, the server has none of" its metrics.
+func TestDiscoveryWarningsAreNoted(t *testing.T) {
+	f := &fake{names: []string{"kube_pod_owner"}, namesWarnings: []string{"store 10.0.0.7:10901 is down"}}
+	snap, err := Collect(context.Background(), f, window(t), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "metric discovery: server warning: store 10.0.0.7:10901 is down"; !slices.Contains(snap.Notes, want) {
+		t.Errorf("notes lack %q: %v", want, snap.Notes)
+	}
+	// The server's own words, like any other warning's: redaction finds the address in them.
+	snapshot.RedactWithKey(snap, []byte("k"))
+	if joined := strings.Join(snap.Notes, "\n"); strings.Contains(joined, "10.0.0.7") {
+		t.Errorf("the address survived redaction: %s", joined)
 	}
 }
