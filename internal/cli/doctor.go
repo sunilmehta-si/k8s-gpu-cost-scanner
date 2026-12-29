@@ -77,8 +77,13 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	var out []check
 	add := func(status, text, fix string) { out = append(out, check{status, text, fix}) }
 
+	// The queries' own errors are among the notes at the end.
+	const askAgain = "Its error is below. A query over too many samples passes with a shorter --window or a longer --step."
+
 	// kube-state-metrics.
 	switch {
+	case failedQuery(s, "pod_gpu_requests"):
+		add("fail", "kube-state-metrics: the pods' GPU requests could not be read: the query failed", askAgain)
 	case len(f.Pods) > 0:
 		add("ok", fmt.Sprintf("kube-state-metrics: GPU requests for %s on %s", count(len(f.Pods), "pod"), count(len(f.Nodes), "node")), "")
 	case s.Has("kube_pod_container_resource_requests"):
@@ -156,7 +161,12 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 	activity := s.Queries["gpu_activity"]
 	hasActivity := len(s.Range["gpu_activity"]) > 0
 	switch {
-	case !hasActivity && activity == "":
+	case failedQuery(s, "gpu_activity"):
+		add("fail", "DCGM exporter: its GPU activity could not be read: the query failed", askAgain)
+	case !hasActivity && activity != "":
+		add("fail", "DCGM exporter: no GPU activity in the window, though its metrics exist",
+			"Check that dcgm-exporter ran and was scraped over the window. Without its activity no idle GPU can be found.")
+	case !hasActivity:
 		add("fail", "DCGM exporter: no GPU activity metrics",
 			"Install NVIDIA's dcgm-exporter (the GPU Operator runs it) and scrape it. Without it no idle GPU can be found.")
 	case strings.Contains(activity, "UTIL_RATIO") && strings.Contains(activity, "GR_ENGINE"):
@@ -265,6 +275,17 @@ func diagnose(s *snapshot.Snapshot, f *fleet.Fleet) []check {
 		}
 	}
 	return out
+}
+
+// failedQuery reports whether the signal's query was sent and the server failed it. The snapshot then has the query's
+// PromQL and no result, as it has for a metric with no series.
+func failedQuery(s *snapshot.Snapshot, signal string) bool {
+	for _, n := range s.Notes {
+		if strings.HasPrefix(n, signal+": query failed") {
+			return true
+		}
+	}
+	return false
 }
 
 func wrapText(s string, width int) []string {

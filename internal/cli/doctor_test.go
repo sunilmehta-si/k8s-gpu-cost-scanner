@@ -98,6 +98,38 @@ func TestDoctorFailsWithoutDCGM(t *testing.T) {
 	}
 }
 
+// A query the server failed leaves its PromQL in the snapshot and no result. The PromQL alone was read as the metric
+// being there: doctor named the exporter's version, checked nothing further and said the scan was ready.
+func TestDoctorFailsWhenARequiredQueryDid(t *testing.T) {
+	failed := func(signal string) string {
+		s, err := snapshot.Read(filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		delete(s.Range, signal)
+		s.Note("%s: query failed: prometheus: execution: query processing would load too many samples", signal)
+		path := filepath.Join(t.TempDir(), "failed.json")
+		if err := snapshot.Write(path, s); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for signal, c := range map[string]struct{ want, not string }{
+		"gpu_activity":     {"✗ DCGM exporter: its GPU activity could not be read", "graphics-engine activity"},
+		"pod_gpu_requests": {"✗ kube-state-metrics: the pods' GPU requests could not be read", "no pod requested nvidia.com/gpu"},
+	} {
+		code, out, _ := run("doctor", "--snapshot", failed(signal))
+		if code != exitError || !strings.Contains(out, c.want) || strings.Contains(out, c.not) || strings.Contains(out, "Ready:") {
+			t.Errorf("%s: exit %d, want %q and not %q:\n%s", signal, code, c.want, c.not, out)
+		}
+	}
+	// The exporter's metric is there and no series of it is a GPU's: nothing is tied to a pod either.
+	empty := draWithout(t, func(s *snapshot.Snapshot) { s.Range["gpu_activity"] = nil })
+	if code, out, _ := run("doctor", "--snapshot", empty); code != exitError || !strings.Contains(out, "✗ DCGM exporter: no GPU activity in the window") {
+		t.Errorf("no activity: exit %d:\n%s", code, out)
+	}
+}
+
 func TestExplain(t *testing.T) {
 	code, out, _ := run("explain")
 	if code != 0 || !strings.Contains(out, "GPU005  excess-replicas") || !strings.Contains(out, "GPU007  oversized-gpu    Work much smaller than the GPU (advice") {
