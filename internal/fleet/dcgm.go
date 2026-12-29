@@ -38,8 +38,9 @@ type Usage struct {
 	Coverage float64 `json:"coverage"`
 	// MemoryPeak is the highest memory use of any of the pod's GPUs while the pod held it, as a share of capacity.
 	MemoryPeak float64 `json:"memory_peak,omitempty"`
-	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it. Zero
-	// when the exporter reported none, and for MIG slices, whose share of the GPU's power is not known.
+	// PowerWatts is the summed power draw of the pod's GPUs, each averaged over the time the pod held it, and for
+	// a pod that had one GPU after another weighted by that time. Zero when the exporter reported none, and for MIG
+	// slices, whose share of the GPU's power is not known.
 	PowerWatts float64 `json:"power_watts,omitempty"`
 	// GPUs is how many GPUs the exporter mapped to the pod.
 	GPUs int `json:"gpus"`
@@ -298,7 +299,13 @@ func (f *Fleet) attachDCGM(s *snapshot.Snapshot) {
 			u.Coverage = float64(len(steps)) / float64(held)
 		}
 		for _, id := range sortedKeys(pairPower[key]) {
-			u.PowerWatts += pairPower[key][id] / float64(f.sharers(pod, id, pairPower))
+			watts := pairPower[key][id] / float64(f.sharers(pod, id, pairPower))
+			// More GPUs than the pod held at once are GPUs it held one after another: each drew its power for the
+			// part of the time the pod had it.
+			if n := len(perGPU[key][id]); n > 0 && float64(len(pairPower[key])) > max(1, pod.GPUs()) {
+				watts *= float64(n) / float64(len(steps))
+			}
+			u.PowerWatts += watts
 		}
 		for id, vs := range perGPU[key] {
 			g := gpus[id]

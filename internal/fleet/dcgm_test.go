@@ -332,3 +332,30 @@ func TestAGPUScrapedTwiceIsMeasuredOnce(t *testing.T) {
 		t.Errorf("activity at the first step = %v, want the two GPUs' average, 0.45", u.Steps[ts[0]])
 	}
 }
+
+// A StatefulSet's pod replaced under the same name may get another of the node's GPUs: one GPU at a time, 300 W for
+// two steps and 100 W for three. Its draw is 180 W, not the two GPUs' 400.
+func TestPowerOfAPodThatChangedGPUs(t *testing.T) {
+	s, ts := newSnap(t)
+	s.Range["pod_gpu_requests"] = []prom.Series{
+		{Labels: prom.Labels{"namespace": "ml", "pod": "llama-0", "node": "n1", "resource": "nvidia_com_gpu"}, Points: points(ts, 1, 1, 1, 1, 1)},
+	}
+	on := func(uuid, idx string) prom.Labels {
+		return prom.Labels{"UUID": uuid, "gpu": idx, "Hostname": "n1", "exported_namespace": "ml", "exported_pod": "llama-0"}
+	}
+	s.Range["gpu_activity"] = []prom.Series{
+		{Labels: on("GPU-a", "0"), Points: points(ts, 0.9, 0.9, nan, nan, nan)},
+		{Labels: on("GPU-b", "1"), Points: points(ts, nan, nan, 0.2, 0.2, 0.2)},
+	}
+	s.Instant["gpu_power_watts"] = []prom.Sample{{Labels: on("GPU-a", "0"), Value: 300}, {Labels: on("GPU-b", "1"), Value: 100}}
+	if got := Build(s).Pods[PodKey{"ml", "llama-0"}].Usage.PowerWatts; !close(got, 180) {
+		t.Errorf("power = %v W, want 180", got)
+	}
+	// A pod that holds both GPUs all along, one of them measured less often, draws both GPUs' power.
+	for i := range s.Range["pod_gpu_requests"][0].Points {
+		s.Range["pod_gpu_requests"][0].Points[i].V = 2
+	}
+	if got := Build(s).Pods[PodKey{"ml", "llama-0"}].Usage.PowerWatts; !close(got, 400) {
+		t.Errorf("power of two GPUs = %v W, want 400", got)
+	}
+}
