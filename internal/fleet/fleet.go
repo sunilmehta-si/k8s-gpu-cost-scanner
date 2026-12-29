@@ -134,7 +134,8 @@ type Node struct {
 	Pool     string `json:"pool,omitempty"`
 	Capacity string `json:"capacity,omitempty"`
 	// SlotShare is the share of a physical GPU one nvidia.com/gpu slot is: 1, or less on a node that time-slices
-	// or MPS-shares its GPUs and says so through GPU Feature Discovery's labels.
+	// or MPS-shares its GPUs, or hands out MIG slices as nvidia.com/gpu, and says so through GPU Feature Discovery's
+	// labels.
 	SlotShare float64 `json:"slot_share"`
 	// DRA is true for a node that offered GPUs through ResourceSlices, by Dynamic Resource Allocation.
 	DRA bool `json:"dra,omitempty"`
