@@ -158,7 +158,7 @@ func (c *connFlags) client() (*prom.Client, error) {
 		return nil, err
 	}
 	opts := []prom.Option{prom.WithHTTPClient(hc)}
-	if token := os.Getenv("GPUCOST_PROMETHEUS_TOKEN"); token != "" && c.tokenFile == "" {
+	if token := strings.TrimSpace(os.Getenv("GPUCOST_PROMETHEUS_TOKEN")); token != "" && c.tokenFile == "" {
 		opts = append(opts, prom.WithBearerToken(token))
 	}
 	if c.tokenFile != "" {

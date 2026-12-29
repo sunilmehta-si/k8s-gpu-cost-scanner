@@ -409,3 +409,19 @@ func TestHelpDoesNotPrintTheServersPassword(t *testing.T) {
 		}
 	}
 }
+
+// A token from a mounted secret or a command's output ends in a line feed as a rule. In a token file it was cut off; in
+// the environment it made the Authorization header one the HTTP client refuses, and every request failed.
+func TestTokenFromTheEnvironmentIsTrimmed(t *testing.T) {
+	seen := ""
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Get("Authorization")
+		io.WriteString(w, `{"status":"success","data":[]}`)
+	}))
+	defer srv.Close()
+	t.Setenv("GPUCOST_PROMETHEUS_TOKEN", "abc\n")
+	path := filepath.Join(t.TempDir(), "s.json")
+	if code, _, errOut := run("record", "--prometheus", srv.URL, "-o", path); code != 0 || seen != "Bearer abc" {
+		t.Errorf("exit %d, Authorization %q: %s", code, seen, errOut)
+	}
+}
