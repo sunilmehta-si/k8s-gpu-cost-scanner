@@ -122,7 +122,9 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		out.Points = append(out.Points, p)
 		out.Priced = out.Priced && p.Priced
 		if p.Priced {
+			// An unpriced report's currency is a default and says nothing.
 			currencies[r.Currency] = true
+			out.Currency = r.Currency
 		}
 		sources[r.Source], tools[r.Tool], thresholds[r.Thresholds], lengths[p.WindowHours] = true, true, true, true
 	}

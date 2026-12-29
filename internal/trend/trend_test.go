@@ -219,3 +219,19 @@ func TestAcceptedIsNotResolved(t *testing.T) {
 		t.Errorf("resolved = %d findings, %v GPU-hours a day: want the notebook alone, 24", got.Resolved, got.ResolvedPerDay)
 	}
 }
+
+// A report made without prices is in the default currency, dollars, whatever the fleet pays in. As the latest of a
+// trend it made dollars of the euros the earlier reports are priced in.
+func TestCurrencyIsThePricedReports(t *testing.T) {
+	d1, d2 := rep(1, 24, finding("GPU004", "node/gpu-a", 48)), rep(2, 24, finding("GPU004", "node/gpu-a", 48))
+	d1.Currency, d2.Summary.PricedShare = "EUR", 0
+	for _, rs := range [][]*analyze.Report{{d1, d2}, {d2, d1}} {
+		got, err := Build(rs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Currency != "EUR" || got.Priced || !got.Points[0].Priced {
+			t.Errorf("currency = %s, priced %v", got.Currency, got.Priced)
+		}
+	}
+}
