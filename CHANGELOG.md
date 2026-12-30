@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.5.0] - 2026-12-30
 
 ### Added
 - `-o prometheus` writes `gpucost_model_cost_per_million_input_tokens` for a model that generates no tokens (an
