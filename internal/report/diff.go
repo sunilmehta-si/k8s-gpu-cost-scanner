@@ -158,7 +158,7 @@ func diffSummary(d *diff.Result) [][2]string {
 		requested += fmt.Sprintf(" · cost %s → %s (%s)", m(d.Cost.Before), m(d.Cost.After), signed(d.Cost.Delta, m))
 	}
 	rows := [][2]string{{"Recoverable waste", waste}, {"Requested GPUs", requested}}
-	if d.Activity.Before > 0 || d.Activity.After > 0 {
+	if d.ActivityMeasured {
 		rows = append(rows, [2]string{"GPU activity", fmt.Sprintf("%s → %s (%s points)", pct(d.Activity.Before), pct(d.Activity.After),
 			signed(d.Activity.Delta*100, func(v float64) string { return grouped(v, 1) }))})
 	}

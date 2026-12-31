@@ -2,10 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
 
 // reports scans the fixture twice into JSON: before judges no pod (it asks for 100 hours on GPUs), so only the
@@ -191,5 +194,37 @@ func TestDiffMinChangeZeroListsEveryChange(t *testing.T) {
 	_, out, _ = run("diff", "--min-change", "0", after, after)
 	if !strings.Contains(out, "none changed") {
 		t.Errorf("self diff at --min-change 0:\n%s", out)
+	}
+}
+
+// A report made while the DCGM exporter was down measured no activity, which is not an activity of 0: the comparison
+// read "36.7% → 0.0% (-36.7 points)", a fleet that stopped working.
+func TestDiffDoesNotCompareAnActivityNobodyMeasured(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	measured := filepath.Join(t.TempDir(), "measured.json")
+	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "json", "--out", measured); code != 0 {
+		t.Fatalf("scan: exit %d: %s", code, errOut)
+	}
+	not := changeReport(t, measured, func(r *analyze.Report) { r.Summary.Activity, r.Summary.MeasuredGPUHours = 0, 0 })
+	// One that was measured, at no activity at all, is compared.
+	still := changeReport(t, measured, func(r *analyze.Report) { r.Summary.Activity = 0 })
+	const note = "only one of the reports has GPU activity"
+	for _, c := range []struct {
+		before, after string
+		row, noted    bool
+	}{{measured, not, false, true}, {not, measured, false, true}, {not, not, false, false}, {measured, still, true, false}} {
+		for _, format := range []string{"table", "markdown"} {
+			_, out, _ := run("diff", "-o", format, c.before, c.after)
+			if row := strings.Contains(out, "GPU activity  ") || strings.Contains(out, "| GPU activity |"); row != c.row {
+				t.Errorf("%s: activity row %v, want %v\n%s", format, row, c.row, out)
+			}
+			if noted := strings.Contains(out, note); noted != c.noted {
+				t.Errorf("%s: noted %v, want %v\n%s", format, noted, c.noted, out)
+			}
+		}
+		_, out, _ := run("diff", "-o", "json", c.before, c.after)
+		if want := fmt.Sprintf(`"activity_measured": %v`, c.row); !strings.Contains(out, want) {
+			t.Errorf("json lacks %s", want)
+		}
 	}
 }
