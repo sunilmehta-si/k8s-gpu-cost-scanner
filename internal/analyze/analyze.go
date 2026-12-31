@@ -275,7 +275,7 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 	var accepted []AcceptedFinding
 	var acceptNotes []string
 	if len(opts.Accept) > 0 {
-		a.findings, accepted, acceptNotes = accept(a.findings, opts.Accept, opts.Now)
+		a.findings, accepted, acceptNotes = accept(a.findings, opts.Accept, opts.Now, a.judges)
 		// An accepted finding's hours are waste in no table either: its pods get them back.
 		for _, af := range accepted {
 			for key, hours := range af.claims {
