@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
@@ -114,7 +115,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		o.MinDelta = 0.1
 	}
 	bp, ap := before.Summary.PricedShare > 0, after.Summary.PricedShare > 0
-	if bp && ap && before.Currency != after.Currency {
+	if bp && ap && !strings.EqualFold(before.Currency, after.Currency) {
 		return nil, fmt.Errorf("the reports are priced in %s and %s", before.Currency, after.Currency)
 	}
 	bm, am := before.Summary.MeasuredGPUHours > 0, after.Summary.MeasuredGPUHours > 0

@@ -264,3 +264,24 @@ func TestDiffAndTrendNoteARuleTurnedOff(t *testing.T) {
 		}
 	}
 }
+
+// scan --currency eur prints EUR, as --currency EUR does, and the two reports were refused as priced in two currencies.
+func TestDiffAndTrendReadACurrencyInAnyCase(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	var paths []string
+	for i, currency := range []string{"eur", "EUR", "usd"} {
+		path := filepath.Join(t.TempDir(), currency+".json")
+		if code, _, errOut := run("scan", "--snapshot", demo, "--price", "*=2", "--currency", currency, "-o", "json", "--out", path); code != 0 {
+			t.Fatalf("scan: exit %d: %s", code, errOut)
+		}
+		paths = append(paths, shiftWindow(t, path, 24*i))
+	}
+	for _, cmd := range []string{"diff", "trend"} {
+		if code, out, errOut := run(cmd, paths[0], paths[1]); code != 0 || !strings.Contains(out, "EUR") {
+			t.Errorf("%s of eur and EUR: exit %d: %s", cmd, code, errOut)
+		}
+		if code, _, errOut := run(cmd, paths[0], paths[2]); code == 0 || !strings.Contains(errOut, "priced in") {
+			t.Errorf("%s of eur and usd: exit %d: %s", cmd, code, errOut)
+		}
+	}
+}

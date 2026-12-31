@@ -5,6 +5,7 @@ package trend
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
@@ -127,7 +128,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		out.Priced = out.Priced && p.Priced
 		if p.Priced {
 			// An unpriced report's currency is a default and says nothing.
-			currencies[r.Currency] = true
+			currencies[strings.ToUpper(r.Currency)] = true
 			out.Currency = r.Currency
 		}
 		sources[r.Source], tools[r.Tool], thresholds[r.Thresholds], lengths[p.WindowHours] = true, true, true, true
