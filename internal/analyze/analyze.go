@@ -197,6 +197,10 @@ type Summary struct {
 	Findings map[Severity]int `json:"findings"`
 }
 
+// HasPrices reports whether any GPU-hour of the report has a price: a pod's or, when no pod in scope is on a node with
+// one, a node's, whose unrequested GPUs cost money all the same.
+func (s Summary) HasPrices() bool { return s.PricedShare > 0 || s.OfferedCost > 0 }
+
 // Options configure an analysis.
 type Options struct {
 	Thresholds Thresholds

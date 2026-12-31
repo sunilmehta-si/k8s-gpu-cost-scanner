@@ -102,3 +102,32 @@ func TestCostGateNeedsPrices(t *testing.T) {
 		}
 	}
 }
+
+// A namespace whose pods all sit on nodes without a price, in a fleet where another node has one: the stranded GPUs of
+// that node cost money, and --fail-over-cost trips on it, under a report that said "No prices" and gave no cost.
+func TestWasteWithAPriceIsShownWhenNoPodInScopeHasOne(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	scan := func(args ...string) (int, string, string) {
+		return run(append([]string{"scan", "--snapshot", demo, "--namespace", "rl", "--price", "h100-80gb=4"}, args...)...)
+	}
+	code, out, errOut := scan("--fail-over-cost", "5")
+	if code != exitGate || !strings.Contains(errOut, "recoverable waste 175.67 USD") {
+		t.Fatalf("exit %d: %s\n%s", code, errOut, out)
+	}
+	for format, want := range map[string][]string{
+		"table":      {"no pod of the report is on a node with a price", "Recoverable waste $175.67"},
+		"markdown":   {"| Cost of requested GPUs | no price |", "| **Recoverable waste** | **$175.67"},
+		"html":       {"$175.67", "no price"},
+		"prometheus": {"gpucost_priced_ratio 0\n", "\ngpucost_offered_cost{", "\ngpucost_waste_cost{"},
+	} {
+		_, out, _ := scan("-o", format)
+		for _, w := range want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%s lacks %q\n%s", format, w, out)
+			}
+		}
+		if strings.Contains(out, "No prices") || strings.Contains(out, "$0.00") || strings.Contains(out, "gpucost_requested_cost") {
+			t.Errorf("%s: says there is no price, or that the GPUs were free\n%s", format, out)
+		}
+	}
+}

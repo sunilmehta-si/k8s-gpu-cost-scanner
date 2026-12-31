@@ -49,6 +49,8 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 	if s.PricedShare > 0 {
 		b.printf("  Cost %s for requested GPUs · %s for every allocatable GPU (%s of GPU-hours priced)\n",
 			money(s.Cost, r.Currency), money(s.OfferedCost, r.Currency), pct(s.PricedShare))
+	} else if s.HasPrices() {
+		b.printf("  Cost %s for every allocatable GPU with a price; no pod of the report is on a node with a price\n", money(s.OfferedCost, r.Currency))
 	} else {
 		b.printf("  No prices: costs are in GPU-hours. Pass --prices or --price, or run OpenCost.\n")
 	}
@@ -59,7 +61,7 @@ func Text(w io.Writer, r *analyze.Report, o TextOptions) error {
 		}
 	}
 	waste := hours(s.WasteGPUHours) + " GPU-hours"
-	if s.PricedShare > 0 {
+	if s.HasPrices() {
 		waste = money(s.WasteCost, r.Currency) + " · " + waste
 	}
 	b.printf("  Recoverable waste %s · %s\n", waste, findingCounts(s.Findings))
@@ -369,7 +371,7 @@ func acceptedTotal(r *analyze.Report) string {
 	if r.Summary.AcceptedGPUHours <= 0 {
 		return out
 	}
-	if r.Summary.PricedShare > 0 {
+	if r.Summary.HasPrices() {
 		out += " · " + money(r.Summary.AcceptedCost, r.Currency)
 	}
 	return out + " · " + hours(r.Summary.AcceptedGPUHours) + " GPU-hours"
@@ -430,7 +432,7 @@ func monthly(r *analyze.Report) string {
 	if s.WasteGPUHoursPerMonth <= 0 || r.Window.Hours() >= analyze.HoursPerMonth {
 		return ""
 	}
-	if s.PricedShare > 0 && s.WasteCostPerMonth > 0 {
+	if s.HasPrices() && s.WasteCostPerMonth > 0 {
 		return fmt.Sprintf("at this rate %s a month (%s GPU-hours over 730 hours)", money(s.WasteCostPerMonth, r.Currency), grouped(s.WasteGPUHoursPerMonth, 0))
 	}
 	return fmt.Sprintf("at this rate %s GPU-hours a month (730 hours)", grouped(s.WasteGPUHoursPerMonth, 0))
