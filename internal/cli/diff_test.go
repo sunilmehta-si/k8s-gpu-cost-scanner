@@ -228,3 +228,39 @@ func TestDiffDoesNotCompareAnActivityNobodyMeasured(t *testing.T) {
 		}
 	}
 }
+
+// A rule turned off for one of the reports had its findings listed as resolved, and its waste as saved, with nothing
+// said: reports made with other thresholds have a note, and this moves more.
+func TestDiffAndTrendNoteARuleTurnedOff(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	dir := t.TempDir()
+	scan := func(name string, args ...string) string {
+		path := filepath.Join(dir, name)
+		if code, _, errOut := run(append([]string{"scan", "--snapshot", demo, "-o", "json", "--out", path}, args...)...); code != 0 {
+			t.Fatalf("scan %v: exit %d: %s", args, code, errOut)
+		}
+		return path
+	}
+	all := scan("all.json")
+	off := shiftWindow(t, scan("off.json", "--skip-rule", "GPU004", "--skip-rule", "GPU007"), 24)
+	other := shiftWindow(t, scan("other.json", "--skip-rule", "GPU007"), 48)
+	joined := func(out string) string { return strings.Join(strings.Fields(out), " ") }
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"diff", all, off}, "GPU004 and GPU007 were turned off for only one of the reports"},
+		{[]string{"diff", off, other}, "GPU004 was turned off for only one of the reports"},
+		{[]string{"trend", all, off, other}, "GPU004 and GPU007 were turned off for some of the reports and not for others"},
+		{[]string{"trend", off, other}, "GPU004 was turned off for some of the reports and not for others"},
+	} {
+		if _, out, _ := run(c.args...); !strings.Contains(joined(out), c.want) {
+			t.Errorf("%s lacks %q\n%s", c.args[0], c.want, out)
+		}
+	}
+	for _, args := range [][]string{{"diff", off, shiftWindow(t, off, 24)}, {"trend", off, shiftWindow(t, off, 24)}} {
+		if _, out, _ := run(args...); strings.Contains(out, "turned off") {
+			t.Errorf("%s: the same rules off in both reports is noted\n%s", args[0], out)
+		}
+	}
+}

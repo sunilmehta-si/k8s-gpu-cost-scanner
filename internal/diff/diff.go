@@ -150,6 +150,9 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	case before.Thresholds != after.Thresholds:
 		r.Notes = append(r.Notes, "the reports were made with different thresholds: a finding may be new or resolved because of that alone")
 	}
+	if off := analyze.SkippedInSome(before, after); off != "" {
+		r.Notes = append(r.Notes, off+" turned off for only one of the reports: a finding may be new or resolved because of that alone")
+	}
 
 	key := func(f analyze.Finding) string { return f.Rule + "\x00" + f.Target }
 	// A rule that judges pods one by one names a workload once for each of its pods: compared by rule and target,

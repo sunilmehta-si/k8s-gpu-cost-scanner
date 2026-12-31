@@ -3,6 +3,7 @@ package analyze
 import (
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 )
 
@@ -86,6 +87,31 @@ func FindRule(id string) (RuleDoc, bool) {
 		}
 	}
 	return RuleDoc{}, false
+}
+
+// SkippedInSome names the rules that were turned off for some of the reports and not for all, as the subject of a
+// sentence with its verb: "GPU004 and GPU007 were", or "" when the same rules ran for every report.
+func SkippedInSome(reports ...*Report) string {
+	off := map[string]int{}
+	for _, r := range reports {
+		for _, id := range r.SkippedRules {
+			off[id]++
+		}
+	}
+	var ids []string
+	for id, n := range off {
+		if n < len(reports) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	switch len(ids) {
+	case 0:
+		return ""
+	case 1:
+		return ids[0] + " was"
+	}
+	return strings.Join(ids[:len(ids)-1], ", ") + " and " + ids[len(ids)-1] + " were"
 }
 
 // WriteRulesMarkdown writes the rules reference, docs/findings.md.

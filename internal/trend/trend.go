@@ -165,6 +165,9 @@ func Build(reports []*analyze.Report) (*Result, error) {
 	case len(thresholds) > 1:
 		out.Notes = append(out.Notes, "the reports were made with different thresholds: waste may have moved because of that alone")
 	}
+	if off := analyze.SkippedInSome(rs...); off != "" {
+		out.Notes = append(out.Notes, off+" turned off for some of the reports and not for others: waste may have moved because of that alone")
+	}
 
 	// How long each finding of the latest report has stood.
 	// A rule that judges pods one by one names a workload once for each of its pods: by rule and target, they are
