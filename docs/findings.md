@@ -135,4 +135,6 @@ A pod did real work, but its GPU activity stayed under 30% at the 95th percentil
 
 ## Severity
 
-Severity follows the GPU-hours a finding wastes, not its price, so it means the same with or without prices: high from 24 GPU-hours, medium from 4, low below that. Advice findings are info, or low when their idle GPU-hours reach 4.
+Severity follows the GPU-hours a finding wastes, not its price, so it means the same with or without prices: high from 24 GPU-hours, medium from 4, low below that.
+
+Advice findings waste nothing and are ranked each by its own hours. GPU006 is info, or low when its idle GPU-hours reach 4. GPU007 is always info. GPU012 goes by the GPU-hours of work it found, on the scale above up to high, so --fail-on high trips on it. GPU014 goes by the GPU-hours of the spare nodes and GPU009 by those its pods asked for while that many were free, both up to medium; a GPU009 with none is info.

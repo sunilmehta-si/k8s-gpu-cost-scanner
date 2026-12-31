@@ -133,8 +133,11 @@ func WriteRulesMarkdown(w io.Writer) error {
 		fmt.Fprintf(b, "\n## %s %s\n\n%s\n\n**How it is found.** %s\n\n**Fix.** %s\n", r.Rule, r.Slug, r.What, r.How, r.Fix)
 	}
 	b.WriteString("\n## Severity\n\nSeverity follows the GPU-hours a finding wastes, not its price, so it means the same with or ")
-	b.WriteString("without prices: high from 24 GPU-hours, medium from 4, low below that. Advice findings are info, or low when ")
-	b.WriteString("their idle GPU-hours reach 4.\n")
+	b.WriteString("without prices: high from 24 GPU-hours, medium from 4, low below that.\n\n")
+	b.WriteString("Advice findings waste nothing and are ranked each by its own hours. GPU006 is info, or low when its idle ")
+	b.WriteString("GPU-hours reach 4. GPU007 is always info. GPU012 goes by the GPU-hours of work it found, on the scale above up to ")
+	b.WriteString("high, so --fail-on high trips on it. GPU014 goes by the GPU-hours of the spare nodes and GPU009 by those its pods ")
+	b.WriteString("asked for while that many were free, both up to medium; a GPU009 with none is info.\n")
 	_, err := io.WriteString(w, b.String())
 	return err
 }

@@ -644,3 +644,39 @@ func TestReadmeOnNodePools(t *testing.T) {
 		}
 	}
 }
+
+// The rules reference said an advice finding is info or low. GPU012's is high from 24 GPU-hours of work, so --fail-on
+// high fails a job whose report has no waste, and GPU009 and GPU014 reach medium.
+func TestSeverityDocNamesTheAdviceThatOutranksLow(t *testing.T) {
+	_, section, ok := strings.Cut(read(t, "docs", "findings.md"), "\n## Severity\n")
+	if !ok {
+		t.Fatal("docs/findings.md has no Severity section")
+	}
+	advice := map[string]bool{}
+	for _, r := range analyze.Rules {
+		advice[r.Rule] = !r.Counted
+	}
+	out := filepath.Join(t.TempDir(), "report.json")
+	seen := 0
+	for _, name := range []string{"faults", "demo", "pools", "dra"} {
+		if code, _, errOut := run("scan", "--snapshot", filepath.Join("..", "..", "testdata", name+".snapshot.json.gz"), "-o", "json", "--out", out); code != 0 {
+			t.Fatalf("%s: exit %d: %s", name, code, errOut)
+		}
+		r, err := readReport(out)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range r.Findings {
+			if !advice[f.Rule] || !f.Severity.AtLeast(analyze.Medium) {
+				continue
+			}
+			seen++
+			if !strings.Contains(section, f.Rule) {
+				t.Errorf("%s: %s is %s, and the severity section does not name the rule:%s", name, f.Rule, f.Severity, section)
+			}
+		}
+	}
+	if seen == 0 {
+		t.Error("no recorded fleet has an advice finding of medium or above")
+	}
+}
