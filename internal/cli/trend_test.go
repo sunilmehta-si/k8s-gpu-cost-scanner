@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/csv"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -232,5 +233,26 @@ func TestDiffAndTrendTakeFlagsOnEitherSide(t *testing.T) {
 	}
 	if code, _, errOut := run("trend", first, later, "--fail-over-share", "0.4"); code != exitGate {
 		t.Errorf("a gate named after the reports: exit %d: %s", code, errOut)
+	}
+}
+
+// A report that measured no GPU activity, the DCGM exporter down that week, was a point at an activity of 0.0%.
+func TestTrendActivityNobodyMeasured(t *testing.T) {
+	first, later := demoReports(t)
+	later = changeReport(t, later, func(r *analyze.Report) { r.Summary.Activity, r.Summary.MeasuredGPUHours = 0, 0 })
+	for format, want := range map[string]string{"table": "n/a", "markdown": "| n/a |"} {
+		code, out, errOut := run("trend", "-o", format, first, later)
+		if code != 0 || strings.Contains(out, " 0.0% ") || !strings.Contains(out, want) || !strings.Contains(out, "36.7%") {
+			t.Errorf("%s: exit %d %s\n%s", format, code, errOut, out)
+		}
+	}
+	_, out, _ := run("trend", "-o", "json", first, later)
+	if strings.Count(out, `"activity_measured": true`) != 1 || strings.Count(out, `"activity_measured": false`) != 1 {
+		t.Errorf("json does not say which report measured activity\n%s", out)
+	}
+	_, out, _ = run("trend", "-o", "csv", first, later)
+	rows, err := csv.NewReader(strings.NewReader(out)).ReadAll()
+	if err != nil || len(rows) != 3 || rows[0][6] != "activity" || rows[1][6] == "" || rows[2][6] != "" {
+		t.Errorf("csv: %v\n%s", err, out)
 	}
 }

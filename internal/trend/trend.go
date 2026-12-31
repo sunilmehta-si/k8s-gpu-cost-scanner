@@ -21,9 +21,11 @@ type Point struct {
 	OfferedGPUHours   float64 `json:"offered_gpu_hours"`
 	RequestedGPUHours float64 `json:"requested_gpu_hours"`
 	Activity          float64 `json:"activity"`
-	Cost              float64 `json:"cost"`
-	WasteGPUHours     float64 `json:"waste_gpu_hours"`
-	WasteCost         float64 `json:"waste_cost"`
+	// ActivityMeasured is false for a report that measured no GPU activity: its Activity of 0 is then no figure.
+	ActivityMeasured bool    `json:"activity_measured"`
+	Cost             float64 `json:"cost"`
+	WasteGPUHours    float64 `json:"waste_gpu_hours"`
+	WasteCost        float64 `json:"waste_cost"`
 	// Priced is false for a report made without prices.
 	Priced bool `json:"priced"`
 	// WasteShare is the waste as a share of the GPU-hours the nodes offered: it compares windows of any length.
@@ -107,7 +109,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		s := r.Summary
 		p := Point{
 			End: r.Window.End, WindowHours: r.Window.Hours(), Nodes: s.Nodes, Pods: s.Pods,
-			OfferedGPUHours: s.OfferedGPUHours, RequestedGPUHours: s.RequestedGPUHours, Activity: s.Activity,
+			OfferedGPUHours: s.OfferedGPUHours, RequestedGPUHours: s.RequestedGPUHours, Activity: s.Activity, ActivityMeasured: s.MeasuredGPUHours > 0,
 			Cost: s.Cost, WasteGPUHours: s.WasteGPUHours, WasteCost: s.WasteCost, Priced: s.PricedShare > 0,
 		}
 		if s.OfferedGPUHours > 0 {
