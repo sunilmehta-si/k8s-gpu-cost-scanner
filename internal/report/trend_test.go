@@ -17,7 +17,7 @@ func sampleTrend() *trend.Result {
 	day := func(d int) time.Time { return time.Date(2026, 12, d, 0, 0, 0, 0, time.UTC) }
 	point := func(d int, waste float64, findings int) trend.Point {
 		return trend.Point{
-			End: day(d), WindowHours: 24, Nodes: 2, Pods: 4, OfferedGPUHours: 384, RequestedGPUHours: 288, Activity: 0.5,
+			End: day(d), WindowHours: 24, Nodes: 2, Pods: 4, OfferedGPUHours: 384, RequestedGPUHours: 288, Activity: 0.5, ActivityMeasured: true,
 			Cost: 576, WasteGPUHours: waste, WasteCost: waste * 2, Priced: true, WasteShare: waste / 384,
 			WastePerDay: waste, WasteCostPerDay: waste * 2, Findings: findings,
 		}

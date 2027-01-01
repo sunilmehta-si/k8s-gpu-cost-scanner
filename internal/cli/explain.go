@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
@@ -48,8 +47,11 @@ func runExplain(args []string, stdout, stderr io.Writer) error {
 		}
 		fmt.Fprintln(stdout)
 	}
-	if !r.Counted {
-		fmt.Fprintln(stdout, strings.TrimSpace("Advice: its GPU-hours are reported as idle time, not as recoverable waste."))
+	switch {
+	case r.Rule == "GPU006":
+		fmt.Fprintln(stdout, "Advice: its GPU-hours are reported as idle time, not as recoverable waste.")
+	case !r.Counted:
+		fmt.Fprintln(stdout, "Advice: it adds nothing to the recoverable waste.")
 	}
 	return nil
 }

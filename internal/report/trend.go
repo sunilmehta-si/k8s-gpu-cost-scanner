@@ -35,9 +35,14 @@ func TrendCSV(w io.Writer, t *trend.Result) error {
 		return err
 	}
 	for _, p := range t.Points {
+		// An empty cell is left out of a chart; a 0 is drawn.
+		activity := ""
+		if p.ActivityMeasured {
+			activity = num(p.Activity)
+		}
 		if err := cw.Write([]string{
 			p.End.UTC().Format("2006-01-02T15:04:05Z"), num(p.WindowHours), strconv.Itoa(p.Nodes), strconv.Itoa(p.Pods),
-			num(p.OfferedGPUHours), num(p.RequestedGPUHours), num(p.Activity), num(p.Cost), num(p.WasteGPUHours), num(p.WasteCost),
+			num(p.OfferedGPUHours), num(p.RequestedGPUHours), activity, num(p.Cost), num(p.WasteGPUHours), num(p.WasteCost),
 			t.Currency, strconv.FormatBool(p.Priced), num(p.WasteShare), num(p.WastePerDay), num(p.WasteCostPerDay),
 			strconv.Itoa(p.Findings), strconv.Itoa(p.Advice),
 		}); err != nil {
@@ -87,6 +92,14 @@ func trendHeadline(t *trend.Result) (perDay, share string) {
 // wastedShare is a report's waste as a share of the GPU-hours offered, or n/a for one that has none to compare with.
 func wastedShare(p trend.Point) string { return share(p.WasteGPUHours, p.OfferedGPUHours) }
 
+// trendActivity is a report's GPU activity, or n/a for one that measured none.
+func trendActivity(p trend.Point) string {
+	if !p.ActivityMeasured {
+		return "n/a"
+	}
+	return pct(p.Activity)
+}
+
 // standingText is how long a finding has stood and what it has wasted in that time.
 func standingText(s trend.Standing, t *trend.Result) string {
 	priced := t.Priced && s.Priced
@@ -119,7 +132,7 @@ func TrendText(w io.Writer, t *trend.Result) error {
 			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
-			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
+			hours(p.RequestedGPUHours), trendActivity(p), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
 	}
 	if err := tw.Flush(); err != nil {
 		return err
@@ -177,7 +190,7 @@ func TrendMarkdown(w io.Writer, t *trend.Result) error {
 			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
 		}
 		b.printf("| %s | %s | %s | %s | %s | %s | %s | %s | %d |\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
-			hours(p.RequestedGPUHours), pct(p.Activity), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
+			hours(p.RequestedGPUHours), trendActivity(p), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
 	}
 	if len(t.Rules) > 0 {
 		b.printf("\n### Waste by rule, GPU-hours a day\n\n| Rule | What | First | Latest | Change |\n|---|---|---|---|---|\n")

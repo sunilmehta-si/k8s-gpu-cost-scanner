@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+- `activity_measured` in the JSON of `gpucost diff`, and on each point of `gpucost trend`: false where a report
+  measured no GPU activity, whose 0 is then no figure.
+- `diff` and `trend` note a rule that was turned off for only some of the reports. Its findings were listed as
+  resolved, and its waste as saved, without a word.
+
+### Fixed
+- `scan` refuses a mistaken `--skip-rule`, `--accept`, `--pushgateway`, `--carbon-intensity` or namespace flag before it
+  queries Prometheus. The mistake was found after the whole window was collected and `--save-snapshot` written, and with
+  the server down the exit code was 1, not 2.
+- A prices CSV row split by a decimal comma or a thousands separator (`l4,0,70`) is an error. It was read as a price
+  of 0, and every L4 was free.
+- Waste that has a price is shown when no pod in scope has one. The report said "No prices" while `--fail-over-cost`
+  tripped on the cost it left out.
+- `diff` and `trend` do not read a report without GPU activity as one at 0%: the row is left out of `diff`, `trend`
+  shows n/a, and the CSV cell is empty.
+- `diff` and `trend` take reports priced in `eur` and `EUR` as one currency.
+- A line of the `--accept` file whose rule is off, or whose namespace the scan leaves out, is no longer said to cover
+  no finding and to be ready to go.
+- `explain` says only of GPU006 that its GPU-hours are reported as idle time; it said so of every advice rule.
+- The findings reference gives the severities advice findings really have: GPU012 can be high, so `--fail-on high`
+  trips on it, and GPU009 and GPU014 reach medium.
+
 ## [0.5.0] - 2026-12-30
 
 ### Added

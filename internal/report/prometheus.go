@@ -43,12 +43,14 @@ func Prometheus(w io.Writer, r *analyze.Report) error {
 	if s.PricedShare > 0 {
 		p.family("gpucost_requested_cost", "Price of the requested GPU time.")
 		p.sample(s.Cost, cur...)
+	}
+	if s.HasPrices() {
 		p.family("gpucost_offered_cost", "Price of all the GPU time the nodes made allocatable.")
 		p.sample(s.OfferedCost, cur...)
 	}
 	p.family("gpucost_waste_gpu_seconds", "GPU time the findings counted as recoverable waste.")
 	p.sample(s.WasteGPUHours * 3600)
-	if s.PricedShare > 0 {
+	if s.HasPrices() {
 		p.family("gpucost_waste_cost", "Price of the recoverable waste.")
 		p.sample(s.WasteCost, cur...)
 		p.family("gpucost_waste_cost_per_month", "Price of the recoverable waste at the window's rate over 730 hours.")

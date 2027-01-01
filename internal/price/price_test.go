@@ -298,3 +298,23 @@ func TestPricingDocNamesTheGPUsOfFourSlices(t *testing.T) {
 		}
 	}
 }
+
+// A price written with a decimal comma and no quotes is two cells of a CSV: "0,70" was read as a price of 0, and every
+// L4 of the report was free. A thousands separator, "1,250", does the same.
+func TestLoadCSVRefusesAPriceSplitByAComma(t *testing.T) {
+	for in, want := range map[string]string{
+		"gpu,price_per_gpu_hour\na100,2.20\nl4,0,70\n":             "p.csv line 3: price 0,70",
+		"gpu,price_per_gpu_hour,note\nh100,4,10,on demand\n":       "p.csv line 2: price 4,10",
+		"gpu,price_per_gpu_hour\nl4,\"0,70\"\n":                    "p.csv line 2: price \"0,70\"",
+		"gpu,price_per_gpu_hour\nl4,0.70,\na100,2.20,,\n":          "",
+		"gpu,price_per_gpu_hour\nl4,0.70,our rate\n":               "",
+		"gpu,price_per_gpu_hour,node_count\nl4,1,70\n":             "",
+		"gpu,price_per_gpu_hour,note\nl4,0.70,ours, not a quote\n": "",
+	} {
+		tb := NewTable()
+		err := tb.readCSV(strings.NewReader(in), "p.csv")
+		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
+			t.Errorf("%q: %v, want %q", in, err, want)
+		}
+	}
+}

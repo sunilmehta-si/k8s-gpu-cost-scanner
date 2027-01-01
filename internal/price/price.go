@@ -185,6 +185,11 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 		if len(rec) <= keyCol || len(rec) <= priceCol {
 			return fmt.Errorf("%s line %d: too few columns", name, line)
 		}
+		// 0,70 without quotes is two cells, a price of 0 and a 70 no column of the header has room for.
+		if len(rec) > len(header) && len(rec) > priceCol+1 && digits(rec[priceCol+1]) {
+			return fmt.Errorf("%s line %d: price %s,%s is split by its comma: write it with a decimal point and no separator",
+				name, line, rec[priceCol], rec[priceCol+1])
+		}
 		v, err := strconv.ParseFloat(strings.TrimSpace(rec[priceCol]), 64)
 		if err != nil {
 			return fmt.Errorf("%s line %d: price %q: %w", name, line, rec[priceCol], err)
@@ -198,6 +203,12 @@ func (t *Table) readCSV(r io.Reader, name string) error {
 		}
 		set[k] = row{line, v}
 	}
+}
+
+// digits reports whether a cell is digits alone, as what follows a decimal comma or a thousands separator is.
+func digits(cell string) bool {
+	cell = strings.TrimSpace(cell)
+	return cell != "" && strings.Trim(cell, "0123456789") == ""
 }
 
 // canonical is the key a price is stored under: "h100 80GB" and "nvidia-h100-80gb" are both h100-80gb. The key

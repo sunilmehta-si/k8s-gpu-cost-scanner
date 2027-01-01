@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
@@ -84,9 +85,11 @@ type Result struct {
 	RequestedGPUHours Change `json:"requested_gpu_hours"`
 	Cost              Change `json:"cost"`
 	Activity          Change `json:"activity"`
-	EnergyKWh         Change `json:"energy_kwh"`
-	WasteGPUHours     Change `json:"waste_gpu_hours"`
-	WasteCost         Change `json:"waste_cost"`
+	// ActivityMeasured is false when either report measured no GPU activity: its 0 is then no activity to compare.
+	ActivityMeasured bool   `json:"activity_measured"`
+	EnergyKWh        Change `json:"energy_kwh"`
+	WasteGPUHours    Change `json:"waste_gpu_hours"`
+	WasteCost        Change `json:"waste_cost"`
 
 	// New are findings only the later report has; Resolved, only the earlier; Changed, both, with GPU-hours that
 	// moved by MinDelta or more or a severity that changed. Unchanged counts the rest.
@@ -112,9 +115,10 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		o.MinDelta = 0.1
 	}
 	bp, ap := before.Summary.PricedShare > 0, after.Summary.PricedShare > 0
-	if bp && ap && before.Currency != after.Currency {
+	if bp && ap && !strings.EqualFold(before.Currency, after.Currency) {
 		return nil, fmt.Errorf("the reports are priced in %s and %s", before.Currency, after.Currency)
 	}
+	bm, am := before.Summary.MeasuredGPUHours > 0, after.Summary.MeasuredGPUHours > 0
 	r := &Result{
 		Before:   Side{before.Tool, before.Source, before.Window},
 		After:    Side{after.Tool, after.Source, after.Window},
@@ -122,6 +126,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 		RequestedGPUHours: change(before.Summary.RequestedGPUHours, after.Summary.RequestedGPUHours),
 		Cost:              change(before.Summary.Cost, after.Summary.Cost),
 		Activity:          change(before.Summary.Activity, after.Summary.Activity),
+		ActivityMeasured:  bm && am,
 		EnergyKWh:         change(before.Summary.EnergyKWh, after.Summary.EnergyKWh),
 		WasteGPUHours:     change(before.Summary.WasteGPUHours, after.Summary.WasteGPUHours),
 		WasteCost:         change(before.Summary.WasteCost, after.Summary.WasteCost),
@@ -137,11 +142,17 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	if bp != ap {
 		r.Notes = append(r.Notes, "only one of the reports has prices: costs are not compared")
 	}
+	if bm != am {
+		r.Notes = append(r.Notes, "only one of the reports has GPU activity: it is not compared, and a finding that needs it may be new or resolved because of that alone")
+	}
 	switch {
 	case before.Tool != after.Tool:
 		r.Notes = append(r.Notes, fmt.Sprintf("the reports were made by %s and %s: a finding of a rule only one of them has is new or resolved because of that alone", before.Tool, after.Tool))
 	case before.Thresholds != after.Thresholds:
 		r.Notes = append(r.Notes, "the reports were made with different thresholds: a finding may be new or resolved because of that alone")
+	}
+	if off := analyze.SkippedInSome(before, after); off != "" {
+		r.Notes = append(r.Notes, off+" turned off for only one of the reports: a finding may be new or resolved because of that alone")
 	}
 
 	key := func(f analyze.Finding) string { return f.Rule + "\x00" + f.Target }

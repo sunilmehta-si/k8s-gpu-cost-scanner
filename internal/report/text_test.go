@@ -43,7 +43,7 @@ func TestText(t *testing.T) {
 
 func TestTextWithoutPrices(t *testing.T) {
 	r := sampleReport()
-	r.Summary.PricedShare = 0
+	r.Summary.PricedShare, r.Summary.OfferedCost = 0, 0
 	var buf bytes.Buffer
 	Text(&buf, r, TextOptions{})
 	if !strings.Contains(buf.String(), "No prices: costs are in GPU-hours") || strings.Contains(buf.String(), "Recoverable waste $") {
@@ -277,7 +277,7 @@ func TestMonthlyProjection(t *testing.T) {
 		t.Errorf("markdown:\n%s", md.String())
 	}
 	// Without prices the projection is in GPU-hours; a window of a month needs none; nor does a clean fleet.
-	r.Summary.PricedShare = 0
+	r.Summary.PricedShare, r.Summary.OfferedCost = 0, 0
 	if got := monthly(r); got != "at this rate 5,110 GPU-hours a month (730 hours)" {
 		t.Errorf("unpriced = %q", got)
 	}

@@ -43,7 +43,7 @@ func newHTMLView(r *analyze.Report) htmlView {
 	v := htmlView{R: r, Window: fmt.Sprintf("%s window ending %s", windowText(r), r.Window.End.Format("2006-01-02 15:04 MST")),
 		Chart: newHourChart(r), Energy: energyLines(r), Monthly: monthly(r), Rules: rulesWorthATable(r), DRA: draLine(r)}
 	waste := htmlTile{Label: "Recoverable waste", Value: hours(s.WasteGPUHours) + " GPU-hours", Note: findingCounts(s.Findings)}
-	if s.PricedShare > 0 {
+	if s.HasPrices() {
 		waste.Value, waste.Note = money(s.WasteCost, r.Currency), hours(s.WasteGPUHours)+" GPU-hours · "+findingCounts(s.Findings)
 	}
 	v.Tiles = append(v.Tiles, waste,
@@ -51,8 +51,12 @@ func newHTMLView(r *analyze.Report) htmlView {
 	if s.MeasuredGPUHours > 0 {
 		v.Tiles = append(v.Tiles, htmlTile{"GPU activity", pct(s.Activity), "over the " + share(s.MeasuredGPUHours, s.RequestedGPUHours) + " of requested GPU-hours DCGM measured"})
 	}
-	if s.PricedShare > 0 {
-		v.Tiles = append(v.Tiles, htmlTile{"Cost", money(s.Cost, r.Currency), money(s.OfferedCost, r.Currency) + " for every allocatable GPU"})
+	if s.HasPrices() {
+		cost := "no price"
+		if s.PricedShare > 0 {
+			cost = money(s.Cost, r.Currency)
+		}
+		v.Tiles = append(v.Tiles, htmlTile{"Cost", cost, money(s.OfferedCost, r.Currency) + " for every allocatable GPU"})
 	}
 	if s.EnergyKWh > 0 {
 		v.Tiles = append(v.Tiles, htmlTile{"Energy", hours(s.EnergyKWh) + " kWh", "power reported for " + pct(s.PoweredShare) + " of GPU-hours"})

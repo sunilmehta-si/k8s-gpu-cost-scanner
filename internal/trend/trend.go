@@ -5,6 +5,7 @@ package trend
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
@@ -21,9 +22,11 @@ type Point struct {
 	OfferedGPUHours   float64 `json:"offered_gpu_hours"`
 	RequestedGPUHours float64 `json:"requested_gpu_hours"`
 	Activity          float64 `json:"activity"`
-	Cost              float64 `json:"cost"`
-	WasteGPUHours     float64 `json:"waste_gpu_hours"`
-	WasteCost         float64 `json:"waste_cost"`
+	// ActivityMeasured is false for a report that measured no GPU activity: its Activity of 0 is then no figure.
+	ActivityMeasured bool    `json:"activity_measured"`
+	Cost             float64 `json:"cost"`
+	WasteGPUHours    float64 `json:"waste_gpu_hours"`
+	WasteCost        float64 `json:"waste_cost"`
 	// Priced is false for a report made without prices.
 	Priced bool `json:"priced"`
 	// WasteShare is the waste as a share of the GPU-hours the nodes offered: it compares windows of any length.
@@ -107,7 +110,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		s := r.Summary
 		p := Point{
 			End: r.Window.End, WindowHours: r.Window.Hours(), Nodes: s.Nodes, Pods: s.Pods,
-			OfferedGPUHours: s.OfferedGPUHours, RequestedGPUHours: s.RequestedGPUHours, Activity: s.Activity,
+			OfferedGPUHours: s.OfferedGPUHours, RequestedGPUHours: s.RequestedGPUHours, Activity: s.Activity, ActivityMeasured: s.MeasuredGPUHours > 0,
 			Cost: s.Cost, WasteGPUHours: s.WasteGPUHours, WasteCost: s.WasteCost, Priced: s.PricedShare > 0,
 		}
 		if s.OfferedGPUHours > 0 {
@@ -125,7 +128,7 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		out.Priced = out.Priced && p.Priced
 		if p.Priced {
 			// An unpriced report's currency is a default and says nothing.
-			currencies[r.Currency] = true
+			currencies[strings.ToUpper(r.Currency)] = true
 			out.Currency = r.Currency
 		}
 		sources[r.Source], tools[r.Tool], thresholds[r.Thresholds], lengths[p.WindowHours] = true, true, true, true
@@ -162,6 +165,9 @@ func Build(reports []*analyze.Report) (*Result, error) {
 		out.Notes = append(out.Notes, "the reports were made by different versions of gpucost: a rule only the later ones have finds waste the earlier could not")
 	case len(thresholds) > 1:
 		out.Notes = append(out.Notes, "the reports were made with different thresholds: waste may have moved because of that alone")
+	}
+	if off := analyze.SkippedInSome(rs...); off != "" {
+		out.Notes = append(out.Notes, off+" turned off for some of the reports and not for others: waste may have moved because of that alone")
 	}
 
 	// How long each finding of the latest report has stood.

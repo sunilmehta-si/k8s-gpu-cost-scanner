@@ -284,7 +284,7 @@ of the namespace, workload and node tables too, so the columns still add up to t
 
 Give every line a last day. The day after it the finding is back in the report, with a note that the acceptance
 ran out; a line that covers no finding any more is pointed out so the file does not outlive what it was written
-for. `gpucost diff` lists a finding accepted between two reports apart from the resolved ones.
+for, unless its rule is off or its namespace out of the scan's scope. `gpucost diff` lists a finding accepted between two reports apart from the resolved ones.
 [`examples/accepted.txt`](../examples/accepted.txt) is a file to start from.
 
 ## Narrowing a scan

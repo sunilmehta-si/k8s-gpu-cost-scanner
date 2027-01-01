@@ -2,10 +2,13 @@ package cli
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 )
 
 // reports scans the fixture twice into JSON: before judges no pod (it asks for 100 hours on GPUs), so only the
@@ -191,5 +194,94 @@ func TestDiffMinChangeZeroListsEveryChange(t *testing.T) {
 	_, out, _ = run("diff", "--min-change", "0", after, after)
 	if !strings.Contains(out, "none changed") {
 		t.Errorf("self diff at --min-change 0:\n%s", out)
+	}
+}
+
+// A report made while the DCGM exporter was down measured no activity, which is not an activity of 0: the comparison
+// read "36.7% → 0.0% (-36.7 points)", a fleet that stopped working.
+func TestDiffDoesNotCompareAnActivityNobodyMeasured(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	measured := filepath.Join(t.TempDir(), "measured.json")
+	if code, _, errOut := run("scan", "--snapshot", demo, "-o", "json", "--out", measured); code != 0 {
+		t.Fatalf("scan: exit %d: %s", code, errOut)
+	}
+	not := changeReport(t, measured, func(r *analyze.Report) { r.Summary.Activity, r.Summary.MeasuredGPUHours = 0, 0 })
+	// One that was measured, at no activity at all, is compared.
+	still := changeReport(t, measured, func(r *analyze.Report) { r.Summary.Activity = 0 })
+	const note = "only one of the reports has GPU activity"
+	for _, c := range []struct {
+		before, after string
+		row, noted    bool
+	}{{measured, not, false, true}, {not, measured, false, true}, {not, not, false, false}, {measured, still, true, false}} {
+		for _, format := range []string{"table", "markdown"} {
+			_, out, _ := run("diff", "-o", format, c.before, c.after)
+			if row := strings.Contains(out, "GPU activity  ") || strings.Contains(out, "| GPU activity |"); row != c.row {
+				t.Errorf("%s: activity row %v, want %v\n%s", format, row, c.row, out)
+			}
+			if noted := strings.Contains(out, note); noted != c.noted {
+				t.Errorf("%s: noted %v, want %v\n%s", format, noted, c.noted, out)
+			}
+		}
+		_, out, _ := run("diff", "-o", "json", c.before, c.after)
+		if want := fmt.Sprintf(`"activity_measured": %v`, c.row); !strings.Contains(out, want) {
+			t.Errorf("json lacks %s", want)
+		}
+	}
+}
+
+// A rule turned off for one of the reports had its findings listed as resolved, and its waste as saved, with nothing
+// said: reports made with other thresholds have a note, and this moves more.
+func TestDiffAndTrendNoteARuleTurnedOff(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	dir := t.TempDir()
+	scan := func(name string, args ...string) string {
+		path := filepath.Join(dir, name)
+		if code, _, errOut := run(append([]string{"scan", "--snapshot", demo, "-o", "json", "--out", path}, args...)...); code != 0 {
+			t.Fatalf("scan %v: exit %d: %s", args, code, errOut)
+		}
+		return path
+	}
+	all := scan("all.json")
+	off := shiftWindow(t, scan("off.json", "--skip-rule", "GPU004", "--skip-rule", "GPU007"), 24)
+	other := shiftWindow(t, scan("other.json", "--skip-rule", "GPU007"), 48)
+	joined := func(out string) string { return strings.Join(strings.Fields(out), " ") }
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"diff", all, off}, "GPU004 and GPU007 were turned off for only one of the reports"},
+		{[]string{"diff", off, other}, "GPU004 was turned off for only one of the reports"},
+		{[]string{"trend", all, off, other}, "GPU004 and GPU007 were turned off for some of the reports and not for others"},
+		{[]string{"trend", off, other}, "GPU004 was turned off for some of the reports and not for others"},
+	} {
+		if _, out, _ := run(c.args...); !strings.Contains(joined(out), c.want) {
+			t.Errorf("%s lacks %q\n%s", c.args[0], c.want, out)
+		}
+	}
+	for _, args := range [][]string{{"diff", off, shiftWindow(t, off, 24)}, {"trend", off, shiftWindow(t, off, 24)}} {
+		if _, out, _ := run(args...); strings.Contains(out, "turned off") {
+			t.Errorf("%s: the same rules off in both reports is noted\n%s", args[0], out)
+		}
+	}
+}
+
+// scan --currency eur prints EUR, as --currency EUR does, and the two reports were refused as priced in two currencies.
+func TestDiffAndTrendReadACurrencyInAnyCase(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	var paths []string
+	for i, currency := range []string{"eur", "EUR", "usd"} {
+		path := filepath.Join(t.TempDir(), currency+".json")
+		if code, _, errOut := run("scan", "--snapshot", demo, "--price", "*=2", "--currency", currency, "-o", "json", "--out", path); code != 0 {
+			t.Fatalf("scan: exit %d: %s", code, errOut)
+		}
+		paths = append(paths, shiftWindow(t, path, 24*i))
+	}
+	for _, cmd := range []string{"diff", "trend"} {
+		if code, out, errOut := run(cmd, paths[0], paths[1]); code != 0 || !strings.Contains(out, "EUR") {
+			t.Errorf("%s of eur and EUR: exit %d: %s", cmd, code, errOut)
+		}
+		if code, _, errOut := run(cmd, paths[0], paths[2]); code == 0 || !strings.Contains(errOut, "priced in") {
+			t.Errorf("%s of eur and usd: exit %d: %s", cmd, code, errOut)
+		}
 	}
 }

@@ -437,3 +437,40 @@ func TestARefusedHeaderIsNotPrinted(t *testing.T) {
 		}
 	}
 }
+
+// A mistake in these flags was found after the whole window had been queried, minutes of work on a large fleet, and
+// after --save-snapshot had written its file. With the server down the scan failed on that, with exit code 1.
+func TestScanFindsAMistakenFlagBeforeItQueries(t *testing.T) {
+	queries := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries++
+		io.WriteString(w, `{"status":"success","data":[]}`)
+	}))
+	defer srv.Close()
+	bad := filepath.Join(t.TempDir(), "accepted.txt")
+	if err := os.WriteFile(bad, []byte("GPU999 node/gpu-a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"--skip-rule", "GPU999"}, exitUsage, `--skip-rule: no rule "GPU999"`},
+		{[]string{"--accept", bad}, exitUsage, `line 1: no rule "GPU999"`},
+		{[]string{"--accept", filepath.Join(t.TempDir(), "gone.txt")}, exitError, "--accept: "},
+		{[]string{"--namespace", "ml", "--exclude-namespace", "ml"}, exitUsage, "both name ml"},
+		{[]string{"--carbon-intensity", "-1"}, exitUsage, "must not be negative"},
+		{[]string{"--pushgateway", "pushgateway:9091"}, exitUsage, "--pushgateway: "},
+	} {
+		queries = 0
+		saved := filepath.Join(t.TempDir(), "saved.json")
+		code, _, errOut := run(append([]string{"scan", "--prometheus", srv.URL, "--save-snapshot", saved}, c.args...)...)
+		if code != c.code || !strings.Contains(errOut, c.want) {
+			t.Errorf("%v: exit %d, want %d: %s", c.args, code, c.code, errOut)
+		}
+		if _, err := os.Stat(saved); queries > 0 || err == nil {
+			t.Errorf("%v: refused after %d queries, snapshot saved: %v", c.args, queries, err == nil)
+		}
+	}
+}

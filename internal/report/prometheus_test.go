@@ -111,7 +111,7 @@ func TestPrometheusEscapesLabelValues(t *testing.T) {
 // Without prices there is no cost at zero that reads as free; without measurement, no activity.
 func TestPrometheusLeavesOutWhatWasNotKnown(t *testing.T) {
 	r := sampleReport()
-	r.Summary.PricedShare, r.Summary.MeasuredGPUHours = 0, 0
+	r.Summary.PricedShare, r.Summary.OfferedCost, r.Summary.MeasuredGPUHours = 0, 0, 0
 	for i := range r.Findings {
 		r.Findings[i].Priced = false
 	}

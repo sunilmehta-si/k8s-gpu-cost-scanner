@@ -131,7 +131,8 @@ func TestRenewedAcceptanceIsNotSaidToBeBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 11, 12, 11, 0, 0, 0, time.UTC)
-	kept, taken, notes := accept([]Finding{{Rule: "GPU004", Target: "node/n1"}}, list, now)
+	all := func(Acceptance) bool { return true }
+	kept, taken, notes := accept([]Finding{{Rule: "GPU004", Target: "node/n1"}}, list, now, all)
 	if len(kept) != 0 || len(taken) != 1 || taken[0].Until != "2027-01-31" {
 		t.Fatalf("kept %+v, taken %+v", kept, taken)
 	}
@@ -143,7 +144,7 @@ func TestRenewedAcceptanceIsNotSaidToBeBack(t *testing.T) {
 		{Rule: "GPU004", Target: "node/*", Until: time.Date(2026, 10, 31, 0, 0, 0, 0, time.UTC), Line: 1},
 		{Rule: "GPU004", Target: "node/n1", Line: 2},
 	}
-	kept, _, notes = accept([]Finding{{Rule: "GPU004", Target: "node/n1"}, {Rule: "GPU004", Target: "node/n2"}}, list, now)
+	kept, _, notes = accept([]Finding{{Rule: "GPU004", Target: "node/n1"}, {Rule: "GPU004", Target: "node/n2"}}, list, now, all)
 	if len(kept) != 1 || len(notes) != 1 || !strings.HasSuffix(notes[0], "ran out on 2026-10-31, and the finding is back") {
 		t.Errorf("kept %+v, notes %q", kept, notes)
 	}
@@ -205,6 +206,46 @@ func TestAcceptedHoursLeaveTheTables(t *testing.T) {
 	for _, x := range r.Workloads {
 		if x.Name == "notebook-0" && x.WasteGPUHours != 0 {
 			t.Errorf("the accepted notebook still shows %v wasted", x.WasteGPUHours)
+		}
+	}
+}
+
+// One acceptances file serves the scan of the whole fleet and the scan of one team's namespace, or one with a rule
+// turned off. A line the scan could not have covered anything with, its rule off or its pods out of scope, was said to
+// cover no finding and to be ready to go: deleted, the next full scan has the finding back.
+func TestAcceptanceTheScanCouldNotJudgeIsNotStale(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 4)
+	w.pod("research", "notebook-ana", "n1", "", 1, always)
+	w.activity("research", "notebook-ana", "GPU-1", constant(0))
+	w.pod("ml", "trainer", "n1", "", 3, always)
+	w.activity("ml", "trainer", "GPU-2", constant(0.9))
+	list, err := ParseAcceptances(strings.NewReader("GPU001 research/Pod/notebook-* culled weekly\nGPU001 */Pod/scratch\nGPU004 node/gone\nGPU011 ml/Pod/gone\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	only := func(ns string) map[string]bool { return map[string]bool{ns: true} }
+	noLoops := Defaults()
+	noLoops.RestartLoop = 0
+	for name, c := range map[string]struct {
+		opts  Options
+		stale string
+	}{
+		"the whole fleet":          {Options{}, "2 3 4"},
+		"its rule off":             {Options{SkipRules: map[string]bool{"GPU001": true}}, "3 4"},
+		"its rule off by its flag": {Options{Thresholds: noLoops}, "2 3"},
+		"another namespace alone":  {Options{Namespaces: only("ml")}, "3 4"},
+		"its namespace left out":   {Options{ExcludeNamespaces: only("research")}, "3 4"},
+		"another left out":         {Options{ExcludeNamespaces: only("ml")}, "3"},
+	} {
+		c.opts.Accept = list
+		var lines []string
+		for _, n := range w.runOpts(c.opts).AcceptNotes {
+			line, _, _ := strings.Cut(strings.TrimPrefix(n, "line "), ":")
+			lines = append(lines, line)
+		}
+		if got := strings.Join(lines, " "); got != c.stale {
+			t.Errorf("%s: lines %q are said to be stale, want %q", name, got, c.stale)
 		}
 	}
 }

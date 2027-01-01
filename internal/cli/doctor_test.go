@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 	"path/filepath"
@@ -176,6 +177,17 @@ func TestExplain(t *testing.T) {
 	}
 	if code, _, _ := run("explain", "GPU999"); code != exitUsage {
 		t.Errorf("unknown rule: exit %d", code)
+	}
+	// Of the rules whose findings are advice, low-duty alone reports idle GPU-hours. GPU012's are hours of work,
+	// GPU014's are waste GPU004 counts, and the others have none.
+	for _, r := range analyze.Rules {
+		_, out, _ := run("explain", r.Rule)
+		if got := strings.Contains(out, "\nAdvice: "); got == r.Counted {
+			t.Errorf("explain %s: says it is advice: %v\n%s", r.Rule, got, out)
+		}
+		if got := strings.Contains(out, "reported as idle time"); got != (r.Rule == "GPU006") {
+			t.Errorf("explain %s: says its GPU-hours are reported as idle time: %v\n%s", r.Rule, got, out)
+		}
 	}
 }
 

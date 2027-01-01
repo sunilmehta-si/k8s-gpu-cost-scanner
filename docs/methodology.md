@@ -199,7 +199,8 @@ window's waste times 730 over the window's hours. It is a rate, not a forecast: 
 weekly rhythm projects that day thirty times over. Scan a week before quoting the monthly figure.
 
 **Severity** follows the wasted GPU-hours, not their price, so it means the same with or without prices: high
-from 24 GPU-hours, medium from 4, low below that.
+from 24 GPU-hours, medium from 4, low below that. Advice findings waste nothing and are ranked by hours of their
+own, GPU012 up to high: the [findings reference](findings.md#severity) says which.
 
 ## Cost
 

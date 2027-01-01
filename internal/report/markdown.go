@@ -26,6 +26,10 @@ func Markdown(w io.Writer, r *analyze.Report) error {
 	}
 	if s.PricedShare > 0 {
 		b.printf("| Cost of requested GPUs | %s (%s priced) |\n", money(s.Cost, r.Currency), pct(s.PricedShare))
+	} else if s.HasPrices() {
+		b.printf("| Cost of requested GPUs | no price |\n")
+	}
+	if s.HasPrices() {
 		b.printf("| **Recoverable waste** | **%s** · %s GPU-hours |\n", money(s.WasteCost, r.Currency), hours(s.WasteGPUHours))
 	} else {
 		b.printf("| **Recoverable waste** | **%s GPU-hours** (no prices) |\n", hours(s.WasteGPUHours))

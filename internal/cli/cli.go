@@ -321,26 +321,6 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 		}
 	}
 
-	var snap *snapshot.Snapshot
-	switch {
-	case *snapPath != "":
-		if err := checkOffline(fs); err != nil {
-			return err
-		}
-		snap, err = snapshot.Read(*snapPath)
-	default:
-		snap, err = conn.collectSnapshot(ctx, stderr, *verbose)
-	}
-	if err != nil {
-		return err
-	}
-	if *saveTo != "" {
-		if err := snapshot.Write(*saveTo, snap); err != nil {
-			return fmt.Errorf("save snapshot: %w", err)
-		}
-	}
-
-	f := fleet.Build(snap)
 	if *pushURL != "" {
 		if _, err := push.URL(*pushURL, *pushJob); err != nil {
 			return usagef("--pushgateway: %v", err)
@@ -386,6 +366,27 @@ func runScan(ctx context.Context, args []string, stdout, stderr io.Writer) error
 			return usagef("--accept %s: %v", *acceptFile, err)
 		}
 	}
+
+	var snap *snapshot.Snapshot
+	switch {
+	case *snapPath != "":
+		if err := checkOffline(fs); err != nil {
+			return err
+		}
+		snap, err = snapshot.Read(*snapPath)
+	default:
+		snap, err = conn.collectSnapshot(ctx, stderr, *verbose)
+	}
+	if err != nil {
+		return err
+	}
+	if *saveTo != "" {
+		if err := snapshot.Write(*saveTo, snap); err != nil {
+			return fmt.Errorf("save snapshot: %w", err)
+		}
+	}
+
+	f := fleet.Build(snap)
 	rep := analyze.Run(f, snap, price.Resolve(table, f, snap), opts)
 	if err := writeTo(*outFile, stdout, func(w io.Writer) error { return render(w, rep) }); err != nil {
 		return err
