@@ -67,7 +67,7 @@ func TestDiffText(t *testing.T) {
 func TestDiffTextWithoutPricesOrChanges(t *testing.T) {
 	before, after := sampleReport(), sampleReport()
 	after.Window.End = after.Window.End.Add(48 * time.Hour)
-	before.Summary.PricedShare, after.Summary.PricedShare = 0, 0
+	before.Summary.PricedShare, after.Summary.PricedShare, before.Summary.OfferedCost, after.Summary.OfferedCost = 0, 0, 0, 0
 	d, err := diff.Compare(before, after, diff.Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestDiffListsAcceptedApart(t *testing.T) {
 func TestDiffWithoutPricesOnBothSidesShowsNoCost(t *testing.T) {
 	before, after := sampleReport(), sampleReport()
 	before.Currency = "EUR"
-	after.Summary.PricedShare = 0
+	after.Summary.PricedShare, after.Summary.OfferedCost = 0, 0
 	after.Findings = nil
 	after.Accepted = []analyze.AcceptedFinding{{Finding: before.Findings[1]}}
 	d, err := diff.Compare(before, after, diff.Options{})

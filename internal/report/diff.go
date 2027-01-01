@@ -155,7 +155,9 @@ func diffSummary(d *diff.Result) [][2]string {
 	if d.Priced {
 		m := func(v float64) string { return money(v, d.Currency) }
 		waste = fmt.Sprintf("%s → %s (%s) · %s", m(d.WasteCost.Before), m(d.WasteCost.After), signed(d.WasteCost.Delta, m), waste)
-		requested += fmt.Sprintf(" · cost %s → %s (%s)", m(d.Cost.Before), m(d.Cost.After), signed(d.Cost.Delta, m))
+		if d.CostPriced {
+			requested += fmt.Sprintf(" · cost %s → %s (%s)", m(d.Cost.Before), m(d.Cost.After), signed(d.Cost.Delta, m))
+		}
 	}
 	rows := [][2]string{{"Recoverable waste", waste}, {"Requested GPUs", requested}}
 	if d.ActivityMeasured {
