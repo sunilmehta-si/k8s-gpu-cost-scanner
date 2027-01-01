@@ -77,8 +77,11 @@ type Result struct {
 	Before   Side   `json:"before"`
 	After    Side   `json:"after"`
 	Currency string `json:"currency"`
-	// Priced is true when both reports priced their GPU-hours, so costs can be compared.
+	// Priced is true when both reports have prices, so costs can be compared.
 	Priced bool `json:"priced"`
+	// CostPriced is false when either report had no price for a requested GPU-hour: its Cost of 0 is then no cost,
+	// though the GPUs no pod requested may have one.
+	CostPriced bool `json:"cost_priced"`
 	// Notes say what makes the two reports hard to compare.
 	Notes []string `json:"notes,omitempty"`
 
@@ -114,7 +117,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	if o.MinDelta <= 0 {
 		o.MinDelta = 0.1
 	}
-	bp, ap := before.Summary.PricedShare > 0, after.Summary.PricedShare > 0
+	bp, ap := before.Summary.HasPrices(), after.Summary.HasPrices()
 	if bp && ap && !strings.EqualFold(before.Currency, after.Currency) {
 		return nil, fmt.Errorf("the reports are priced in %s and %s", before.Currency, after.Currency)
 	}
@@ -122,7 +125,7 @@ func Compare(before, after *analyze.Report, o Options) (*Result, error) {
 	r := &Result{
 		Before:   Side{before.Tool, before.Source, before.Window},
 		After:    Side{after.Tool, after.Source, after.Window},
-		Currency: after.Currency, Priced: bp && ap,
+		Currency: after.Currency, Priced: bp && ap, CostPriced: before.Summary.PricedShare > 0 && after.Summary.PricedShare > 0,
 		RequestedGPUHours: change(before.Summary.RequestedGPUHours, after.Summary.RequestedGPUHours),
 		Cost:              change(before.Summary.Cost, after.Summary.Cost),
 		Activity:          change(before.Summary.Activity, after.Summary.Activity),

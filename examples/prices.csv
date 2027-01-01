@@ -4,7 +4,8 @@
 # actually pay per GPU-hour (on-demand, committed-use or contract), in the currency you pass with --currency.
 #
 # gpu: a GPU model in any spelling ("NVIDIA H100 80GB HBM3", "h100-80gb", "nvidia-l4"), a family without memory
-#      size ("a100" covers a100-40gb and a100-80gb), "instance:" and an instance type, or "*" for everything else.
+#      size ("a100" covers a100-40gb and a100-80gb), "instance:" and an instance type, "pool:" and a node pool
+#      ("pool:inference-spot"), or "*" for everything else. A pool's price comes before the others.
 # price_per_gpu_hour: the price of one GPU for one hour. For an instance, divide the instance's price by its GPUs.
 gpu,price_per_gpu_hour,note
 h100-80gb,4.00,illustrative: your H100 rate

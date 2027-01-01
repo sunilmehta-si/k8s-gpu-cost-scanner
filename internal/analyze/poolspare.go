@@ -48,7 +48,11 @@ func (a *analysis) poolSpare() {
 		if capacity := poolCapacity(nodes); capacity != "" {
 			ev = append(ev, "the pool's nodes are "+capacity+" capacity")
 		}
-		ev = append(ev, "these GPU-hours are already counted, node by node, under GPU004: this finding adds no waste")
+		if a.opts.SkipRules["GPU004"] {
+			ev = append(ev, "this finding adds no waste: GPU004, which counts these GPU-hours node by node, is turned off")
+		} else {
+			ev = append(ev, "these GPU-hours are already counted, node by node, under GPU004: this finding adds no waste")
+		}
 		// Ranked by the GPU-hours of the spare nodes, and never high: the waste is GPU004's.
 		sev := a.severity(spareGPUHours)
 		if sev == High {

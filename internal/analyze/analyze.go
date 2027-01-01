@@ -284,6 +284,10 @@ func Run(f *fleet.Fleet, s *snapshot.Snapshot, prices *price.Book, opts Options)
 		for _, af := range accepted {
 			for key, hours := range af.claims {
 				a.claimed[key] -= hours
+				// What the rounding leaves of a pod whose findings are all accepted is no waste.
+				if a.claimed[key] <= rounding {
+					delete(a.claimed, key)
+				}
 			}
 		}
 	}

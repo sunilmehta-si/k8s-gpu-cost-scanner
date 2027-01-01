@@ -285,3 +285,48 @@ func TestDiffAndTrendReadACurrencyInAnyCase(t *testing.T) {
 		}
 	}
 }
+
+// A namespace whose pods all sit on nodes without a price, in a fleet where another node has one: the scan prices the
+// waste of that node, and diff and trend of two such scans left every cost out as if neither had a price.
+func TestDiffAndTrendShowThePriceOfWasteNoPodInScopeHas(t *testing.T) {
+	demo := filepath.Join("..", "..", "testdata", "demo.snapshot.json.gz")
+	scan := func(name string, args ...string) string {
+		path := filepath.Join(t.TempDir(), name)
+		if code, _, errOut := run(append([]string{"scan", "--snapshot", demo, "--namespace", "rl", "-o", "json", "--out", path}, args...)...); code != 0 {
+			t.Fatalf("scan: exit %d: %s", code, errOut)
+		}
+		return path
+	}
+	a := scan("a.json", "--price", "h100-80gb=4")
+	b := shiftWindow(t, scan("b.json", "--price", "h100-80gb=5"), 24)
+	for _, c := range []struct{ args, want []string }{
+		{[]string{"diff", a, b}, []string{"$175.67 → $219.58 (+$43.92)"}},
+		{[]string{"diff", "-o", "markdown", a, b}, []string{"$175.67 → $219.58 (+$43.92)"}},
+		{[]string{"diff", "-o", "json", a, b}, []string{`"priced": true`, `"cost_priced": false`}},
+		{[]string{"trend", a, b}, []string{"$175.67", "$219.58"}},
+		{[]string{"trend", "-o", "markdown", a, b}, []string{"$175.67", "$219.58"}},
+		{[]string{"trend", "-o", "json", a, b}, []string{`"priced": true`, `"cost_priced": false`}},
+		// An empty cell is left out of a chart; a 0 is drawn.
+		{[]string{"trend", "-o", "csv", a, b}, []string{",0.1505,,60.7500,175.6667,USD,true,"}},
+	} {
+		code, out, errOut := run(c.args...)
+		if code != 0 {
+			t.Fatalf("%v: exit %d: %s", c.args, code, errOut)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(out, w) {
+				t.Errorf("%v lacks %q\n%s", c.args[:len(c.args)-2], w, out)
+			}
+		}
+		// The requested GPUs have no price: their cost of 0 is not what they cost.
+		if strings.Contains(out, "$0.00") || strings.Contains(out, "have prices") || strings.Contains(out, "has prices") {
+			t.Errorf("%v: says the GPUs were free, or that there is no price\n%s", c.args[:len(c.args)-2], out)
+		}
+	}
+
+	// Priced in two currencies, they cannot be compared either.
+	euro := shiftWindow(t, scan("c.json", "--price", "h100-80gb=4", "--currency", "EUR"), 24)
+	if code, out, errOut := run("diff", a, euro); code != exitError || !strings.Contains(errOut, "priced in USD and EUR") {
+		t.Errorf("USD against EUR: exit %d: %s\n%s", code, errOut, out)
+	}
+}

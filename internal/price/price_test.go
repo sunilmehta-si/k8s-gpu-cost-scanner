@@ -234,6 +234,16 @@ func TestExamplePricesLoad(t *testing.T) {
 	if tb.Len() < 5 {
 		t.Errorf("only %d prices", tb.Len())
 	}
+	// Its comment lists the keys a price can have, and left out a node pool's.
+	text, err := os.ReadFile(filepath.Join("..", "..", "examples", "prices.csv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{`"instance:"`, `"pool:"`, `"*"`} {
+		if !strings.Contains(string(text), key) {
+			t.Errorf("examples/prices.csv does not say that %s can have a price", key)
+		}
+	}
 }
 
 // One +Inf sample of node_gpu_hourly_cost in the window makes its average over the window +Inf. That is no price:

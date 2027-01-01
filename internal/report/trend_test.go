@@ -18,7 +18,7 @@ func sampleTrend() *trend.Result {
 	point := func(d int, waste float64, findings int) trend.Point {
 		return trend.Point{
 			End: day(d), WindowHours: 24, Nodes: 2, Pods: 4, OfferedGPUHours: 384, RequestedGPUHours: 288, Activity: 0.5, ActivityMeasured: true,
-			Cost: 576, WasteGPUHours: waste, WasteCost: waste * 2, Priced: true, WasteShare: waste / 384,
+			Cost: 576, WasteGPUHours: waste, WasteCost: waste * 2, Priced: true, CostPriced: true, WasteShare: waste / 384,
 			WastePerDay: waste, WasteCostPerDay: waste * 2, Findings: findings,
 		}
 	}
@@ -72,7 +72,7 @@ func TestTrendTextWithoutPricesOrFindings(t *testing.T) {
 	tr := sampleTrend()
 	tr.Priced = false
 	for i := range tr.Points {
-		tr.Points[i].Priced = false
+		tr.Points[i].Priced, tr.Points[i].CostPriced = false, false
 	}
 	tr.Standing, tr.Rules, tr.Resolved, tr.Notes = nil, nil, 0, nil
 	var b strings.Builder

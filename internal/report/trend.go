@@ -40,9 +40,13 @@ func TrendCSV(w io.Writer, t *trend.Result) error {
 		if p.ActivityMeasured {
 			activity = num(p.Activity)
 		}
+		cost := num(p.Cost)
+		if p.Priced && !p.CostPriced {
+			cost = ""
+		}
 		if err := cw.Write([]string{
 			p.End.UTC().Format("2006-01-02T15:04:05Z"), num(p.WindowHours), strconv.Itoa(p.Nodes), strconv.Itoa(p.Pods),
-			num(p.OfferedGPUHours), num(p.RequestedGPUHours), activity, num(p.Cost), num(p.WasteGPUHours), num(p.WasteCost),
+			num(p.OfferedGPUHours), num(p.RequestedGPUHours), activity, cost, num(p.WasteGPUHours), num(p.WasteCost),
 			t.Currency, strconv.FormatBool(p.Priced), num(p.WasteShare), num(p.WastePerDay), num(p.WasteCostPerDay),
 			strconv.Itoa(p.Findings), strconv.Itoa(p.Advice),
 		}); err != nil {
@@ -129,7 +133,10 @@ func TrendText(w io.Writer, t *trend.Result) error {
 	for _, p := range t.Points {
 		cost, waste := "-", "-"
 		if p.Priced {
-			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
+			waste = money(p.WasteCost, t.Currency)
+		}
+		if p.CostPriced {
+			cost = money(p.Cost, t.Currency)
 		}
 		fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%d\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
 			hours(p.RequestedGPUHours), trendActivity(p), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)
@@ -187,7 +194,10 @@ func TrendMarkdown(w io.Writer, t *trend.Result) error {
 	for _, p := range t.Points {
 		cost, waste := "-", "-"
 		if p.Priced {
-			cost, waste = money(p.Cost, t.Currency), money(p.WasteCost, t.Currency)
+			waste = money(p.WasteCost, t.Currency)
+		}
+		if p.CostPriced {
+			cost = money(p.Cost, t.Currency)
 		}
 		b.printf("| %s | %s | %s | %s | %s | %s | %s | %s | %d |\n", p.End.UTC().Format("2006-01-02 15:04"), hoursText(p.WindowHours),
 			hours(p.RequestedGPUHours), trendActivity(p), cost, hours(p.WasteGPUHours), waste, wastedShare(p), p.Findings)

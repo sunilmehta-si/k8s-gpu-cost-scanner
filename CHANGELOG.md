@@ -7,6 +7,8 @@
   measured no GPU activity, whose 0 is then no figure.
 - `diff` and `trend` note a rule that was turned off for only some of the reports. Its findings were listed as
   resolved, and its waste as saved, without a word.
+- `cost_priced` in the JSON of `gpucost diff`, and on each point of `gpucost trend`: false where no requested GPU-hour
+  had a price, whose cost of 0 is then no figure. The CSV of `trend` leaves that cell empty.
 
 ### Fixed
 - `scan` refuses a mistaken `--skip-rule`, `--accept`, `--pushgateway`, `--carbon-intensity` or namespace flag before it
@@ -24,6 +26,12 @@
 - `explain` says only of GPU006 that its GPU-hours are reported as idle time; it said so of every advice rule.
 - The findings reference gives the severities advice findings really have: GPU012 can be high, so `--fail-on high`
   trips on it, and GPU009 and GPU014 reach medium.
+- `diff` and `trend` show waste that has a price when no pod in scope has one, as `scan` does, and refuse two
+  currencies there too.
+- GPU014 no longer says GPU004 counted its GPU-hours when GPU004 is turned off. Accepting every finding on a pod that
+  two rules share leaves no rounding behind as waste.
+- The docs give the window at which the step widens (10,000 steps, 34 days at the default), and the comment of
+  `examples/prices.csv` lists `pool:`.
 
 ## [0.5.0] - 2026-12-30
 
