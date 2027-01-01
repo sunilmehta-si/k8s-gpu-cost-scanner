@@ -4,6 +4,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/prom"
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/snapshot"
 )
 
 func TestParseAcceptances(t *testing.T) {
@@ -246,6 +249,38 @@ func TestAcceptanceTheScanCouldNotJudgeIsNotStale(t *testing.T) {
 		}
 		if got := strings.Join(lines, " "); got != c.stale {
 			t.Errorf("%s: lines %q are said to be stale, want %q", name, got, c.stale)
+		}
+	}
+}
+
+// A pod whose hours two rules split and whose findings are both accepted has no waste left. Taken off one after the
+// other, the two shares left the rounding of their sum, which the tables and the JSON gave as waste, some of it below 0.
+func TestAcceptedHoursLeaveNoRounding(t *testing.T) {
+	win, err := snapshot.PlanWindow(24*time.Hour, 5*time.Minute, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := []Acceptance{{Rule: "GPU013", Target: "rl/Deployment/p", Line: 1}, {Rule: "GPU003", Target: "rl/Deployment/p", Line: 2}}
+	for n := 13; n < 250; n += 12 {
+		w := &world{t: t, s: snapshot.New("gpucost test", "synthetic", win)}
+		for i := 0; i < win.Points(); i++ {
+			w.ts = append(w.ts, win.Start.Add(time.Duration(i)*5*time.Minute).UnixMilli())
+		}
+		w.node("n1", "", 1)
+		w.pod("rl", "p-0", "n1", "p", 1, always)
+		w.activity("rl", "p-0", "GPU-1", constant(0))
+		w.vllm("rl", "p-0", "policy", constant(0), nil, 0, 0)
+		// Not ready for the first n steps, and asleep from then on.
+		w.ready("rl", "p-0", readyFrom(n))
+		w.s.Range["vllm_awake"] = append(w.s.Range["vllm_awake"], prom.Series{
+			Labels: prom.Labels{"namespace": "rl", "pod": "p-0", "engine": "0"}, Points: w.series(func(i int) float64 { return 1 - readyFrom(n)(i) }),
+		})
+		r := w.runOpts(Options{Accept: accept})
+		if len(r.Accepted) != 2 || len(r.Findings) != 0 {
+			t.Fatalf("ready after %d steps: accepted %+v, findings %+v", n, r.Accepted, r.Findings)
+		}
+		if ns, wl, m, node := r.Namespaces[0].WasteGPUHours, r.Workloads[0].WasteGPUHours, r.Models[0].WasteGPUHours, r.Nodes[0].WasteGPUHours; ns != 0 || wl != 0 || m != 0 || node != 0 {
+			t.Errorf("ready after %d steps: waste in the tables: namespace %g, workload %g, model %g, node %g", n, ns, wl, m, node)
 		}
 	}
 }
