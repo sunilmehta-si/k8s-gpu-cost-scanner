@@ -334,8 +334,8 @@ grows with findings, not with pods.
 ## Choosing a window
 
 A day finds idle GPUs and stranded nodes; a week catches models busy only on some days and workloads that scale
-over the week. Over 30 days the step widens to stay under Prometheus' 11,000 points per series. Scans of long
-windows ask Prometheus for more; four queries run at a time.
+over the week. Beyond 10,000 steps, 34 days at the default step, the step widens, to stay clear of Prometheus' limit
+of 11,000 points per series. Scans of long windows ask Prometheus for more; four queries run at a time.
 
 ## Outputs
 

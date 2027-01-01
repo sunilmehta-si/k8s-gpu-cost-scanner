@@ -8,8 +8,8 @@ report run with `--verbose`.
 
 A scan covers one window, 24 hours by default (`--window`), ending now or at `--end`. The end is rounded down to
 the step (`--step`, 5 minutes by default), so two scans of the same span line up. Range signals are sampled at every
-step: a 24-hour window at 5 minutes has 289 points. If a long window would pass Prometheus' limit of 11,000 points
-per series, the step is widened.
+step: a 24-hour window at 5 minutes has 289 points. Prometheus refuses more than 11,000 points per series: the step of
+a window longer than 10,000 steps is widened.
 
 ## GPU-hours
 

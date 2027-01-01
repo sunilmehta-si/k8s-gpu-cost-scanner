@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/analyze"
 	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
@@ -678,5 +679,27 @@ func TestSeverityDocNamesTheAdviceThatOutranksLow(t *testing.T) {
 	}
 	if seen == 0 {
 		t.Error("no recorded fleet has an advice finding of medium or above")
+	}
+}
+
+// The docs said the step widens where Prometheus would refuse the query, at 11,000 points, and over 30 days. It widens
+// at 10,000 steps, for a margin: 35 days at the default step have 10,080, which Prometheus would answer.
+func TestDocsOnWideningTheStep(t *testing.T) {
+	for doc, want := range map[string]string{
+		"running.md":     "Beyond 10,000 steps, 34 days at the default step, the step widens",
+		"methodology.md": "a window longer than 10,000 steps is widened",
+	} {
+		if !strings.Contains(strings.Join(strings.Fields(read(t, "docs", doc)), " "), want) {
+			t.Errorf("docs/%s lacks %q", doc, want)
+		}
+	}
+	for days, widened := range map[int]bool{34: false, 35: true} {
+		w, err := snapshot.PlanWindow(time.Duration(days)*24*time.Hour, 5*time.Minute, time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := time.Duration(w.Step) > 5*time.Minute; got != widened {
+			t.Errorf("%d days: step %s, %d points", days, time.Duration(w.Step), w.Points())
+		}
 	}
 }
