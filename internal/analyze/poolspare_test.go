@@ -59,6 +59,19 @@ func TestPoolCouldRunOnFewerNodes(t *testing.T) {
 	}
 }
 
+// With GPU004 turned off, the evidence said that it had counted these GPU-hours, in a report with no waste at all.
+func TestPoolSpareWithStrandedTurnedOff(t *testing.T) {
+	r := poolWorld(t).runOpts(Options{SkipRules: map[string]bool{"GPU004": true}})
+	fd := find(r, "GPU014", "pool/l4-pool")
+	if fd == nil || r.Summary.WasteGPUHours != 0 {
+		t.Fatalf("waste %v, findings %+v", r.Summary.WasteGPUHours, r.Findings)
+	}
+	ev := strings.Join(fd.Evidence, "\n")
+	if strings.Contains(ev, "already counted") || !strings.Contains(ev, "GPU004, which counts these GPU-hours node by node, is turned off") {
+		t.Errorf("evidence:\n%s", ev)
+	}
+}
+
 func TestPoolThatNeedsItsNodes(t *testing.T) {
 	// Pods of three GPUs on nodes of four: a GPU is free on every node, and no node is spare.
 	w := newWorld(t)
