@@ -1,6 +1,7 @@
 package analyze
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -329,5 +330,26 @@ func TestNoTrafficNeedsEveryCounterToSaySo(t *testing.T) {
 	w.s.Instant["tei_prompt_tokens"][0].Value = 0
 	if got := findings(w.run(), "GPU002"); len(got) != 0 {
 		t.Errorf("no traffic = %+v", got)
+	}
+}
+
+// An engine scraped for two hours of its pod's eleven, asleep in both: the nine hours it reported nothing in are not
+// known to be hours asleep.
+func TestAsleepCountsTheHoursTheEngineReported(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 1)
+	w.pod("rl", "policy-0", "n1", "policy", 1, always)
+	last := func(i int) float64 {
+		if i >= 9 {
+			return 0
+		}
+		return math.NaN()
+	}
+	w.vllm("rl", "policy-0", "policy", last, nil, 100, 2)
+	w.s.Range["vllm_awake"] = append(w.s.Range["vllm_awake"], prom.Series{
+		Labels: prom.Labels{"namespace": "rl", "pod": "policy-0", "engine": "0"}, Points: w.series(last),
+	})
+	if got := findings(w.run(), "GPU003"); len(got) != 1 || !near(got[0].WasteGPUHours, 2) {
+		t.Errorf("asleep = %+v, want the 2 hours it was asleep in", got)
 	}
 }
