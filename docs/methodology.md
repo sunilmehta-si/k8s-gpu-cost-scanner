@@ -191,8 +191,8 @@ reported, and MIG slices are not judged.
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
 need is the most needed at any step; every replica beyond it, at any step, is waste. KV cache use is the capacity
 measure because an LLM server runs out of KV cache before it runs out of compute. A workload that queued a request
-at any replica, has one whose queue was not reported, or lacks KV data on more than a fifth of the steps its replicas held GPUs, one that reported nothing
-among them, is not judged.
+at any replica, has one whose queue was not reported, or lacks KV data on more than a fifth of the steps its replicas
+held GPUs, one that reported nothing among them, is not judged.
 
 **Per month.** Under the total the report gives the waste at the window's rate over a month of 730 hours: the
 window's waste times 730 over the window's hours. It is a rate, not a forecast: a day's scan of a fleet with a
