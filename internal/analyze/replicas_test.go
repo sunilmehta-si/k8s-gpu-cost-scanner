@@ -128,3 +128,21 @@ func TestExcessReplicasNeedKVFromTheWholeWorkload(t *testing.T) {
 		}
 	}
 }
+
+// The query for the requests waiting failed: that no request queued is then not known, and a workload that queued may
+// have needed every replica.
+func TestExcessReplicasNeedTheQueue(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 3)
+	for _, pod := range []string{"llm-a", "llm-b", "llm-c"} {
+		w.pod("ml", pod, "n1", "llm", 1, always)
+		w.vllm("ml", pod, "m", constant(1), constant(0.1), 1000, 50)
+	}
+	if got := findings(w.run(), "GPU005"); len(got) != 1 {
+		t.Fatalf("with the queue's length = %+v", got)
+	}
+	delete(w.s.Range, "vllm_waiting")
+	if got := findings(w.run(), "GPU005"); len(got) != 0 {
+		t.Errorf("judged replicas without knowing whether requests queued: %+v", got)
+	}
+}

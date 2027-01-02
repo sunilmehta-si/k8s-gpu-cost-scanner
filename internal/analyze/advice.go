@@ -1,6 +1,10 @@
 package analyze
 
-import "fmt"
+import (
+	"fmt"
+
+	"github.com/sunilmehta-si/k8s-gpu-cost-scanner/internal/fleet"
+)
 
 // lowDuty notes serving pods that had traffic but were busy for little of their time. Their idle hours are not
 // counted as waste: getting them back means scaling to zero between bursts or sharing the GPU, which trades cold
@@ -15,12 +19,10 @@ func (a *analysis) lowDuty() {
 		if left <= 0 {
 			continue
 		}
-		eq, _ := a.f.GPUEquivalents(p)
-		// Hours the idle-stretch rule already counted as waste are not reported as idle again, and neither are
-		// those of any other rule: an engine's hours asleep, or a pod's not ready, are hours with nothing running
-		// too. The idle hours stop at the pod's hours no rule counted.
-		idle := min(eq*(1-e.BusyShare)-a.stretched[p.Key], left)
-		if idle <= 0 {
+		// Hours another rule counted as waste are not reported as idle again, and the hours a request was running are
+		// not idle because a rule had some of the others: see idleLeft.
+		idle := min(a.idleLeft(p), left)
+		if idle <= rounding {
 			continue
 		}
 		ev := []string{fmt.Sprintf("held %s for %.1f hours of the window", gpusText(p), p.RunningHours)}
@@ -50,6 +52,28 @@ func (a *analysis) lowDuty() {
 		fd.throughClaims(p)
 		a.findings = append(a.findings, fd)
 	}
+}
+
+// idleLeft is a serving pod's GPU-hours with nothing running that no rule counted as waste, step by step: an engine's
+// hours asleep, a pod's not ready and an idle stretch's are hours with nothing running too. A step the engine did not
+// report counts for the idle share of those it did.
+func (a *analysis) idleLeft(p *fleet.Pod) float64 {
+	e := p.Engine
+	eq, _ := a.f.GPUEquivalents(p)
+	held := p.HeldSteps()
+	// What the rules took from the hours with nothing running, in steps.
+	counted := 0.0
+	for _, t := range held {
+		share := 1 - e.BusyShare
+		if l, ok := e.Steps[t]; ok {
+			share = 1
+			if l.Running > 0 || (!e.HasGauge() && l.Finished > 0) {
+				share = 0
+			}
+		}
+		counted += share * a.counted[p.Key][t]
+	}
+	return eq * (1 - e.BusyShare - counted/float64(len(held)))
 }
 
 // oversized notes pods doing real work on a GPU much bigger than the work: activity at the 95th percentile and, for serving

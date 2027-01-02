@@ -155,3 +155,18 @@ func TestIdleStretchDoesNotCountNotReadyHoursAgain(t *testing.T) {
 		t.Errorf("waste = %v GPU-hours, want 6; idle stretch = %+v", r.Summary.WasteGPUHours, got)
 	}
 }
+
+// Two replicas of which one was never scraped: that no request ran on any replica is not known, for the silent one
+// may have had them all.
+func TestIdleStretchNeedsEveryReplicaToReport(t *testing.T) {
+	w := newWorld(t)
+	w.node("n1", "", 2)
+	w.pod("ml", "chat-a", "n1", "chat", 1, always)
+	w.vllm("ml", "chat-a", "m", during(0, 1), nil, 100, 2)
+	w.pod("ml", "chat-b", "n1", "chat", 1, func(i int) bool { return i >= 4 })
+	got := findings(w.run(), "GPU008")
+	// The stretch is the two hours before the second replica came, less the half hour of grace.
+	if len(got) != 1 || !near(got[0].WasteGPUHours, 1.5) {
+		t.Errorf("idle stretch = %+v, want the 1.5 GPU-hours before the silent replica", got)
+	}
+}

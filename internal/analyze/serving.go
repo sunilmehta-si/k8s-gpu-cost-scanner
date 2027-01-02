@@ -40,7 +40,9 @@ func (a *analysis) noTraffic() {
 			silent = e.Measured() && e.BusyShare == 0
 			ev = append(ev, fmt.Sprintf("%s answered no request in any step (its counters over the window were not collected)", engineName(e)))
 		}
-		if !silent {
+		// A server scraped for less of the pod's time than a GPU must be measured for says nothing of the rest: the idle
+		// rule has the pod if its GPUs did nothing.
+		if !silent || float64(len(e.Steps)) < a.t.MinCoverage*float64(len(p.HeldSteps())) {
 			continue
 		}
 		hours := a.unclaimed(p)
@@ -69,10 +71,6 @@ func (a *analysis) asleep() {
 		if e == nil || e.AwakeShare == nil || under(p.RunningHours, a.t.MinHours) {
 			continue
 		}
-		asleep := 1 - *e.AwakeShare
-		if asleep < 0.1 {
-			continue
-		}
 		// Another engine in the same pod may use the GPU while this one sleeps; then the GPU is busy. Judge the
 		// GPU only on the steps this engine was asleep.
 		sleepingActivity, measured := 0.0, 0
@@ -85,6 +83,11 @@ func (a *analysis) asleep() {
 				sleepingActivity += v
 				measured++
 			}
+		}
+		// Of all the pod's time: a step the engine did not report is not known to be one it slept in.
+		asleep := float64(len(slept)) / float64(len(p.HeldSteps()))
+		if asleep < 0.1 {
+			continue
 		}
 		if measured > 0 && sleepingActivity/float64(measured) >= 2*a.t.IdleActivity {
 			continue

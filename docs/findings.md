@@ -49,7 +49,7 @@ A vLLM engine spent a tenth of its time or more in sleep mode while its pod kept
 
 A serving pod (vLLM, SGLang, TGI, TEI, llama.cpp or Triton) held GPUs for at least --min-hours and finished no request and generated no token in the window.
 
-**How it is found.** Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.
+**How it is found.** Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead. A server that reported its load for less than half the pod's time is not judged.
 
 **Fix.** Scale it to zero while nothing calls it (KServe minReplicas: 0, KEDA minReplicaCount: 0, Knative) or remove it. First check clients are not failing to reach it: a broken route also shows as no traffic.
 
@@ -81,7 +81,7 @@ A pod held two or more GPUs for at least --min-hours, drove some of them and lef
 
 A serving workload ran more replicas than its busiest step needed.
 
-**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.
+**How it is found.** At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, whose queue was not reported, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.
 
 **Fix.** Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest.
 
@@ -121,7 +121,7 @@ Pods asking for whole GPUs could be scheduled on no node for at least --min-hour
 
 A serving pod with traffic had a request running in fewer than --low-duty (25%) of its steps. For a server with no gauge of running requests (TEI, Triton), the steps it answered a request in count.
 
-**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less any hours GPU008 counted, and at most the pod's GPU-hours no rule counted as waste) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
+**How it is found.** Reports the idle GPU-hours (GPU-hours times the share of steps with nothing running, less those among them a rule counted as waste) apart from waste, because only scaling to zero or sharing the GPU recovers them, at the price of cold starts or isolation.
 
 **Fix.** Scale to zero between bursts if the model's cold start is acceptable; otherwise share the GPU: several small models per GPU, MIG slices, or one pool serving several models.
 

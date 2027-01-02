@@ -32,6 +32,12 @@
   two rules share leaves no rounding behind as waste.
 - The docs give the window at which the step widens (10,000 steps, 34 days at the default), and the comment of
   `examples/prices.csv` lists `pool:`.
+- **Hours that nobody measured are no longer counted as waste.** A server scraped for only part of its pod's time was
+  called a model without traffic (GPU002) or asleep all along (GPU003), and a replica that reported no load was taken
+  for idle (GPU008). GPU005 leaves a workload alone whose queue was not read. So GPU008 no longer judges a workload with
+  a replica that exports no metrics, such as the workers of a multi-node server.
+- GPU006: hours in which a request was running are not reported as idle when another rule has taken other hours of the
+  same pod.
 
 ## [0.5.0] - 2026-12-30
 

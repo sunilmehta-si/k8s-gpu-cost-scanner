@@ -128,7 +128,7 @@ The [findings reference](findings.md) has each rule's exact test.
 | 10 | GPU004 stranded GPUs | a node's offered GPU-hours no pod requested and nothing used |
 | 11 | GPU014 pool spare nodes | none: GPU004 counts the same GPU-hours node by node |
 | 12 | GPU009 unschedulable while free | none: GPU004 counts the free GPU-hours |
-| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less any GPU008 counted and no more than the pod's hours no rule counted |
+| 13 | GPU006 low duty | none: idle GPU-hours are reported apart, less those any rule counted as waste |
 | 14 | GPU007 oversized | none: advice |
 
 Stranded GPU-hours belong to no pod, so they never overlap the pod rules.
@@ -191,8 +191,8 @@ reported, and MIG slices are not judged.
 by the target share one replica may fill (`--kv-target`, 80%), rounded up, and at least one. The workload's peak
 need is the most needed at any step; every replica beyond it, at any step, is waste. KV cache use is the capacity
 measure because an LLM server runs out of KV cache before it runs out of compute. A workload that queued a request
-at any replica, or lacks KV data on more than a fifth of the steps its replicas held GPUs, one that reported nothing
-among them, is not judged.
+at any replica, has one whose queue was not reported, or lacks KV data on more than a fifth of the steps its replicas
+held GPUs, one that reported nothing among them, is not judged.
 
 **Per month.** Under the total the report gives the waste at the window's rate over a month of 730 hours: the
 window's waste times 730 over the window's hours. It is a rate, not a forecast: a day's scan of a fleet with a

@@ -131,7 +131,6 @@ func (a *analysis) idleStretch() {
 		})
 		if len(a.findings) > before {
 			for _, p := range g.pods {
-				a.stretched[p.Key] = waste[p.Key]
 				a.countSteps(p, at[p.Key], a.findings[before].claims[p.Key])
 			}
 		}
@@ -155,7 +154,19 @@ func (a *analysis) stretches(g *servingGroup, step int64) []stretch {
 	}
 	sort.Slice(times, func(i, j int) bool { return times[i] < times[j] })
 
+	// The workload's replicas that reported no load at all: where one held GPUs, what ran on every replica is not known.
+	var silent []*fleet.Pod
+	for _, p := range a.pods() {
+		if p.Engine == nil && p.Workload == g.pods[0].Workload {
+			silent = append(silent, p)
+		}
+	}
 	idle := func(t int64) bool {
+		for _, p := range silent {
+			if p.Held(t) {
+				return false
+			}
+		}
 		for _, p := range g.pods {
 			if !p.Held(t) {
 				continue
