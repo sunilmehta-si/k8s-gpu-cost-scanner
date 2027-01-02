@@ -51,7 +51,7 @@ var Rules = []RuleDoc{
 		"Request the GPUs the workload uses, or make it use the ones it has: check a model server's tensor-parallel size or device list, the number of processes a training job launches, and CUDA_VISIBLE_DEVICES in the container."},
 	{"GPU005", "excess-replicas", "More replicas than the peak load needed", true,
 		"A serving workload ran more replicas than its busiest step needed.",
-		"At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.",
+		"At each step, the replicas needed are the KV cache in use across all replicas divided by --kv-target (80%), rounded up. Replicas beyond the window's peak need, at any time, are waste. Workloads that queued a request at any replica, whose queue was not reported, or whose replicas reported their KV cache use for less than four fifths of the time they held GPUs, are skipped.",
 		"Cap the replicas at the peak need, or autoscale on KV cache use or requests in the system rather than CPU. Keep a replica of headroom if this window's peak is not your busiest."},
 	{"GPU012", "unrequested-use", "GPUs busy that no pod requested", false,
 		"A node's GPUs ran work, at --idle-activity (5%) or above, at times no pod had requested them.",

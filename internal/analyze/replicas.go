@@ -10,7 +10,7 @@ import (
 // overprovisioned flags serving workloads that ran more replicas than their busiest moment needed. At each step,
 // the replicas needed are the KV cache in use across all replicas divided by KVTarget, rounded up; the workload's
 // peak need is the most needed at any step. Replicas beyond that peak, at any time, were never needed. A workload
-// that queued requests at any point is left alone: it may have needed every replica it had.
+// that queued requests at any point, or whose queue nobody read, is left alone: it may have needed every replica it had.
 //
 // The replicas needed at a step are taken to be those earlier rules counted least of: when the idle-stretch rule has
 // a night's hours of all three replicas, or the no-traffic rule all of one's, what is left of the others is not all
@@ -31,7 +31,8 @@ func (a *analysis) overprovisioned() {
 		steps := map[int64]bool{}
 		gpusPerPod, heldHours, kvSteps := 0.0, 0.0, 0
 		for _, p := range g.pods {
-			if p.Engine.Waiting.Max > 0 {
+			// A queue whose query failed is not known to have been empty.
+			if p.Engine.Waiting.Max > 0 || !p.Engine.Waiting.Measured() {
 				queued = true
 			}
 			if !p.Engine.KV.Measured() || float64(p.Engine.KV.N) < 0.8*float64(len(p.Engine.Steps)) {
