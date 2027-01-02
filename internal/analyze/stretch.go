@@ -131,7 +131,6 @@ func (a *analysis) idleStretch() {
 		})
 		if len(a.findings) > before {
 			for _, p := range g.pods {
-				a.stretched[p.Key] = waste[p.Key]
 				a.countSteps(p, at[p.Key], a.findings[before].claims[p.Key])
 			}
 		}
