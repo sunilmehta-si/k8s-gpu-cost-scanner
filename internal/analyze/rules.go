@@ -35,7 +35,7 @@ var Rules = []RuleDoc{
 		"Sleep mode frees GPU memory, not the GPU. Scale the pod to zero and back instead, or run the models that take turns in one pod so they share the GPU."},
 	{"GPU002", "no-traffic", "Model served no traffic", true,
 		"A serving pod (vLLM, SGLang, TGI, TEI, llama.cpp or Triton) held GPUs for at least --min-hours and finished no request and generated no token in the window.",
-		"Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead.",
+		"Reads increase() of the engine's request and generation-token counters over the window. llama.cpp counts no requests: for it, no token processed, prompt or generated, and no request ever running. When the counters are missing, a pod whose running-requests gauge never left zero counts instead. A server that reported its load for less than half the pod's time is not judged.",
 		"Scale it to zero while nothing calls it (KServe minReplicas: 0, KEDA minReplicaCount: 0, Knative) or remove it. First check clients are not failing to reach it: a broken route also shows as no traffic."},
 	{"GPU008", "idle-stretch", "Model idle for hours at a stretch", true,
 		"A serving workload had traffic in the window, and then no request running on any replica for --idle-stretch (2) hours or more in a row while its pods kept their GPUs.",

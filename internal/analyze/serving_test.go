@@ -353,3 +353,23 @@ func TestAsleepCountsTheHoursTheEngineReported(t *testing.T) {
 		t.Errorf("asleep = %+v, want the 2 hours it was asleep in", got)
 	}
 }
+
+// A server scraped for the last two hours of its pod's eleven, silent in them while its GPU had worked all day: its
+// counters say nothing of the other nine hours.
+func TestNoTrafficNeedsTheServerToReportForItsTime(t *testing.T) {
+	for from, want := range map[int]int{9: 0, 3: 1} {
+		w := newWorld(t)
+		w.node("n1", "", 1)
+		w.pod("ml", "chat-0", "n1", "chat", 1, always)
+		w.activity("ml", "chat-0", "GPU-1", constant(0.6))
+		w.vllm("ml", "chat-0", "m", func(i int) float64 {
+			if i >= from {
+				return 0
+			}
+			return math.NaN()
+		}, nil, 0, 0)
+		if got := findings(w.run(), "GPU002"); len(got) != want {
+			t.Errorf("scraped from hour %d: no traffic = %+v, want %d", from, got, want)
+		}
+	}
+}

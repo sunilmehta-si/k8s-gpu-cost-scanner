@@ -40,7 +40,9 @@ func (a *analysis) noTraffic() {
 			silent = e.Measured() && e.BusyShare == 0
 			ev = append(ev, fmt.Sprintf("%s answered no request in any step (its counters over the window were not collected)", engineName(e)))
 		}
-		if !silent {
+		// A server scraped for less of the pod's time than a GPU must be measured for says nothing of the rest: the idle
+		// rule has the pod if its GPUs did nothing.
+		if !silent || float64(len(e.Steps)) < a.t.MinCoverage*float64(len(p.HeldSteps())) {
 			continue
 		}
 		hours := a.unclaimed(p)
